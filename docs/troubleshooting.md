@@ -189,14 +189,19 @@ starting together, a mini can still park
 
 ## Cards look flat (no colored row backgrounds)
 
-**Symptom:** status glyphs are colored but the per-row card tints are missing.
+**Symptom:** the per-row card tints are missing, and status glyphs may be
+uncolored or in the wrong colors.
 
-**Why:** the tints are truecolor (24-bit) escapes. A terminal without truecolor
-(macOS Terminal.app, the Linux console, a `tmux` without `RGB`) ignores them.
-Layout and click targeting are unaffected.
+**Why:** the tints are truecolor (24-bit) escapes, and so are the status
+colors when your Zellij theme is truecolor (the built-in `default` is). A
+terminal without truecolor (macOS Terminal.app, the Linux console, a `tmux`
+without `RGB`) ignores or misreads them. Layout and click targeting are
+unaffected.
 
 **Fix:** use a truecolor terminal (Alacritty, Kitty, WezTerm, iTerm2, foot,
-Ghostty). Inside `tmux`: `set -as terminal-features ',*:RGB'`.
+Ghostty). Inside `tmux`: `set -as terminal-features ',*:RGB'`. Otherwise pick
+an 8-bit Zellij theme such as `ansi`: the status colors then use the
+terminal's own palette (card tints still need truecolor).
 
 ## Rail glyphs spill past the sidebar edge
 

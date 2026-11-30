@@ -110,7 +110,8 @@ hide the section; history is still recorded.
 
 **Densities.** `cards` (the default) paints each tab as a tinted band using
 your theme's colors; `comfortable` separates tabs with a blank line;
-`compact` is flush. Card tints need a truecolor terminal.
+`compact` is flush. Card tints need a truecolor terminal, and so do the
+status colors of a truecolor theme.
 
 **Colors.** The rail takes every color from your active Zellij theme: the
 status colors from its error, success, and emphasis colors, the card tints
