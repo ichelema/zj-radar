@@ -2697,19 +2697,11 @@ fn scenario_every_role() -> Vec<TabRow> {
     rows
 }
 
-/// Feed raw ANSI through a real vt100 grid (same headroom as `grid`).
-fn vt_screen(raw: &str, width: u16) -> vt100::Screen {
-    let height = (raw.lines().count().max(1) + 1) as u16;
-    let mut parser = vt100::Parser::new(height, width, 0);
-    parser.process(raw.replace('\n', "\r\n").as_bytes());
-    parser.screen().clone()
-}
-
 /// Per-row foreground runs through a real vt100 grid: each maximal run of
 /// cells sharing one foreground color, as `color "text"`, blank runs dropped.
 /// Pins which color each token takes, which `grid` cannot see.
 fn fg_map(raw: &str, width: u16) -> String {
-    let screen = vt_screen(raw, width);
+    let screen = super::test_util::screen(raw, width);
     let name = |c: vt100::Color| match c {
         vt100::Color::Default => "default".to_string(),
         vt100::Color::Idx(n) => format!("idx({n})"),
@@ -2767,7 +2759,7 @@ fn theme_hues_color_the_glyphs_without_moving_lines_targets_or_hotspots() {
         assert_eq!(rail.hotspots, base.hotspots, "{palette:?}");
         assert_eq!(grid(&rail.ansi, 30), grid(&base.ansi, 30), "the hues never move a cell");
 
-        let screen = vt_screen(&rail.ansi, 30);
+        let screen = super::test_util::screen(&rail.ansi, 30);
         let row_of = |label: &str| {
             let lines: Vec<&str> = rail.ansi.lines().collect();
             lines.iter().position(|l| strip_sgr(l).contains(label)).unwrap_or_else(|| panic!("no {label} row")) as u16
