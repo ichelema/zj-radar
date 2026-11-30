@@ -1201,22 +1201,21 @@ impl PluginRuntime {
     /// label on screen already matches (the shown mode is in the render key),
     /// so with the option off, or on a repeat, a mode change costs nothing.
     ///
-    /// `palette` is `ModeInfo.style.colors` (`None`: no theme to read, so the
-    /// ANSI-16 hues and no palette surfaces). It replaces both the status
-    /// hues and the theme surface source; a change in either repaints.
+    /// `palette` is `ModeInfo.style.colors`. It replaces both the status hues
+    /// and the theme surface source; a change in either repaints.
     pub(crate) fn mode_changed(
         &mut self,
         name: Option<String>,
         mode: crate::mode::Mode,
-        palette: Option<theme::ThemePalette>,
+        palette: theme::ThemePalette,
     ) -> Outcome {
         let moved = self.mode.replace(mode) != Some(mode);
-        let hues = palette.map(|p| p.hues()).unwrap_or_default();
+        let hues = palette.hues();
         let rehued = *self.hues != hues;
         if rehued {
             self.hues = std::rc::Rc::new(hues);
         }
-        self.palette_theme = palette.and_then(|p| p.surfaces());
+        self.palette_theme = palette.surfaces();
         let recolored = self.resolve_theme();
         let change =
             RadarChange { render: (moved && self.config.show_mode) || recolored || rehued, ..RadarChange::default() };

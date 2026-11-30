@@ -566,7 +566,7 @@ impl ZellijPlugin for State {
                 self.handle_outcome(outcome)
             }
             Event::ModeUpdate(mode_info) => {
-                let palette = Some(theme_palette(&mode_info.style.colors));
+                let palette = theme_palette(&mode_info.style.colors);
                 let outcome = self.runtime.mode_changed(mode_info.session_name, input_mode(mode_info.mode), palette);
                 self.handle_outcome(outcome)
             }
