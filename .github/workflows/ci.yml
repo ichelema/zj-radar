@@ -34,6 +34,9 @@ jobs:
     env:
       CI: "1"
       INSTA_UPDATE: "no"
+      # The dev shell has bash and zsh: a missing one fails the `setup shell`
+      # tests instead of skipping them.
+      ZJ_RADAR_REQUIRE_SHELLS: "1"
     steps:
       - uses: actions/checkout@v4
       - uses: cachix/install-nix-action@v30
@@ -65,6 +68,9 @@ jobs:
     env:
       CI: "1"
       INSTA_UPDATE: "no"
+      # The dev shell has bash and zsh: a missing one fails the `setup shell`
+      # tests instead of skipping them.
+      ZJ_RADAR_REQUIRE_SHELLS: "1"
     steps:
       - uses: actions/checkout@v4
       - uses: cachix/install-nix-action@v30
