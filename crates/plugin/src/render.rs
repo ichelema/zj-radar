@@ -738,7 +738,7 @@ fn tab_header_line(row: &TabRow, opts: &RenderOpts, tab_target: &RailTarget) -> 
     // role codes before the first `ModeUpdate` (see `theme.rs`). Waiting and
     // error can land in the same hue family (ANSI-16 has no orange/peach), so
     // they stay distinct via shape + bold (◆ + bold vs ✗), not hue alone.
-    let hue = |r: Role| -> String { opts.hues.sgr(r).to_string() };
+    let hue = |r: Role| opts.hues.sgr(r);
 
     // col 0: spine column — ALWAYS reserved so every row's glyph/number/name
     // start at fixed columns; `▌` when active, plain space otherwise.
@@ -752,7 +752,7 @@ fn tab_header_line(row: &TabRow, opts: &RenderOpts, tab_target: &RailTarget) -> 
     // red, "3 pinky" peach+bold. Idle recedes to the dim idle_text; waiting is
     // also bold (it's the alarm). Active is shown by the spine + brighter card,
     // NOT bold, so the two cues stay independent.
-    let label_color = if st == Status::Idle { tc_fg(opts.theme.idle_text) } else { hue(st.role()) };
+    let label_color = if st == Status::Idle { tc_fg(opts.theme.idle_text) } else { hue(st.role()).to_string() };
     // Bold encodes *activity*: every non-idle row's glyph+number+name is bold so
     // state reads at a glance. Idle stays light/recessed. (Focus is a separate
     // cue — the accent spine + brighter card — so the two stay independent.)
@@ -792,10 +792,10 @@ fn tab_header_line(row: &TabRow, opts: &RenderOpts, tab_target: &RailTarget) -> 
     let marker = if show_marker {
         let mut s = String::new();
         if row.display.remote {
-            s.push_str(&Seg::new(&hue(Role::Accent), remote_mark.to_string()).to_string());
+            s.push_str(&Seg::new(hue(Role::Accent), remote_mark.to_string()).to_string());
         }
         if row.has_bell {
-            s.push_str(&Seg::new(&hue(Role::Working), "⚑").to_string());
+            s.push_str(&Seg::new(hue(Role::Working), "⚑").to_string());
         }
         s.push(' ');
         s
@@ -815,7 +815,7 @@ fn tab_header_line(row: &TabRow, opts: &RenderOpts, tab_target: &RailTarget) -> 
     let label = Seg { color: &label_color, bold: label_bold, text: label_text.into() };
     let line =
         Line::new(format!("{}{}{}{}\n", bar, label, " ".repeat(gap), marker), Some(tab_target.clone()), LineBg::Card);
-    hotspot.finish(line, &hue(Role::Attention))
+    hotspot.finish(line, hue(Role::Attention))
 }
 
 /// A tab's status glyph — the Running spinner (or steady mark) or the status
