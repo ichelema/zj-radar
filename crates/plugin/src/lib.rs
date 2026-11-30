@@ -89,19 +89,25 @@ fn input_mode(mode: InputMode) -> mode::Mode {
     }
 }
 
-/// The Zellij theme palette's color source: `text_unselected` background/base
-/// when both are truecolor. Pure field copy; the contrast policy lives in the
-/// host-tested `theme::DerivedColors::from_theme_palette`. 8-bit entries (the
-/// built-in default theme, `ansi`) yield `None`: their RGB is the terminal's
-/// own palette, which the plugin cannot see.
+/// The Zellij theme's colors the rail reads, as a pure field copy; the role
+/// mapping and the surface policy live in the host-tested `theme::ThemePalette`.
+/// In Zellij 0.46 the built-in `default` theme is truecolor; only `ansi` and
+/// `classic` are 8-bit, whose RGB is the terminal's own palette.
 #[cfg(target_arch = "wasm32")]
-fn theme_palette(colors: &Styling) -> Option<theme::DerivedColors> {
-    let rgb = |c: PaletteColor| match c {
-        PaletteColor::Rgb(rgb) => Some(rgb),
-        PaletteColor::EightBit(_) => None,
+fn theme_palette(colors: &Styling) -> theme::ThemePalette {
+    let color = |c: PaletteColor| match c {
+        PaletteColor::Rgb(rgb) => theme::ThemeColor::Rgb(rgb),
+        PaletteColor::EightBit(n) => theme::ThemeColor::Indexed(n),
     };
-    let text = &colors.text_unselected;
-    theme::DerivedColors::from_theme_palette(rgb(text.background)?, rgb(text.base)?)
+    theme::ThemePalette {
+        text_base: color(colors.text_unselected.base),
+        text_background: color(colors.text_unselected.background),
+        text_emphasis_0: color(colors.text_unselected.emphasis_0),
+        text_emphasis_3: color(colors.text_unselected.emphasis_3),
+        error_base: color(colors.exit_code_error.base),
+        error_emphasis_0: color(colors.exit_code_error.emphasis_0),
+        success_base: color(colors.exit_code_success.base),
+    }
 }
 
 #[derive(Default)]

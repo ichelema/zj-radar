@@ -24,7 +24,8 @@
 //!   with [`input_received`](PluginRuntime::input_received) runs a keybind's
 //!   command on the pressing client's instances only.
 //! - [`mode_changed`](PluginRuntime::mode_changed) —
-//!   `Event::ModeUpdate`'s input mode (the `show_mode` footer label) and its
+//!   `Event::ModeUpdate`'s input mode (the `show_mode` footer label), its
+//!   theme colors (`theme::ThemePalette`), and its
 //!   `session_name`, the push-style source that
 //!   replaced `SessionUpdate` for learning this session's own name
 //!   (`SessionUpdate`'s peer list never populates without a plugin calling
@@ -373,15 +374,19 @@ pub(crate) struct PluginRuntime {
     pub(crate) config: config::Config,
     pub(crate) permission: PermissionState,
     /// The colors the renderer uses: always [`resolve_theme`](Self::resolve_theme)'s
-    /// pick of `pane_theme` > `palette_theme` > the neutral fallback.
+    /// pick of `palette_theme` > `pane_theme` > the neutral fallback.
     pub(crate) theme: theme::DerivedColors,
     /// Colors from a pane's reported `default_bg`/`default_fg`. Sticky: a
     /// manifest with no reporting pane leaves the last one in place.
     pane_theme: Option<theme::DerivedColors>,
     /// Colors from the Zellij theme palette on the latest `ModeUpdate`
     /// (`None` = no usable truecolor palette). Each `ModeUpdate` replaces it,
-    /// so a switch to an 8-bit theme drops back to the fallback.
+    /// so a switch to an 8-bit theme drops back to the next source.
     palette_theme: Option<theme::DerivedColors>,
+    /// The status hues from the latest `ModeUpdate`'s theme; ANSI-16
+    /// (`Hues::default`) until the first one. Shared with every frame's
+    /// `RenderOpts` and the render key.
+    hues: std::rc::Rc<theme::Hues>,
     last_rendered: RenderedRail,
     /// Cross-session peer state + the Alt+[/] cycle selection machine.
     sessions: Sessions,
@@ -409,7 +414,7 @@ pub(crate) struct PluginRuntime {
     /// which alters the counts' identity without touching radar state).
     summary_gen: Option<u64>,
     /// Everything content-derived the last actual `render()` drew: rows,
-    /// ledger lines, badge, theme, shown mode. Stamped by `render`, consulted by
+    /// ledger lines, badge, theme, hues, shown mode. Stamped by `render`, consulted by
     /// `project`'s render gate — a change whose re-derived key equals what is
     /// already on screen requests no repaint (`RadarChange::force_render`
     /// bypasses, for tick-driven frames). Zellij delivers every broadcast
@@ -585,6 +590,7 @@ type RenderKey = (
     std::rc::Rc<Vec<LedgerLine>>,
     Vec<BadgeEntry>,
     theme::DerivedColors,
+    std::rc::Rc<theme::Hues>,
     Option<crate::mode::Mode>,
 );
 
@@ -1256,27 +1262,33 @@ impl PluginRuntime {
     /// label on screen already matches (the shown mode is in the render key),
     /// so with the option off, or on a repeat, a mode change costs nothing.
     ///
-    /// `palette` is the theme-palette color source (`DerivedColors::from_theme_palette`
-    /// over `ModeInfo.style.colors`); a change in the resolved colors repaints.
+    /// `palette` is `ModeInfo.style.colors`. It replaces both the status hues
+    /// and the theme surface source; a change in either repaints.
     pub(crate) fn mode_changed(
         &mut self,
         name: Option<String>,
         mode: crate::mode::Mode,
-        palette: Option<theme::DerivedColors>,
+        palette: theme::ThemePalette,
     ) -> Outcome {
         let moved = self.mode.replace(mode) != Some(mode);
-        self.palette_theme = palette;
+        let hues = palette.hues();
+        let rehued = *self.hues != hues;
+        if rehued {
+            self.hues = std::rc::Rc::new(hues);
+        }
+        self.palette_theme = palette.surfaces();
         let recolored = self.resolve_theme();
-        let change = RadarChange { render: (moved && self.config.show_mode) || recolored, ..RadarChange::default() };
+        let change =
+            RadarChange { render: (moved && self.config.show_mode) || recolored || rehued, ..RadarChange::default() };
         self.learn_session_name(name, change)
     }
 
-    /// Recompute [`theme`](Self::theme) from its sources: pane-reported colors
-    /// win, then the Zellij theme palette, then the neutral fallback (issue
-    /// #85: Zellij leaves pane colors `null` unless a program sends OSC 10/11).
+    /// Recompute [`theme`](Self::theme) from its sources: the Zellij theme
+    /// palette wins, then pane-reported colors (issue #85: Zellij leaves them
+    /// `null` unless a program sends OSC 10/11), then the neutral fallback.
     /// Returns whether the colors changed.
     fn resolve_theme(&mut self) -> bool {
-        let next = self.pane_theme.clone().or_else(|| self.palette_theme.clone()).unwrap_or_default();
+        let next = self.palette_theme.clone().or_else(|| self.pane_theme.clone()).unwrap_or_default();
         let moved = next != self.theme;
         self.theme = next;
         moved
@@ -1427,7 +1439,14 @@ impl PluginRuntime {
     /// `rows()` and `ledger_lines()` are memoized on the radar generation, so
     /// consulting this per event costs a compare, not a rollup.
     fn current_render_key(&self) -> RenderKey {
-        (self.radar.rows(self.tick), self.shown_ledger(), self.sessions.badge(), self.theme.clone(), self.shown_mode())
+        (
+            self.radar.rows(self.tick),
+            self.shown_ledger(),
+            self.sessions.badge(),
+            self.theme.clone(),
+            self.hues.clone(),
+            self.shown_mode(),
+        )
     }
 
     /// The `RenderOpts` a paint at `width`×`height` would use right now — the
@@ -1444,6 +1463,7 @@ impl PluginRuntime {
             header: self.config.header,
             density: self.config.density,
             theme: self.theme.clone(),
+            hues: self.hues.clone(),
             now_epoch_s: crate::clock::now_epoch_s(),
             jump_hint: self.config.jump_hint.shows(),
             badge: self.sessions.badge(),
@@ -1463,8 +1483,14 @@ impl PluginRuntime {
         // Stamp the render gate's baseline from the very values this pass
         // draws — the key IS what's on screen, by construction (`project`
         // compares `current_render_key` against it).
-        self.last_render_key =
-            Some((tabrows.clone(), ledger.clone(), opts.badge.clone(), self.theme.clone(), opts.mode));
+        self.last_render_key = Some((
+            tabrows.clone(),
+            ledger.clone(),
+            opts.badge.clone(),
+            self.theme.clone(),
+            opts.hues.clone(),
+            opts.mode,
+        ));
         let rail = if !self.permission.granted() {
             render::needs_permission(&opts)
         } else if tabrows.is_empty() && ledger.is_empty() && !opts.shows_peer_tree() {

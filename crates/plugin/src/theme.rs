@@ -1,19 +1,24 @@
-//! Surface + dim colors derived from the terminal's own background/foreground.
+//! Every color the sidebar paints, taken from the active Zellij theme.
 //!
-//! The sidebar's *status hues* (waiting/error/working/done/accent) are emitted as
-//! ANSI-16 codes elsewhere, so the terminal renders them in its own theme and they
-//! always match. This module owns only the *dark-panel* part: the subtle card
-//! surfaces and dim greys, which are truecolor and so MUST be derived from the
-//! terminal's colors to sit correctly against whatever theme is in use.
+//! Two kinds of color, both read off [`ThemePalette`] (the host copy of
+//! `ModeInfo.style.colors`, which rides every `ModeUpdate`):
 //!
-//! Color sources, highest precedence first (resolved in `PluginRuntime`):
-//! 1. a pane's reported `default_bg`/`default_fg` (`PaneInfo`). Zellij fills
-//!    these only on an OSC 10/11 from the pane's program or a layout
-//!    override, so on most setups they are `null` (issue #85);
-//! 2. the active Zellij theme's palette, `ModeInfo.style.colors`
-//!    (`text_unselected` background/base, truecolor themes only), which
-//!    rides every `ModeUpdate` ([`DerivedColors::from_theme_palette`]);
-//! 3. the neutral-dark [`FALLBACK_BG`]/[`FALLBACK_FG`].
+//! - *Status hues* ([`Hues`]): one foreground SGR per [`Role`], picked from
+//!   the theme as-is (see [`ThemePalette::hues`] for the mapping). Until the
+//!   first `ModeUpdate` lands they are the ANSI-16 codes of [`Role::ansi`]
+//!   ([`Hues::default`]), which the terminal renders in its own palette.
+//! - *Panel colors* ([`DerivedColors`]): the card surfaces and dim greys,
+//!   truecolor and derived from a bg/fg pair so they sit correctly against
+//!   whatever theme is in use. Sources, highest precedence first (resolved in
+//!   `PluginRuntime`):
+//!   1. the theme's `text_unselected` background/base, when both are
+//!      truecolor and far enough apart ([`ThemePalette::surfaces`]);
+//!   2. a pane's reported `default_bg`/`default_fg` (`PaneInfo`). Zellij
+//!      fills these only on an OSC 10/11 from the pane's program or a layout
+//!      override, so on most setups they are `null` (issue #85);
+//!   3. the neutral-dark [`FALLBACK_BG`]/[`FALLBACK_FG`].
+
+use crate::status::Role;
 
 /// An (r, g, b) color triple — the vocabulary every derived color in this
 /// module (and the renderer's truecolor escapes) is spelled in.
@@ -53,8 +58,7 @@ pub fn blend(a: Rgb, b: Rgb, t: f32) -> Rgb {
 /// panel rather than light-grey bars on a dark rail. Only `surface_active` ever
 /// climbs above the terminal bg, so the focused card gently pops.
 ///
-/// These are the only truecolor values the renderer uses; the status hues are
-/// ANSI-16 and rendered by the terminal in its own theme.
+/// The status hues are separate: see [`Hues`].
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct DerivedColors {
     /// The dark panel base — the whole sidebar column sits on this.
@@ -98,17 +102,20 @@ impl DerivedColors {
             surface_active: blend(bg, fg, 0.18),
             surface_flash: blend(bg, fg, 0.30),
             dim_strong: blend(fg, bg, 0.28),
-            idle_text: blend(fg, bg, 0.45),
+            idle_text: blend(fg, bg, IDLE_TEXT_BLEND),
         }
     }
 }
 
+/// How far `idle_text` (and the theme's `Muted` hue) recedes from fg toward bg.
+const IDLE_TEXT_BLEND: f32 = 0.45;
+
 /// Minimum channel-sum distance between a theme palette's text base and its
 /// background for the pair to stand in for the terminal's bg/fg. Below this
-/// the pair can't say which side is the background (`ayu-light` ships
-/// near-white text on a near-white `text_unselected` background), so the
-/// polarity guess in [`DerivedColors::from_bg_fg`] would be a coin flip and
-/// the next source is the safer answer.
+/// the pair can't say which side is the background (say, near-white text on
+/// a near-white `text_unselected` background), so the polarity guess in
+/// [`DerivedColors::from_bg_fg`] would be a coin flip and the next source is
+/// the safer answer.
 const MIN_PALETTE_CONTRAST: u32 = 192;
 
 impl DerivedColors {
@@ -138,6 +145,133 @@ pub const FALLBACK_FG: Rgb = (192, 202, 220);
 impl Default for DerivedColors {
     fn default() -> Self {
         DerivedColors::from_bg_fg(FALLBACK_BG, FALLBACK_FG)
+    }
+}
+
+/// One Zellij palette color (`PaletteColor`): truecolor, or an index into
+/// the terminal's 256-color palette whose RGB the plugin cannot see.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ThemeColor {
+    Rgb(Rgb),
+    Indexed(u8),
+}
+
+impl ThemeColor {
+    fn rgb(self) -> Option<Rgb> {
+        match self {
+            ThemeColor::Rgb(rgb) => Some(rgb),
+            ThemeColor::Indexed(_) => None,
+        }
+    }
+
+    /// The SGR foreground parameters, without `ESC [` and `m`. Every index
+    /// goes through `38;5`, low ones included: the theme names a 256-color
+    /// slot, not an ANSI-16 role.
+    fn fg_params(self) -> String {
+        match self {
+            ThemeColor::Rgb((r, g, b)) => format!("38;2;{r};{g};{b}"),
+            ThemeColor::Indexed(n) => format!("38;5;{n}"),
+        }
+    }
+}
+
+/// The fields of Zellij's theme (`Styling`) the rail reads, each named after
+/// its `Styling` path. `lib.rs` fills it by a plain field copy.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct ThemePalette {
+    /// `text_unselected.base`
+    pub text_base: ThemeColor,
+    /// `text_unselected.background`
+    pub text_background: ThemeColor,
+    /// `text_unselected.emphasis_0`
+    pub text_emphasis_0: ThemeColor,
+    /// `text_unselected.emphasis_3`
+    pub text_emphasis_3: ThemeColor,
+    /// `exit_code_error.base`
+    pub error_base: ThemeColor,
+    /// `exit_code_error.emphasis_0`
+    pub error_emphasis_0: ThemeColor,
+    /// `exit_code_success.base`
+    pub success_base: ThemeColor,
+}
+
+impl ThemePalette {
+    /// The status hues, one theme color per role, used as the theme gives
+    /// them (no contrast guard):
+    ///
+    /// | Role | `Styling` field |
+    /// |---|---|
+    /// | `Error` | `exit_code_error.base` |
+    /// | `Attention` | `text_unselected.emphasis_0` |
+    /// | `Working` | `exit_code_error.emphasis_0` |
+    /// | `Success` | `exit_code_success.base` |
+    /// | `Accent` | `text_unselected.emphasis_3` |
+    /// | `Muted` | `text_unselected.base` receded toward `.background` |
+    ///
+    /// `Muted` blends base toward background by the `idle_text` factor when
+    /// both are truecolor. Otherwise the blend has no RGB to work on, so it
+    /// is `text_unselected.base` with the faint attribute (`2;38;5;N` or
+    /// `2;38;2;r;g;b`).
+    pub fn hues(&self) -> Hues {
+        let sgr = |c: ThemeColor| format!("\x1b[{}m", c.fg_params());
+        let muted = match (self.text_base.rgb(), self.text_background.rgb()) {
+            (Some(base), Some(bg)) => sgr(ThemeColor::Rgb(blend(base, bg, IDLE_TEXT_BLEND))),
+            _ => format!("\x1b[2;{}m", self.text_base.fg_params()),
+        };
+        Hues {
+            error: sgr(self.error_base),
+            attention: sgr(self.text_emphasis_0),
+            working: sgr(self.error_emphasis_0),
+            success: sgr(self.success_base),
+            muted,
+            accent: sgr(self.text_emphasis_3),
+        }
+    }
+
+    /// The panel colors from `text_unselected` background/base: `None` unless
+    /// both are truecolor and pass [`DerivedColors::from_theme_palette`].
+    pub fn surfaces(&self) -> Option<DerivedColors> {
+        DerivedColors::from_theme_palette(self.text_background.rgb()?, self.text_base.rgb()?)
+    }
+}
+
+/// The status hues the renderer paints with: one precomputed foreground SGR
+/// per [`Role`]. [`Default`] is ANSI-16 ([`Role::ansi`]), the rail's colors
+/// before the first `ModeUpdate`; [`ThemePalette::hues`] builds the rest.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Hues {
+    error: String,
+    attention: String,
+    working: String,
+    success: String,
+    muted: String,
+    accent: String,
+}
+
+impl Hues {
+    pub fn sgr(&self, role: Role) -> &str {
+        match role {
+            Role::Error => &self.error,
+            Role::Attention => &self.attention,
+            Role::Working => &self.working,
+            Role::Success => &self.success,
+            Role::Muted => &self.muted,
+            Role::Accent => &self.accent,
+        }
+    }
+}
+
+impl Default for Hues {
+    fn default() -> Self {
+        let ansi = |r: Role| r.ansi().to_string();
+        Hues {
+            error: ansi(Role::Error),
+            attention: ansi(Role::Attention),
+            working: ansi(Role::Working),
+            success: ansi(Role::Success),
+            muted: ansi(Role::Muted),
+            accent: ansi(Role::Accent),
+        }
     }
 }
 
@@ -305,10 +439,79 @@ mod tests {
 
     #[test]
     fn theme_palette_without_contrast_is_rejected() {
-        // ayu-light: near-white base on a near-white background. Polarity is
-        // unknowable, so fall through to the next source.
+        // Near-white base on a near-white background (channel sums 702 vs
+        // 756): polarity is unknowable, so fall through to the next source.
         assert_eq!(DerivedColors::from_theme_palette((231, 234, 237), (252, 252, 252)), None);
         assert_eq!(DerivedColors::from_theme_palette((40, 40, 40), (40, 40, 40)), None);
+    }
+
+    // ── ThemePalette → Hues / surfaces ──
+
+    fn rgb_palette() -> ThemePalette {
+        ThemePalette {
+            text_base: ThemeColor::Rgb((200, 200, 200)),
+            text_background: ThemeColor::Rgb((20, 20, 20)),
+            text_emphasis_0: ThemeColor::Rgb((250, 150, 50)),
+            text_emphasis_3: ThemeColor::Rgb((180, 120, 240)),
+            error_base: ThemeColor::Rgb((240, 80, 90)),
+            error_emphasis_0: ThemeColor::Rgb((230, 200, 60)),
+            success_base: ThemeColor::Rgb((90, 210, 120)),
+        }
+    }
+
+    #[test]
+    fn truecolor_palette_maps_every_role_to_its_styling_field() {
+        let hues = rgb_palette().hues();
+        assert_eq!(hues.sgr(Role::Error), "\x1b[38;2;240;80;90m");
+        assert_eq!(hues.sgr(Role::Attention), "\x1b[38;2;250;150;50m");
+        assert_eq!(hues.sgr(Role::Working), "\x1b[38;2;230;200;60m");
+        assert_eq!(hues.sgr(Role::Success), "\x1b[38;2;90;210;120m");
+        assert_eq!(hues.sgr(Role::Accent), "\x1b[38;2;180;120;240m");
+        // Muted recedes like `idle_text`: blend((200,200,200), (20,20,20), 0.45) = 119.
+        assert_eq!(hues.sgr(Role::Muted), "\x1b[38;2;119;119;119m");
+    }
+
+    #[test]
+    fn indexed_palette_maps_every_role_to_256_color_sgr() {
+        let p = ThemePalette {
+            text_base: ThemeColor::Indexed(7),
+            text_background: ThemeColor::Indexed(0),
+            text_emphasis_0: ThemeColor::Indexed(9),
+            text_emphasis_3: ThemeColor::Indexed(5),
+            error_base: ThemeColor::Indexed(1),
+            error_emphasis_0: ThemeColor::Indexed(3),
+            success_base: ThemeColor::Indexed(2),
+        };
+        let hues = p.hues();
+        // Low indexes stay `38;5;n`, never folded back to ANSI-16 codes.
+        assert_eq!(hues.sgr(Role::Error), "\x1b[38;5;1m");
+        assert_eq!(hues.sgr(Role::Attention), "\x1b[38;5;9m");
+        assert_eq!(hues.sgr(Role::Working), "\x1b[38;5;3m");
+        assert_eq!(hues.sgr(Role::Success), "\x1b[38;5;2m");
+        assert_eq!(hues.sgr(Role::Accent), "\x1b[38;5;5m");
+        assert_eq!(hues.sgr(Role::Muted), "\x1b[2;38;5;7m", "no RGB to blend: faint base");
+        assert_eq!(p.surfaces(), None, "indexed colors carry no RGB to derive a panel from");
+    }
+
+    #[test]
+    fn muted_is_faint_truecolor_base_when_only_the_background_is_indexed() {
+        let p = ThemePalette { text_background: ThemeColor::Indexed(0), ..rgb_palette() };
+        assert_eq!(p.hues().sgr(Role::Muted), "\x1b[2;38;2;200;200;200m");
+        assert_eq!(p.surfaces(), None);
+    }
+
+    #[test]
+    fn default_hues_are_the_ansi16_role_codes() {
+        let hues = Hues::default();
+        for role in [Role::Error, Role::Attention, Role::Working, Role::Success, Role::Muted, Role::Accent] {
+            assert_eq!(hues.sgr(role), role.ansi(), "{role:?}");
+        }
+    }
+
+    #[test]
+    fn palette_surfaces_come_from_text_unselected_background_and_base() {
+        assert_eq!(rgb_palette().surfaces(), DerivedColors::from_theme_palette((20, 20, 20), (200, 200, 200)));
+        assert!(rgb_palette().surfaces().is_some());
     }
 
     #[test]

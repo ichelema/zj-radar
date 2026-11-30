@@ -133,6 +133,7 @@ fn ro(width: usize, now_tick: u64) -> RenderOpts {
         header: true,
         density: crate::config::Density::Compact,
         theme: crate::theme::DerivedColors::default(),
+        hues: Default::default(),
         now_epoch_s: 0,
         jump_hint: true,
         badge: vec![],
@@ -927,36 +928,44 @@ fn child_prefix_is_tree_connector_with_optional_spine() {
     let conn = Role::Muted.ansi(); // stand-in connector color
                                    // Inactive: a leading space (no spine), then the connector, then a
                                    // trailing space before the glyph — col 1 always holds the connector.
-    let tee = child_prefix(false, Status::Running, Branch::Tee, conn);
+    let tee = child_prefix(false, Status::Running, Branch::Tee, conn, &Hues::default());
     assert!(tee.starts_with(' '), "inactive col 0 is a plain space: {tee:?}");
     assert!(!tee.contains('▌'), "inactive has no spine: {tee:?}");
     assert!(tee.contains('├') && tee.ends_with(' '), "tee connector + space: {tee:?}");
-    let elbow = child_prefix(false, Status::Running, Branch::Elbow, conn);
+    let elbow = child_prefix(false, Status::Running, Branch::Elbow, conn, &Hues::default());
     assert!(elbow.contains('└'), "elbow connector: {elbow:?}");
     // Active: an accent spine at col 0, hue tracking the tab status (mauve
     // accent normally, peach attention when waiting/error) — the same
     // spine_role coupling as the line-1 bar — then the connector + space.
-    let running = child_prefix(true, Status::Running, Branch::Tee, conn);
+    let running = child_prefix(true, Status::Running, Branch::Tee, conn, &Hues::default());
     assert!(running.starts_with(Role::Accent.ansi()), "accent spine: {running:?}");
     assert!(
         running.contains('▌') && running.contains('├') && running.ends_with(' '),
         "spine + connector + space: {running:?}"
     );
-    assert!(child_prefix(true, Status::Error, Branch::Tee, conn).starts_with(Role::Attention.ansi()));
-    assert!(child_prefix(true, Status::Pending, Branch::Elbow, conn).starts_with(Role::Attention.ansi()));
+    assert!(child_prefix(true, Status::Error, Branch::Tee, conn, &Hues::default()).starts_with(Role::Attention.ansi()));
+    assert!(
+        child_prefix(true, Status::Pending, Branch::Elbow, conn, &Hues::default()).starts_with(Role::Attention.ansi())
+    );
 }
 
 #[test]
 fn compose_activity_reserves_outcome_against_truncation() {
     let cmd_color = "\x1b[2m"; // stand-in; we assert on visible text + role
                                // Wide: command and full tag both intact.
-    let wide = compose_activity("cargo build", Some(ExitOutcome::Failed(Some(1))), 30, cmd_color);
+    let wide = compose_activity("cargo build", Some(ExitOutcome::Failed(Some(1))), 30, cmd_color, &Hues::default());
     assert!(wide.contains("cargo build"), "command shown: {:?}", wide);
     assert!(wide.contains("exit 1"), "full tag shown: {:?}", wide);
     assert!(wide.contains(Role::Error.ansi()), "tag is red: {:?}", wide);
 
     // Narrow: command is squeezed but the outcome survives in full.
-    let narrow = compose_activity("cargo build integration suite", Some(ExitOutcome::Failed(Some(1))), 14, cmd_color);
+    let narrow = compose_activity(
+        "cargo build integration suite",
+        Some(ExitOutcome::Failed(Some(1))),
+        14,
+        cmd_color,
+        &Hues::default(),
+    );
     assert!(narrow.contains("exit 1"), "tag must survive truncation: {:?}", narrow);
     assert!(
         narrow.contains('…') && !narrow.contains("integration"),
@@ -965,13 +974,19 @@ fn compose_activity_reserves_outcome_against_truncation() {
     );
 
     // Extreme: only the irreducible glyph fits; command is dropped entirely.
-    let tiny = compose_activity("cargo build", Some(ExitOutcome::Failed(Some(1))), 2, cmd_color);
+    let tiny = compose_activity("cargo build", Some(ExitOutcome::Failed(Some(1))), 2, cmd_color, &Hues::default());
     assert!(tiny.contains('✗'), "minimal glyph survives: {:?}", tiny);
     assert!(!tiny.contains("cargo"), "command dropped at extreme width: {:?}", tiny);
 
     // Width-safety across the whole range (incl. a wide exit code).
     for avail in 1..=30 {
-        let s = compose_activity("cargo build integration", Some(ExitOutcome::Failed(Some(137))), avail, cmd_color);
+        let s = compose_activity(
+            "cargo build integration",
+            Some(ExitOutcome::Failed(Some(137))),
+            avail,
+            cmd_color,
+            &Hues::default(),
+        );
         assert!(
             visible_width(&s) <= avail,
             "compose_activity exceeds avail={}: {:?} (visible {})",
@@ -984,7 +999,7 @@ fn compose_activity_reserves_outcome_against_truncation() {
 
 #[test]
 fn done_command_line_has_no_trailing_tag_or_stray_sgr() {
-    let s = compose_activity("cargo build", Some(ExitOutcome::Ok), 30, "\x1b[90m");
+    let s = compose_activity("cargo build", Some(ExitOutcome::Ok), 30, "\x1b[90m", &Hues::default());
     let plain = strip_sgr(&s);
     assert_eq!(plain, "cargo build", "no ✓ and no trailing space: {plain:?}");
     assert!(!s.contains("\x1b[32m\x1b[0m"), "no empty green SGR pair: {s:?}");
@@ -992,9 +1007,16 @@ fn done_command_line_has_no_trailing_tag_or_stray_sgr() {
 
 #[test]
 fn error_tag_is_exit_n_without_duplicate_cross() {
-    let s = strip_sgr(&compose_activity("cargo build", Some(ExitOutcome::Failed(Some(1))), 30, "\x1b[90m"));
+    let s = strip_sgr(&compose_activity(
+        "cargo build",
+        Some(ExitOutcome::Failed(Some(1))),
+        30,
+        "\x1b[90m",
+        &Hues::default(),
+    ));
     assert_eq!(s, "cargo build exit 1");
-    let unknown = strip_sgr(&compose_activity("make", Some(ExitOutcome::Failed(None)), 30, "\x1b[90m"));
+    let unknown =
+        strip_sgr(&compose_activity("make", Some(ExitOutcome::Failed(None)), 30, "\x1b[90m", &Hues::default()));
     assert_eq!(unknown, "make ✗");
 }
 
@@ -2650,6 +2672,116 @@ fn snapshot_cards_light_theme() {
     let raw = render(&rows, &opts);
     insta::assert_snapshot!("cards_light_theme_grid", grid(&raw, 30));
     insta::assert_snapshot!("cards_light_theme_tint", tint_map_for(&raw, &light));
+}
+
+// ── Theme hues ──
+
+/// A truecolor Zellij theme with one distinct color per hue-bearing field.
+fn truecolor_palette() -> crate::theme::ThemePalette {
+    use crate::theme::ThemeColor::Rgb;
+    crate::theme::ThemePalette {
+        text_base: Rgb((200, 200, 200)),
+        text_background: Rgb((20, 20, 20)),
+        text_emphasis_0: Rgb((250, 150, 50)),
+        text_emphasis_3: Rgb((180, 120, 240)),
+        error_base: Rgb((240, 80, 90)),
+        error_emphasis_0: Rgb((230, 200, 60)),
+        success_base: Rgb((90, 210, 120)),
+    }
+}
+
+/// The canonical scenario plus an Error tab, so every status role shows.
+fn scenario_every_role() -> Vec<TabRow> {
+    let mut rows = scenario_canonical();
+    rows.push(tab(5, "infra", display(Status::Error, 0, 1, Some(pd("", Status::Error)))));
+    rows
+}
+
+/// Per-row foreground runs through a real vt100 grid: each maximal run of
+/// cells sharing one foreground color, as `color "text"`, blank runs dropped.
+/// Pins which color each token takes, which `grid` cannot see.
+fn fg_map(raw: &str, width: u16) -> String {
+    let screen = super::test_util::screen(raw, width);
+    let name = |c: vt100::Color| match c {
+        vt100::Color::Default => "default".to_string(),
+        vt100::Color::Idx(n) => format!("idx({n})"),
+        vt100::Color::Rgb(r, g, b) => format!("rgb({r},{g},{b})"),
+    };
+    let (rows, _) = screen.size();
+    let lines: Vec<String> = (0..rows)
+        .map(|r| {
+            let mut runs: Vec<(vt100::Color, String)> = Vec::new();
+            for cell in (0..width).filter_map(|c| screen.cell(r, c)) {
+                match runs.last_mut() {
+                    Some((fg, text)) if *fg == cell.fgcolor() => text.push_str(&cell.contents()),
+                    _ => runs.push((cell.fgcolor(), cell.contents())),
+                }
+            }
+            runs.into_iter()
+                .filter(|(_, t)| !t.trim().is_empty())
+                .map(|(fg, t)| format!("{} {:?}", name(fg), t.trim_end()))
+                .collect::<Vec<_>>()
+                .join(" ")
+        })
+        .collect();
+    let end = lines.iter().rposition(|l| !l.is_empty()).map_or(0, |i| i + 1);
+    lines[..end].join("\n")
+}
+
+#[test]
+fn theme_hues_color_the_glyphs_without_moving_lines_targets_or_hotspots() {
+    use crate::theme::{ThemeColor, ThemePalette};
+    use vt100::Color::{Idx, Rgb};
+    let rows = scenario_every_role();
+    let opts = tight(&rows, ro(30, 0));
+    let base = render_rail(&rows, &[], &opts);
+    let indexed = ThemePalette {
+        text_base: ThemeColor::Indexed(7),
+        text_background: ThemeColor::Indexed(0),
+        text_emphasis_0: ThemeColor::Indexed(208),
+        text_emphasis_3: ThemeColor::Indexed(5),
+        error_base: ThemeColor::Indexed(1),
+        error_emphasis_0: ThemeColor::Indexed(3),
+        success_base: ThemeColor::Indexed(2),
+    };
+    // (palette, [accent, working, attention, success, error]) as vt100 sees them.
+    let cases = [
+        (
+            truecolor_palette(),
+            [Rgb(180, 120, 240), Rgb(230, 200, 60), Rgb(250, 150, 50), Rgb(90, 210, 120), Rgb(240, 80, 90)],
+        ),
+        (indexed, [Idx(5), Idx(3), Idx(208), Idx(2), Idx(1)]),
+    ];
+    for (palette, [accent, working, attention, success, error]) in cases {
+        let rail = render_rail(&rows, &[], &RenderOpts { hues: Rc::new(palette.hues()), ..opts.clone() });
+        assert_eq!(rail.line_count(), base.line_count());
+        assert_eq!(rail.targets, base.targets, "{palette:?}");
+        assert_eq!(rail.hotspots, base.hotspots, "{palette:?}");
+        assert_eq!(grid(&rail.ansi, 30), grid(&base.ansi, 30), "the hues never move a cell");
+
+        let screen = super::test_util::screen(&rail.ansi, 30);
+        let row_of = |label: &str| {
+            let lines: Vec<&str> = rail.ansi.lines().collect();
+            lines.iter().position(|l| strip_sgr(l).contains(label)).unwrap_or_else(|| panic!("no {label} row")) as u16
+        };
+        let fg = |row: u16, col: u16| screen.cell(row, col).expect("cell").fgcolor();
+        let web = row_of("1 web");
+        assert_eq!(fg(web, 0), accent, "active spine");
+        assert_eq!(fg(web, 1), working, "running glyph");
+        let api = row_of("2 api");
+        assert_eq!(fg(api, 1), attention, "pending glyph");
+        let (hotspot_col, _) = rail.hotspots[api as usize].clone().expect("pending header carries the ✓ hotspot");
+        assert_eq!(fg(api, hotspot_col as u16), attention, "✓ hotspot glyph");
+        assert_eq!(fg(row_of("3 worker"), 1), success, "done glyph");
+        assert_eq!(fg(row_of("5 infra"), 1), error, "error glyph");
+    }
+}
+
+#[test]
+fn snapshot_theme_truecolor_hues() {
+    let rows = scenario_every_role();
+    let opts = RenderOpts { hues: Rc::new(truecolor_palette().hues()), ..tight(&rows, ro(30, 0)) };
+    insta::assert_snapshot!("theme_truecolor_hues_fg_map", fg_map(&render(&rows, &opts), 30));
 }
 
 // ── Overflow tests ──
