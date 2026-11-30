@@ -519,6 +519,7 @@ fn build(input: &str) -> (Vec<TabRow>, Vec<crate::rollup::LedgerLine>, RenderOpt
         header: true,
         density,
         theme,
+        hues: Default::default(),
         now_epoch_s: LEDGER_NOW_EPOCH_S,
         jump_hint,
         // The reference doc's scenarios are all single-session — the badge

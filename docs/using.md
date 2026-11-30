@@ -112,6 +112,13 @@ hide the section; history is still recorded.
 your theme's colors; `comfortable` separates tabs with a blank line;
 `compact` is flush. Card tints need a truecolor terminal.
 
+**Colors.** The rail takes every color from your active Zellij theme: the
+status colors from its error, success, and emphasis colors, the card tints
+from its text background and foreground. If the theme's text colors are
+8-bit or too close to tell apart, the tints come from the colors a pane
+reported (OSC 10/11), or a neutral dark. Until Zellij sends the theme, the
+status colors are your terminal's ANSI colors.
+
 **Tab names.** With `naming "managed"` (the default) the rail names each tab
 after the project its panes are in. A name you set by hand always wins. Next
 comes the project name from the directory's git remote (`origin`), then the

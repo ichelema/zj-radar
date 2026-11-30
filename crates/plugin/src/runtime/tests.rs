@@ -2061,46 +2061,119 @@ fn show_mode_live_toggle_repaints_and_shows_the_last_seen_mode() {
     assert!(!rt.render(40, 30).contains("SCROLL"));
 }
 
-// ── theme color sources: pane default_bg > Zellij theme palette > fallback (#85) ──
+// ── theme color sources: Zellij theme palette > pane default_bg > fallback (#85) ──
 
+/// A truecolor theme whose `text_unselected` pair is catppuccin-latte's.
+fn latte_palette() -> theme::ThemePalette {
+    let rgb = theme::ThemeColor::Rgb;
+    theme::ThemePalette {
+        text_base: rgb((76, 79, 105)),
+        text_background: rgb((220, 224, 232)),
+        text_emphasis_0: rgb((254, 100, 11)),
+        text_emphasis_3: rgb((136, 57, 239)),
+        error_base: rgb((210, 15, 57)),
+        error_emphasis_0: rgb((223, 142, 29)),
+        success_base: rgb((64, 160, 43)),
+    }
+}
+
+/// `latte_palette`'s panel colors.
 fn latte() -> theme::DerivedColors {
     theme::DerivedColors::from_theme_palette((220, 224, 232), (76, 79, 105)).unwrap()
 }
 
+/// Colors a pane reported via OSC 10/11.
+fn pane_colors() -> theme::DerivedColors {
+    theme::DerivedColors::from_bg_fg((0, 0, 0), (200, 200, 200))
+}
+
 #[test]
 fn theme_palette_is_used_when_no_pane_reports_colors() {
-    // Zellij 0.45 leaves every pane's default_bg null (manifests carry
+    // Zellij leaves every pane's default_bg null (manifests carry
     // `theme: None`), so the ModeUpdate palette must win over the fallback.
     let mut rt = mode_runtime(false);
     assert_eq!(rt.theme, theme::DerivedColors::default());
-    let out = rt.mode_changed(Some("work".into()), crate::mode::Mode::Normal, Some(latte()));
+    let out = rt.mode_changed(Some("work".into()), crate::mode::Mode::Normal, Some(latte_palette()));
     assert!(out.render, "a new palette repaints even with show_mode off");
     assert_eq!(rt.theme, latte());
     let _ = rt.panes_changed(manifest_with_pane_7());
     assert_eq!(rt.theme, latte(), "a colorless manifest keeps the palette");
-    let again = rt.mode_changed(Some("work".into()), crate::mode::Mode::Normal, Some(latte()));
+    let again = rt.mode_changed(Some("work".into()), crate::mode::Mode::Normal, Some(latte_palette()));
     assert!(!again.render, "an unchanged palette costs no repaint");
 }
 
 #[test]
-fn pane_reported_colors_outrank_the_theme_palette() {
+fn a_usable_theme_palette_outranks_pane_reported_colors() {
+    // Pane colors first, then the theme: the theme wins.
     let mut rt = mode_runtime(false);
-    let pane_colors = theme::DerivedColors::from_bg_fg((0, 0, 0), (200, 200, 200));
-    let _ = rt.panes_changed(PaneUpdate { theme: Some(pane_colors.clone()), ..manifest_with_pane_7() });
-    let _ = rt.mode_changed(Some("work".into()), crate::mode::Mode::Normal, Some(latte()));
-    assert_eq!(rt.theme, pane_colors, "OSC 10/11-reported colors are the more specific source");
+    let _ = rt.panes_changed(PaneUpdate { theme: Some(pane_colors()), ..manifest_with_pane_7() });
+    assert_eq!(rt.theme, pane_colors());
+    let _ = rt.mode_changed(Some("work".into()), crate::mode::Mode::Normal, Some(latte_palette()));
+    assert_eq!(rt.theme, latte(), "the active Zellij theme is the primary source");
+    // Theme first, then pane colors: the theme still wins.
+    let _ = rt.panes_changed(PaneUpdate { theme: Some(pane_colors()), ..manifest_with_pane_7() });
+    assert_eq!(rt.theme, latte());
+}
+
+#[test]
+fn an_unusable_theme_palette_falls_back_to_pane_reported_colors() {
+    let mut rt = mode_runtime(false);
+    let _ = rt.panes_changed(PaneUpdate { theme: Some(pane_colors()), ..manifest_with_pane_7() });
+    let _ = rt.mode_changed(Some("work".into()), crate::mode::Mode::Normal, Some(latte_palette()));
+    assert_eq!(rt.theme, latte());
+    // Too little contrast between text base and background to tell bg from fg.
+    let flat = theme::ThemePalette {
+        text_base: theme::ThemeColor::Rgb((252, 252, 252)),
+        text_background: theme::ThemeColor::Rgb((231, 234, 237)),
+        ..latte_palette()
+    };
+    let out = rt.mode_changed(Some("work".into()), crate::mode::Mode::Normal, Some(flat));
+    assert!(out.render);
+    assert_eq!(rt.theme, pane_colors(), "a sub-threshold palette yields to the sticky pane colors");
+    // An 8-bit theme has no RGB for its text pair.
+    let _ = rt.mode_changed(Some("work".into()), crate::mode::Mode::Normal, Some(latte_palette()));
+    let indexed = theme::ThemePalette { text_background: theme::ThemeColor::Indexed(0), ..latte_palette() };
+    let _ = rt.mode_changed(Some("work".into()), crate::mode::Mode::Normal, Some(indexed));
+    assert_eq!(rt.theme, pane_colors(), "an indexed palette yields to the sticky pane colors");
 }
 
 #[test]
 fn theme_switch_to_an_unusable_palette_falls_back() {
-    // A later ModeUpdate is authoritative: switching to an 8-bit theme (the
-    // adapter hands `None`) drops the old palette rather than keeping it.
+    // A later ModeUpdate is authoritative: switching to an 8-bit theme drops
+    // the old palette rather than keeping it; with no pane colors that leaves
+    // the neutral fallback.
     let mut rt = mode_runtime(false);
-    let _ = rt.mode_changed(Some("work".into()), crate::mode::Mode::Normal, Some(latte()));
+    let _ = rt.mode_changed(Some("work".into()), crate::mode::Mode::Normal, Some(latte_palette()));
     let _ = rt.render(40, 30); // the latte frame is on screen
-    let out = rt.mode_changed(Some("work".into()), crate::mode::Mode::Normal, None);
+    let indexed = theme::ThemePalette {
+        text_base: theme::ThemeColor::Indexed(7),
+        text_background: theme::ThemeColor::Indexed(0),
+        ..latte_palette()
+    };
+    let out = rt.mode_changed(Some("work".into()), crate::mode::Mode::Normal, Some(indexed));
     assert!(out.render);
     assert_eq!(rt.theme, theme::DerivedColors::default());
+}
+
+#[test]
+fn a_hue_only_theme_change_repaints_with_the_new_hues() {
+    // Same session name, same mode, `show_mode` off, same panel colors: only
+    // a status hue moves, and that alone must reach the screen.
+    let working_sgr = "\x1b[38;2;223;142;29m";
+    let mut rt = mode_runtime(false);
+    assert!(!rt.render(40, 30).contains(working_sgr), "ANSI-16 hues before the first ModeUpdate");
+    let _ = rt.mode_changed(Some("work".into()), crate::mode::Mode::Normal, Some(latte_palette()));
+    assert!(rt.render(40, 30).contains(working_sgr), "the running glyph takes the theme's working hue");
+
+    let retinted = theme::ThemePalette { error_emphasis_0: theme::ThemeColor::Rgb((1, 2, 3)), ..latte_palette() };
+    let out = rt.mode_changed(Some("work".into()), crate::mode::Mode::Normal, Some(retinted));
+    assert!(out.render, "a hue-only change repaints");
+    assert_eq!(rt.theme, latte(), "the panel colors did not move");
+    let frame = rt.render(40, 30);
+    assert!(frame.contains("\x1b[38;2;1;2;3m") && !frame.contains(working_sgr), "{frame:?}");
+
+    let repeat = rt.mode_changed(Some("work".into()), crate::mode::Mode::Normal, Some(retinted));
+    assert!(!repeat.render, "an identical ModeUpdate costs no repaint");
 }
 
 #[test]
