@@ -1703,16 +1703,40 @@ fn isolated(cmd: &mut std::process::Command, home: &std::path::Path) {
         .env("TERM", "dumb");
 }
 
-/// The whole terminal output of an interactive `shell` that reads `script`
-/// from a pipe (it still runs its prompt hooks). Its rc file is `rc_before`
-/// followed by the block `setup shell` adds. `None` when `shell` is not
-/// installed.
-fn run_marked_shell(shell: &str, inside_zellij: bool, rc_before: &str, script: &str) -> Option<String> {
-    use std::io::Write as _;
+/// Whether `shell` is installed. A missing one skips the test with a note, or
+/// fails it when `ZJ_RADAR_REQUIRE_SHELLS` is set and not empty: CI sets it
+/// where its devshell provides bash and zsh, so the zsh half can't pass by
+/// skipping. The switch is narrower than `CI`, which would fail every
+/// environment without zsh.
+fn require(shell: &str) -> bool {
+    require_or_skip(shell, std::env::var_os("ZJ_RADAR_REQUIRE_SHELLS").is_some_and(|v| !v.is_empty()))
+}
+
+fn require_or_skip(shell: &str, required: bool) -> bool {
     let home = TempDir::new().unwrap();
     let mut probe = std::process::Command::new(shell);
     isolated(probe.args(["-c", "exit 0"]), home.path());
-    probe.output().ok()?;
+    if probe.output().is_ok() {
+        return true;
+    }
+    assert!(!required, "{shell} not installed but ZJ_RADAR_REQUIRE_SHELLS is set: install it (flake.nix devShell)");
+    eprintln!("{shell} not installed — skipping");
+    false
+}
+
+#[test]
+#[should_panic(expected = "ZJ_RADAR_REQUIRE_SHELLS is set")]
+fn a_missing_shell_fails_the_test_only_when_shells_are_required() {
+    assert!(!require_or_skip("zj-radar-no-such-shell", false), "skips without the switch");
+    require_or_skip("zj-radar-no-such-shell", true);
+}
+
+/// The whole terminal output of an interactive `shell` that reads `script`
+/// from a pipe (it still runs its prompt hooks). Its rc file is `rc_before`
+/// followed by the block `setup shell` adds. Call [`require`] first.
+fn run_marked_shell(shell: &str, inside_zellij: bool, rc_before: &str, script: &str) -> String {
+    use std::io::Write as _;
+    let home = TempDir::new().unwrap();
     let rc = rc_file(home.path(), shell);
     fs::create_dir_all(rc.parent().unwrap()).unwrap();
     fs::write(&rc, rc_before).unwrap();
@@ -1728,7 +1752,7 @@ fn run_marked_shell(shell: &str, inside_zellij: bool, rc_before: &str, script: &
     let mut child = cmd.spawn().unwrap();
     child.stdin.take().unwrap().write_all(script.as_bytes()).unwrap();
     assert!(child.wait().unwrap().success());
-    Some(fs::read_to_string(&log).unwrap())
+    fs::read_to_string(&log).unwrap()
 }
 
 /// The OSC 133 marks in `out`, without the `ESC ] 133 ;` prefix and the BEL.
@@ -1742,17 +1766,17 @@ fn bash_and_zsh_blocks_mark_each_command_with_its_exit_code() {
     let script = "false\n\ntrue\nexit\n";
     // bash quotes the line with `printf %q`, zsh with `${(qqqq)…}`: Zellij decodes both.
     for (shell, quote) in [("bash", "{}"), ("zsh", "$'{}'")] {
-        let Some(out) = run_marked_shell(shell, true, "", script) else {
-            eprintln!("{shell} not installed — skipping");
+        if !require(shell) {
             continue;
-        };
+        }
+        let out = run_marked_shell(shell, true, "", script);
         let marks = marks(&out);
         let c = |cmd: &str| format!("C;cmdline={}", quote.replace("{}", cmd));
         let want = ["A", &c("false"), "D;1", "A", "A", &c("true"), "D;0", "A"];
         assert!(marks.starts_with(&want), "{shell}: {marks:?}\n{out:?}");
         assert_eq!(marks.iter().filter(|m| m.starts_with('D')).count(), 2, "{shell}: {marks:?}");
 
-        let outside = run_marked_shell(shell, false, "", script).unwrap();
+        let outside = run_marked_shell(shell, false, "", script);
         assert!(!outside.contains("]133;"), "{shell} outside Zellij writes no marks: {outside:?}");
     }
 }
@@ -1764,10 +1788,10 @@ fn re_sourcing_the_rc_keeps_every_mark_once() {
         [("bash", "PROMPT_COMMAND='true'\n", "~/.bashrc"), ("zsh", "PS1='$ '\n", "$ZDOTDIR/.zshrc")]
     {
         let script = format!("false\nsource {rc}\nfalse\nexit 0\n");
-        let Some(out) = run_marked_shell(shell, true, rc_before, &script) else {
-            eprintln!("{shell} not installed — skipping");
+        if !require(shell) {
             continue;
-        };
+        }
+        let out = run_marked_shell(shell, true, rc_before, &script);
         let marks = marks(&out);
         let ends: Vec<&str> = marks.iter().copied().filter(|m| m.starts_with('D')).collect();
         assert_eq!(ends, ["D;1", "D;0", "D;1"], "{shell}: {marks:?}");
@@ -1781,9 +1805,9 @@ fn a_child_bash_without_the_rc_prints_no_error() {
     // A child bash inherits an exported PROMPT_COMMAND that names our function,
     // but not the function.
     let rc_before = "export PROMPT_COMMAND='true'\n";
-    let Some(out) = run_marked_shell("bash", true, rc_before, "bash --norc -i\necho child\nexit\nexit\n") else {
-        eprintln!("bash not installed — skipping");
+    if !require("bash") {
         return;
-    };
+    }
+    let out = run_marked_shell("bash", true, rc_before, "bash --norc -i\necho child\nexit\nexit\n");
     assert!(out.contains("child") && !out.contains("not found"), "{out:?}");
 }

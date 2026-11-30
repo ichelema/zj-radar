@@ -191,7 +191,9 @@
         # `just`, `bats`, and `shellcheck` are required by the CI recipes
         # (`just test-bash` / `just test-e2e`, and the `shellcheck` step) — keep
         # them here so `nix develop -c just …` resolves on PATH. `cargo-deny`
-        # reproduces the nightly advisory job (`cargo deny check`).
+        # reproduces the nightly advisory job (`cargo deny check`). `zsh` runs
+        # the zsh half of the `setup shell` tests, which CI requires
+        # (`ZJ_RADAR_REQUIRE_SHELLS`).
         packages = [
           toolchain
           pkgs.zellij
@@ -199,6 +201,7 @@
           pkgs.bats
           pkgs.shellcheck
           pkgs.cargo-deny
+          pkgs.zsh
         ];
         shellHook = ''
           echo "zj-radar dev shell: $(rustc --version)"
