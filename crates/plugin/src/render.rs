@@ -24,7 +24,8 @@ use crate::sessions::BadgeEntry;
 pub use crate::status::GlyphSet;
 use crate::status::{Role, Status};
 use crate::task::{BgTask, BgTasks, TaskState};
-use crate::theme::{DerivedColors, Rgb};
+use crate::theme::{DerivedColors, Hues, Rgb};
+use std::rc::Rc;
 use unicode_width::{UnicodeWidthChar, UnicodeWidthStr};
 
 mod layout;
@@ -158,10 +159,14 @@ pub struct RenderOpts {
     pub header: bool,
     /// Vertical density between tabs.
     pub density: Density,
-    /// Terminal-derived colors for card surfaces and readable dim text. These
-    /// are the only truecolor values (status hues are ANSI-16). Defaults to a
-    /// neutral-dark fallback until the terminal reports its bg/fg via PaneInfo.
+    /// Theme-derived colors for card surfaces and readable dim text (sources
+    /// and precedence: `theme.rs`). Defaults to a neutral-dark fallback.
     pub theme: DerivedColors,
+    /// The status hues, one SGR per `Role`: the Zellij theme's colors, or
+    /// ANSI-16 before the first `ModeUpdate` (`Hues::default`). Every
+    /// role-colored token reads them here, never `Role::ansi` directly. An
+    /// `Rc` because the runtime builds `RenderOpts` every frame.
+    pub hues: Rc<Hues>,
     /// Wall-clock epoch seconds "now", for ledger age formatting
     /// (`ledger::format_age`). Distinct from `now_tick` (the per-instance
     /// seconds clock) and `now_frame` (the spinner's animation clock) — ages
@@ -590,9 +595,9 @@ fn spine_role(status: Status) -> Role {
 /// all route through here, so the color rule can't be applied at one site and
 /// forgotten at another. (The SGR-free width closures keep their own literal
 /// `if active { "▌" } else { " " }` — they measure, they don't color.)
-fn spine_seg(active: bool, tab_status: Status) -> String {
+fn spine_seg(active: bool, tab_status: Status, hues: &Hues) -> String {
     if active {
-        Seg::new(spine_role(tab_status).ansi(), "▌").to_string()
+        Seg::new(hues.sgr(spine_role(tab_status)), "▌").to_string()
     } else {
         " ".to_string()
     }
@@ -646,8 +651,8 @@ fn push_panel_line(out: &mut String, role: &str, text: &str, w: usize) {
 pub fn onboarding(opts: &RenderOpts) -> RenderedRail {
     let w = opts.width;
     let mut out = String::new();
-    let accent = Role::Accent.ansi();
-    let muted = Role::Muted.ansi();
+    let accent = opts.hues.sgr(Role::Accent);
+    let muted = opts.hues.sgr(Role::Muted);
     push_panel_line(&mut out, accent, " RADAR", w);
     push_panel_line(&mut out, accent, &"═".repeat(w), w);
     out.push('\n');
@@ -662,9 +667,9 @@ pub fn onboarding(opts: &RenderOpts) -> RenderedRail {
 pub fn needs_permission(opts: &RenderOpts) -> RenderedRail {
     let w = opts.width;
     let mut out = String::new();
-    let accent = Role::Accent.ansi();
-    let needs = Role::Attention.ansi(); // Attention (bright orange/red) for the warning line
-    let muted = Role::Muted.ansi();
+    let accent = opts.hues.sgr(Role::Accent);
+    let needs = opts.hues.sgr(Role::Attention); // Attention (bright orange/red) for the warning line
+    let muted = opts.hues.sgr(Role::Muted);
     push_panel_line(&mut out, accent, " RADAR", w);
     push_panel_line(&mut out, accent, &"═".repeat(w), w);
     push_panel_line(&mut out, needs, " ⚠ needs permission", w);
@@ -729,18 +734,15 @@ fn tab_header_line(row: &TabRow, opts: &RenderOpts, tab_target: &RailTarget) -> 
     let width = hotspot.content_width();
     let st = row.display.status;
 
-    // Status HUES are always ANSI-16 role codes so the terminal renders them in
-    // its OWN theme (any theme, zero config): attention `\x1b[91m` (waiting),
-    // error `\x1b[31m`, working `\x1b[33m`, success `\x1b[32m`, accent `\x1b[35m`
-    // (spine). ANSI has no orange/peach, so waiting (also bright-red-family)
-    // stays distinct from the error row via shape + bold (◆ + bold vs ✗), not
-    // hue. Only the dark panel surfaces + dim greys are truecolor (terminal-bg/fg
-    // derived), so those match the terminal's theme too.
-    let hue = |r: Role| -> String { r.ansi().to_string() };
+    // Status HUES come from `opts.hues`: the Zellij theme's colors, or ANSI-16
+    // role codes before the first `ModeUpdate` (see `theme.rs`). Waiting and
+    // error can land in the same hue family (ANSI-16 has no orange/peach), so
+    // they stay distinct via shape + bold (◆ + bold vs ✗), not hue alone.
+    let hue = |r: Role| opts.hues.sgr(r);
 
     // col 0: spine column — ALWAYS reserved so every row's glyph/number/name
     // start at fixed columns; `▌` when active, plain space otherwise.
-    let bar = spine_seg(row.active, st);
+    let bar = spine_seg(row.active, st, &opts.hues);
 
     // col 1: status glyph (working spins; eases to a slow blink for
     // long-runners — see `spin_glyph`).
@@ -750,7 +752,7 @@ fn tab_header_line(row: &TabRow, opts: &RenderOpts, tab_target: &RailTarget) -> 
     // red, "3 pinky" peach+bold. Idle recedes to the dim idle_text; waiting is
     // also bold (it's the alarm). Active is shown by the spine + brighter card,
     // NOT bold, so the two cues stay independent.
-    let label_color = if st == Status::Idle { tc_fg(opts.theme.idle_text) } else { hue(st.role()) };
+    let label_color = if st == Status::Idle { tc_fg(opts.theme.idle_text) } else { hue(st.role()).to_string() };
     // Bold encodes *activity*: every non-idle row's glyph+number+name is bold so
     // state reads at a glance. Idle stays light/recessed. (Focus is a separate
     // cue — the accent spine + brighter card — so the two stay independent.)
@@ -790,10 +792,10 @@ fn tab_header_line(row: &TabRow, opts: &RenderOpts, tab_target: &RailTarget) -> 
     let marker = if show_marker {
         let mut s = String::new();
         if row.display.remote {
-            s.push_str(&Seg::new(&hue(Role::Accent), remote_mark.to_string()).to_string());
+            s.push_str(&Seg::new(hue(Role::Accent), remote_mark.to_string()).to_string());
         }
         if row.has_bell {
-            s.push_str(&Seg::new(&hue(Role::Working), "⚑").to_string());
+            s.push_str(&Seg::new(hue(Role::Working), "⚑").to_string());
         }
         s.push(' ');
         s
@@ -813,7 +815,7 @@ fn tab_header_line(row: &TabRow, opts: &RenderOpts, tab_target: &RailTarget) -> 
     let label = Seg { color: &label_color, bold: label_bold, text: label_text.into() };
     let line =
         Line::new(format!("{}{}{}{}\n", bar, label, " ".repeat(gap), marker), Some(tab_target.clone()), LineBg::Card);
-    hotspot.finish(line, &hue(Role::Attention))
+    hotspot.finish(line, hue(Role::Attention))
 }
 
 /// A tab's status glyph — the Running spinner (or steady mark) or the status
@@ -996,7 +998,7 @@ fn render_row_form(row: &TabRow, opts: &RenderOpts, compact: bool) -> (Vec<Line>
         // `pane_target` is cloned: `RailTarget` dropped `Copy` when `session`
         // (a `String`) joined it.
         let line = Line::new(text, Some(pane_target.clone()), child_bg);
-        let line = hotspot.finish(line, Role::Attention.ansi());
+        let line = hotspot.finish(line, opts.hues.sgr(Role::Attention));
         let mut out = vec![line];
         let mut task_lines = 0;
         if let Some(tasks) = shown_tasks(pane, opts.task_lines).filter(|_| !compact) {
@@ -1048,7 +1050,7 @@ fn render_row_form(row: &TabRow, opts: &RenderOpts, compact: bool) -> (Vec<Line>
             let clamped = truncate(&more_text, opts.width.saturating_sub(TREE_PREFIX_COLS));
             let text = format!(
                 "{}{}\n",
-                child_prefix(row.active, st, Branch::Elbow, &idle_color),
+                child_prefix(row.active, st, Branch::Elbow, &idle_color, &opts.hues),
                 Seg::new(&idle_color, clamped),
             );
             lines.push(Line::new(text, Some(tab_target), child_bg));
@@ -1157,8 +1159,11 @@ fn emit_task_lines(tasks: &BgTasks, ctx: &TaskLineCtx) -> Vec<String> {
     if ordered.len() > show {
         let folded = &ordered[show..];
         let more = format!("+{} more", folded.len());
-        let color =
-            if folded.iter().any(|t| t.state == TaskState::Failed) { Role::Error.ansi() } else { ctx.guide_color };
+        let color = if folded.iter().any(|t| t.state == TaskState::Failed) {
+            ctx.opts.hues.sgr(Role::Error)
+        } else {
+            ctx.guide_color
+        };
         out.push(task_prefixed_line(ctx, &more, |avail| Seg::new(color, truncate(&more, avail)).to_string()));
     }
     out
@@ -1184,7 +1189,7 @@ fn task_prefixed_line(ctx: &TaskLineCtx, plain_tail: &str, styled_tail: impl FnO
         |avail| {
             format!(
                 "{}{} {} {}",
-                spine_seg(ctx.tab_active, ctx.tab_status),
+                spine_seg(ctx.tab_active, ctx.tab_status, &ctx.opts.hues),
                 Seg::new(ctx.guide_color, cont),
                 Seg::new(ctx.guide_color, TASK_GUIDE.to_string()),
                 styled_tail(avail),
@@ -1225,7 +1230,7 @@ fn emit_task_line(task: &BgTask, ctx: &TaskLineCtx) -> String {
         let label_budget = avail.saturating_sub(fixed + tag_w);
         format!(
             "{} {}{}",
-            Seg { color: role.ansi(), bold: task.state == TaskState::Running, text: glyph.to_string().into() },
+            Seg { color: opts.hues.sgr(role), bold: task.state == TaskState::Running, text: glyph.to_string().into() },
             Seg::new(label_color, truncate(label, label_budget)),
             if tag.is_empty() { String::new() } else { Seg::new(ctx.guide_color, tag).to_string() },
         )
@@ -1241,14 +1246,14 @@ fn emit_task_line(task: &BgTask, ctx: &TaskLineCtx) -> String {
 /// (`exit 1`) to the irreducible glyph (`✗`). The returned string fits within
 /// `avail` columns and carries its own color escapes (each segment
 /// RESET-terminated).
-fn compose_activity(cmd: &str, outcome: Option<ExitOutcome>, avail: usize, cmd_color: &str) -> String {
+fn compose_activity(cmd: &str, outcome: Option<ExitOutcome>, avail: usize, cmd_color: &str, hues: &Hues) -> String {
     // No outcome, or one that renders no tag (Ok), is "no tag at all": no
     // separator space, no empty SGR pair — the status glyph already carries
     // the done signal.
     let Some(oc) = outcome.filter(|o| o.renders_tag()) else {
         return Seg::new(cmd_color, truncate(cmd, avail)).to_string();
     };
-    let role = oc.role().ansi();
+    let role = hues.sgr(oc.role());
     let cmd = cmd.trim();
     // ExitOutcome with no command (e.g. an exit with no recorded command string):
     // show the largest form that fits.
@@ -1343,12 +1348,10 @@ fn emit_pane_line(
             format!("{spine}{} {glyph} {mark} {}", branch.glyph(), identity)
         },
         |avail| {
-            let role_ansi = |r: Role| -> &'static str { r.ansi() };
             // Glyph bold on non-idle (matches line 1); mark bold + the stronger dim
             // (vendor-neutral, heavier than the faint idle_text).
-            let glyph_color = role_ansi(status.role());
-            let cmd_color =
-                if status == Status::Pending { role_ansi(Role::Attention).to_string() } else { dim_strong.to_string() };
+            let glyph_color = opts.hues.sgr(status.role());
+            let cmd_color = if status == Status::Pending { opts.hues.sgr(Role::Attention) } else { dim_strong };
             // The compact form's `+N` task count is reserved first (like the
             // outcome tag inside `compose_activity`), dropped only when not
             // even one identity column would remain beside it.
@@ -1357,9 +1360,9 @@ fn emit_pane_line(
                 Some(t) if tag_w < avail => (Some(t), tag_w),
                 _ => (None, 0),
             };
-            let mut activity = compose_activity(identity, pane.outcome(), avail - tag_w, &cmd_color);
+            let mut activity = compose_activity(identity, pane.outcome(), avail - tag_w, cmd_color, &opts.hues);
             if let Some(t) = tasks_tag {
-                let tag_color = if t.failed { Role::Error.ansi() } else { conn_color };
+                let tag_color = if t.failed { opts.hues.sgr(Role::Error) } else { conn_color };
                 activity.push(' ');
                 activity.push_str(&Seg::new(tag_color, t.text.as_str()).to_string());
             }
@@ -1369,7 +1372,7 @@ fn emit_pane_line(
             let mark_seg = Seg::bold(dim_strong, mark.to_string());
             format!(
                 "{}{} {} {}",
-                child_prefix(tab_active, tab_status, branch, conn_color),
+                child_prefix(tab_active, tab_status, branch, conn_color, &opts.hues),
                 glyph_seg,
                 mark_seg,
                 activity,
@@ -1407,8 +1410,8 @@ impl Branch {
 /// Holding the connector at a fixed column (1) whether or not the tab is active
 /// keeps the glyph aligned at column 3 across all child lines, so the per-line
 /// truncation budget is constant (`prefix_vis` in [`emit_pane_line`]).
-fn child_prefix(active: bool, tab_status: Status, branch: Branch, conn_color: &str) -> String {
-    format!("{}{} ", spine_seg(active, tab_status), Seg::new(conn_color, branch.glyph()))
+fn child_prefix(active: bool, tab_status: Status, branch: Branch, conn_color: &str, hues: &Hues) -> String {
+    format!("{}{} ", spine_seg(active, tab_status, hues), Seg::new(conn_color, branch.glyph()))
 }
 
 /// Measure visible (display) width of a string that may contain ANSI SGR escapes.
@@ -1475,7 +1478,7 @@ fn card_tint(row: &TabRow, theme: &DerivedColors) -> String {
 /// Paint a single content line with a truecolor (24-bit) surface background
 /// band (`bg`). Terminals without truecolor silently ignore the `48;2;…m`
 /// escape (it is well-formed SGR), so the card surface tint is simply absent
-/// there — the character grid and status hues (ANSI-16) are unaffected.
+/// there — the character grid and the foreground status hues are unaffected.
 ///
 /// Steps:
 /// 1. Replace every `RESET` (`\x1b[0m`) in the line with `RESET + bg` so that
@@ -1549,13 +1552,14 @@ fn render_header(rows: &[TabRow], opts: &RenderOpts, overflow: bool, has_content
     // works against the width left of it. Skipped when too narrow to hold it.
     let toggle = opts.sidebar_toggle && opts.width > 2;
     let width = if toggle { opts.width - 2 } else { opts.width };
-    let accent = Role::Accent.ansi();
+    let accent = opts.hues.sgr(Role::Accent);
+    let attention = opts.hues.sgr(Role::Attention);
     let primary = if overflow { format!("{}▲", rows.len()) } else { format!("·{}", rows.len()) };
     let title = " RADAR";
     let title_w = UnicodeWidthStr::width(title);
     // Title in accent; primary muted (accent when overflowing, so the ▲
     // marker stays loud).
-    let primary_color = if overflow { accent } else { Role::Muted.ansi() };
+    let primary_color = if overflow { accent } else { opts.hues.sgr(Role::Muted) };
     let need_you = rows.iter().filter(|r| r.display.status.needs_you()).count();
     let badge = (need_you > 0).then(|| format!("{}!", need_you));
     // Budget available to the right slot before the title itself has to give
@@ -1566,11 +1570,11 @@ fn render_header(rows: &[TabRow], opts: &RenderOpts, overflow: bool, has_content
     // The `Seg` run(s) that make up the right slot, in emission order.
     let right_segs: Vec<Seg> = match &badge {
         Some(b) if combined_w(b) <= avail => {
-            vec![Seg::new(primary_color, primary.clone()), Seg::bold(Role::Attention.ansi(), format!(" {b}"))]
+            vec![Seg::new(primary_color, primary.clone()), Seg::bold(attention, format!(" {b}"))]
         }
         // Combined doesn't fit: the overflow marker always wins, but a plain
         // census loses to the badge — drop it and keep the badge alone.
-        Some(b) if !overflow => vec![Seg::bold(Role::Attention.ansi(), b.clone())],
+        Some(b) if !overflow => vec![Seg::bold(attention, b.clone())],
         _ => vec![Seg::new(primary_color, primary.clone())],
     };
     let plain_right: String = right_segs.iter().map(|s| s.text.as_ref()).collect();
@@ -1691,7 +1695,7 @@ fn render_session_badge(entries: &[BadgeEntry], opts: &RenderOpts) -> Vec<Line> 
     }
     let width = opts.width;
     let idle = tc_fg(opts.theme.idle_text);
-    let accent = Role::Accent.ansi();
+    let accent = opts.hues.sgr(Role::Accent);
     let running_glyph = Status::Running.glyph_for(opts.glyphs);
     let attention_glyph = Status::Pending.glyph_for(opts.glyphs);
     let mut lines: Vec<Line> = entries
@@ -1807,7 +1811,10 @@ fn render_strip(strip_folded: usize, opts: &RenderOpts) -> Vec<Line> {
         return vec![];
     }
     vec![Line::new(
-        format!("{}\n", Seg::new(Role::Accent.ansi(), truncate(&format!("+{} idle ▾", strip_folded), opts.width),),),
+        format!(
+            "{}\n",
+            Seg::new(opts.hues.sgr(Role::Accent), truncate(&format!("+{} idle ▾", strip_folded), opts.width),),
+        ),
         None,
         LineBg::Rail,
     )]
@@ -2091,19 +2098,19 @@ fn footer_tally(rows: &[TabRow], opts: &RenderOpts) -> Line {
         // `need_you > 0` holds in this branch, so the loud (bold attention)
         // form is the only one either arm renders.
         if tally_w <= width {
-            (format!("{}{}", Seg::new(&idle, left), Seg::bold(Role::Attention.ansi(), right)), tally_w)
+            (format!("{}{}", Seg::new(&idle, left), Seg::bold(opts.hues.sgr(Role::Attention), right)), tally_w)
         } else {
             let full = format!("{left}{right}");
             let text = truncate(&full, width);
             let w = UnicodeWidthStr::width(&*text);
-            (Seg::bold(Role::Attention.ansi(), text).to_string(), w)
+            (Seg::bold(opts.hues.sgr(Role::Attention), text).to_string(), w)
         }
     };
     if let Some(mode) = opts.mode {
         let label = mode.label();
         let label_w = UnicodeWidthStr::width(label);
         if tally_w + 1 + label_w <= width {
-            let color = if mode.is_normal() { idle.as_str() } else { Role::Accent.ansi() };
+            let color = if mode.is_normal() { idle.as_str() } else { opts.hues.sgr(Role::Accent) };
             text.push_str(&" ".repeat(width - tally_w - label_w));
             text.push_str(&Seg::new(color, label).to_string());
         }
@@ -2156,7 +2163,7 @@ fn ledger_entry_line(line: &LedgerLine, opts: &RenderOpts) -> Line {
             let mut text = format!(
                 "{} {} {}",
                 Seg::new(&idle, age.as_str()),
-                Seg::new(glyph_role.ansi(), glyph),
+                Seg::new(opts.hues.sgr(glyph_role), glyph),
                 Seg::new(&dim_strong, name),
             );
             // Gate on the label too, not just budget: an empty command-origin
@@ -2270,7 +2277,7 @@ fn render_bottom(rows: &[TabRow], ledger: &[LedgerLine], leftover: usize, opts: 
 /// the non-idle tabs alone don't fit the bottom ones are cut. No density, no
 /// surfaces: the face is never painted.
 fn render_mini(rows: &[TabRow], opts: &RenderOpts) -> RenderedRail {
-    let toggle = Line::new(format!(" {}\n", Seg::new(Role::Accent.ansi(), "»")), None, LineBg::Rail)
+    let toggle = Line::new(format!(" {}\n", Seg::new(opts.hues.sgr(Role::Accent), "»")), None, LineBg::Rail)
         .with_hotspot(Some((1, HotspotAction::ToggleSidebar)));
     let metas: Vec<RowMeta> =
         rows.iter().map(|r| RowMeta { status: r.display.status, full_lines: 1, compact_lines: 1 }).collect();
@@ -2281,8 +2288,9 @@ fn render_mini(rows: &[TabRow], opts: &RenderOpts) -> RenderedRail {
         let st = row.display.status;
         // Same colors as the full tab header's label; the active tab's number
         // takes the spine's color (the full rail's active cue) instead.
-        let label_color = if st == Status::Idle { tc_fg(opts.theme.idle_text) } else { st.role().ansi().to_string() };
-        let num_color = if row.active { spine_role(st).ansi().to_string() } else { label_color.clone() };
+        let label_color =
+            if st == Status::Idle { tc_fg(opts.theme.idle_text) } else { opts.hues.sgr(st.role()).to_string() };
+        let num_color = if row.active { opts.hues.sgr(spine_role(st)).to_string() } else { label_color.clone() };
         // The number gets every cell but the glyph's: Zellij can hand the
         // `size=4` pane fewer content columns, and a wider line would wrap the
         // glyph onto the next row, under the next tab's click target.
@@ -2303,7 +2311,11 @@ fn render_mini(rows: &[TabRow], opts: &RenderOpts) -> RenderedRail {
         lines.push(Line::new(text, Some(target_for_row(row)), LineBg::None));
     }
     if folded > 0 {
-        lines.push(Line::new(format!("{}\n", Seg::new(Role::Muted.ansi(), format!("+{folded}"))), None, LineBg::None));
+        lines.push(Line::new(
+            format!("{}\n", Seg::new(opts.hues.sgr(Role::Muted), format!("+{folded}"))),
+            None,
+            LineBg::None,
+        ));
     }
     lines.truncate(opts.height);
     RenderedRail::from_lines(lines)

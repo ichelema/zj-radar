@@ -297,14 +297,28 @@ closes the tab exactly as before.
   sets one field and requests no repaint. With 12 tabs that is about 0.4 ms
   of server CPU per key, and the cost grows with the tab count.
 - `ModeUpdate`: `ModeInfo.session_name` (the source §10 depends on),
-  `ModeInfo.mode` for the `show_mode` footer label, and the theme palette.
-  Zellij re-sends it to the newly active tab on every tab switch, so a
-  revealed rail's label is current.
+  `ModeInfo.mode` for the `show_mode` footer label, and the active theme
+  (`ModeInfo.style.colors`). Zellij re-sends it to the newly active tab on
+  every tab switch, so a revealed rail's label and colors are current.
 - `InitialKeybinds`, which is never handled. Subscribing to it is Zellij's
   opt-out that strips the full keybinding table from every `ModeUpdate`, so
   the per-instance protobuf decode of each mode change stays small.
 - `SessionUpdate`, never from `load` and for one event at a time: the
   manifest a rail in a background tab asks for (*The rail pair*, below).
+
+**Colors.** Every color comes from the active Zellij theme (`theme.rs`).
+The status hues map one theme field per role: error
+`exit_code_error.base`, waiting `text_unselected.emphasis_0`, working
+`exit_code_error.emphasis_0`, done `exit_code_success.base`, accent
+`text_unselected.emphasis_3`, muted `text_unselected.base` blended toward
+its background (faint when the theme is 8-bit). They are used as the theme
+gives them, with no contrast adjustment. Before the first `ModeUpdate` the
+rail uses ANSI-16 codes, which the terminal paints in its own palette. The
+card surfaces and dim text derive from a background/foreground pair: the
+theme's `text_unselected` background and base when both are truecolor and
+far enough apart, else a pane's reported `default_bg`/`default_fg` (OSC
+10/11), else a neutral dark fallback. Each `ModeUpdate` replaces the theme's
+contribution; a changed hue or surface repaints.
 
 **Event routing.** Zellij delivers `TabUpdate`, `PaneUpdate`, and `ModeUpdate`
 only to the plugins in each client's *active* tab. `PaneAttentionChanged`,
@@ -564,8 +578,8 @@ repaints proportional to change:
    that leaves the observation unchanged, a `CwdChanged` (naming rides the
    `RenameTab` effect's own `TabUpdate` echo).
 2. **Rows-diff gate.** `project` drops a requested render whose content key
-   (rows, ledger lines, badge, theme, shown mode) equals what the last
-   `render()` drew (`last_render_key`). Every `PaneUpdate` requests a render;
+   (rows, ledger lines, badge, theme, status hues, shown mode) equals what
+   the last `render()` drew (`last_render_key`). Every `PaneUpdate` requests a render;
    this gate drops the identical ones. `force_render` bypasses it for timer
    frames and config overrides, which change the drawing without changing the
    key.

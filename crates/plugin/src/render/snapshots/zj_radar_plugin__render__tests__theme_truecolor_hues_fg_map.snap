@@ -1,0 +1,12 @@
+---
+source: crates/plugin/src/render/tests.rs
+expression: "fg_map(&render(&rows, &opts), 30)"
+---
+rgb(180,120,240) " RADAR" rgb(119,119,119) "·5" rgb(250,150,50) " 2!"
+rgb(180,120,240) "◆═════════════════════════════"
+rgb(180,120,240) "▌" rgb(230,200,60) "⠋ 1 web"
+rgb(180,120,240) "▌" rgb(117,123,138) "└" rgb(230,200,60) "⠋" rgb(146,153,169) "✳" rgb(146,153,169) "building…"
+rgb(250,150,50) "◆ 2 api" rgb(250,150,50) "✓"
+rgb(90,210,120) "● 3 worker"
+rgb(117,123,138) "○ 4 notes"
+rgb(240,80,90) "✗ 5 infra"
