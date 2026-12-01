@@ -325,7 +325,7 @@ closes the tab exactly as before.
 The status hues map one theme field per role: error
 `exit_code_error.base`, waiting `text_unselected.emphasis_0`, working
 `exit_code_error.emphasis_0`, done `exit_code_success.base`, accent
-`text_unselected.emphasis_3`, muted `text_unselected.base` blended toward
+`exit_code_success.emphasis_3` (the theme's blue), muted `text_unselected.base` blended toward
 its background (faint when the theme is 8-bit). They are used as the theme
 gives them, with no contrast adjustment. Before the first `ModeUpdate` the
 rail uses ANSI-16 codes, which the terminal paints in its own palette. The

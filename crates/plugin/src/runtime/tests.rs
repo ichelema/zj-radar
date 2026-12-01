@@ -2079,7 +2079,7 @@ fn latte_palette() -> theme::ThemePalette {
         text_base: rgb((76, 79, 105)),
         text_background: rgb((220, 224, 232)),
         text_emphasis_0: rgb((254, 100, 11)),
-        text_emphasis_3: rgb((136, 57, 239)),
+        success_emphasis_3: rgb((30, 102, 245)),
         error_base: rgb((210, 15, 57)),
         error_emphasis_0: rgb((223, 142, 29)),
         success_base: rgb((64, 160, 43)),

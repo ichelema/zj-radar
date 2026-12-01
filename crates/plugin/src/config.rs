@@ -27,7 +27,7 @@ pub enum NamingMode {
 /// - `Comfortable`: one blank separator line after each tab's content block.
 /// - `Cards` (default): every tab is a card — a 256-color surface band keyed to
 ///   its class (idle dim / agent mid / focused-active bright), one blank rail
-///   row between cards. The active tab keeps the mauve spine + bold name.
+///   row between cards. The active tab keeps the accent spine + bold name.
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
 pub enum Density {
     /// No blank lines between tabs.
@@ -36,7 +36,7 @@ pub enum Density {
     Comfortable,
     /// Default. Every tab is a card: a 256-color surface band keyed to its
     /// class (idle dim / agent mid / focused-active bright), one blank rail row
-    /// between cards. The active tab keeps the mauve spine + bold name.
+    /// between cards. The active tab keeps the accent spine + bold name.
     #[default]
     Cards,
 }

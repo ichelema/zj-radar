@@ -696,7 +696,7 @@ fn render_glyph_role_colors_are_present() {
     // Must NOT contain raw hex color literals
     assert!(!s.contains('#'), "'#' hex color literal found in render output");
     // Glyph/status indicators must use ANSI-16 role codes.
-    // Accent role: header title bar + active-row bar (\x1b[35m)
+    // Accent role: header title bar + active-row bar (\x1b[34m)
     assert!(s.contains(Role::Accent.ansi()), "expected accent role ANSI code not found");
     // Attention role: pending row glyph and "needs you" label (\x1b[91m)
     assert!(s.contains(Role::Attention.ansi()), "expected attention role ANSI code not found");
@@ -934,7 +934,7 @@ fn child_prefix_is_tree_connector_with_optional_spine() {
     assert!(tee.contains('├') && tee.ends_with(' '), "tee connector + space: {tee:?}");
     let elbow = child_prefix(false, Status::Running, Branch::Elbow, conn, &Hues::default());
     assert!(elbow.contains('└'), "elbow connector: {elbow:?}");
-    // Active: an accent spine at col 0, hue tracking the tab status (mauve
+    // Active: an accent spine at col 0, hue tracking the tab status (blue
     // accent normally, peach attention when waiting/error) — the same
     // spine_role coupling as the line-1 bar — then the connector + space.
     let running = child_prefix(true, Status::Running, Branch::Tee, conn, &Hues::default());
@@ -2683,7 +2683,7 @@ fn truecolor_palette() -> crate::theme::ThemePalette {
         text_base: Rgb((200, 200, 200)),
         text_background: Rgb((20, 20, 20)),
         text_emphasis_0: Rgb((250, 150, 50)),
-        text_emphasis_3: Rgb((180, 120, 240)),
+        success_emphasis_3: Rgb((180, 120, 240)),
         error_base: Rgb((240, 80, 90)),
         error_emphasis_0: Rgb((230, 200, 60)),
         success_base: Rgb((90, 210, 120)),
@@ -2739,7 +2739,7 @@ fn theme_hues_color_the_glyphs_without_moving_lines_targets_or_hotspots() {
         text_base: ThemeColor::Indexed(7),
         text_background: ThemeColor::Indexed(0),
         text_emphasis_0: ThemeColor::Indexed(208),
-        text_emphasis_3: ThemeColor::Indexed(5),
+        success_emphasis_3: ThemeColor::Indexed(5),
         error_base: ThemeColor::Indexed(1),
         error_emphasis_0: ThemeColor::Indexed(3),
         success_base: ThemeColor::Indexed(2),

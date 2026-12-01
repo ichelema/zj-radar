@@ -150,7 +150,7 @@ impl Role {
             Role::Working => "\x1b[33m",
             Role::Success => "\x1b[32m",
             Role::Muted => "\x1b[90m",
-            Role::Accent => "\x1b[35m",
+            Role::Accent => "\x1b[34m",
         }
     }
 }
@@ -264,7 +264,7 @@ mod tests {
         assert_eq!(Role::Working.ansi(), "\x1b[33m");
         assert_eq!(Role::Success.ansi(), "\x1b[32m");
         assert_eq!(Role::Muted.ansi(), "\x1b[90m");
-        assert_eq!(Role::Accent.ansi(), "\x1b[35m");
+        assert_eq!(Role::Accent.ansi(), "\x1b[34m");
     }
 
     #[test]

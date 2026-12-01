@@ -579,7 +579,7 @@ impl RenderedRail {
 }
 
 /// Color of the active-tab spine (col-0 `▌`), by the tab's dominant status:
-/// accent (mauve) normally, attention (peach) when the tab is waiting/error so
+/// accent (blue) normally, attention (peach) when the tab is waiting/error so
 /// the focus cue carries the alarm. Single source for all three spine sites
 /// (line-1 header, `+N more`, active pane lines).
 fn spine_role(status: Status) -> Role {
@@ -1403,7 +1403,7 @@ impl Branch {
 /// The [`TREE_PREFIX_COLS`]-column (3) left prefix shared by multi-pane child
 /// / `+N more` lines:
 ///   col 0  — active-tab spine `▌` (status-hued: peach when waiting/error,
-///            mauve accent otherwise) or a plain space when inactive;
+///            blue accent otherwise) or a plain space when inactive;
 ///   col 1  — the tree connector (`├`/`└`), in the muted `conn_color`;
 ///   col 2  — a separating space before the glyph.
 ///

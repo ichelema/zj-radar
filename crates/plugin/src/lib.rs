@@ -103,7 +103,7 @@ fn theme_palette(colors: &Styling) -> theme::ThemePalette {
         text_base: color(colors.text_unselected.base),
         text_background: color(colors.text_unselected.background),
         text_emphasis_0: color(colors.text_unselected.emphasis_0),
-        text_emphasis_3: color(colors.text_unselected.emphasis_3),
+        success_emphasis_3: color(colors.exit_code_success.emphasis_3),
         error_base: color(colors.exit_code_error.base),
         error_emphasis_0: color(colors.exit_code_error.emphasis_0),
         success_base: color(colors.exit_code_success.base),

@@ -185,14 +185,16 @@ pub struct ThemePalette {
     pub text_background: ThemeColor,
     /// `text_unselected.emphasis_0`
     pub text_emphasis_0: ThemeColor,
-    /// `text_unselected.emphasis_3`
-    pub text_emphasis_3: ThemeColor,
     /// `exit_code_error.base`
     pub error_base: ThemeColor,
     /// `exit_code_error.emphasis_0`
     pub error_emphasis_0: ThemeColor,
     /// `exit_code_success.base`
     pub success_base: ThemeColor,
+    /// `exit_code_success.emphasis_3`: the theme's blue (Zellij fills it
+    /// from a legacy palette's `blue`); blue-ish in 37 of the 44 built-in
+    /// themes at a mid lightness that reads as text on dark and light alike.
+    pub success_emphasis_3: ThemeColor,
 }
 
 impl ThemePalette {
@@ -205,7 +207,7 @@ impl ThemePalette {
     /// | `Attention` | `text_unselected.emphasis_0` |
     /// | `Working` | `exit_code_error.emphasis_0` |
     /// | `Success` | `exit_code_success.base` |
-    /// | `Accent` | `text_unselected.emphasis_3` |
+    /// | `Accent` | `exit_code_success.emphasis_3` |
     /// | `Muted` | `text_unselected.base` receded toward `.background` |
     ///
     /// `Muted` blends base toward background by the `idle_text` factor when
@@ -224,7 +226,7 @@ impl ThemePalette {
             working: sgr(self.error_emphasis_0),
             success: sgr(self.success_base),
             muted,
-            accent: sgr(self.text_emphasis_3),
+            accent: sgr(self.success_emphasis_3),
         }
     }
 
@@ -452,7 +454,7 @@ mod tests {
             text_base: ThemeColor::Rgb((200, 200, 200)),
             text_background: ThemeColor::Rgb((20, 20, 20)),
             text_emphasis_0: ThemeColor::Rgb((250, 150, 50)),
-            text_emphasis_3: ThemeColor::Rgb((180, 120, 240)),
+            success_emphasis_3: ThemeColor::Rgb((180, 120, 240)),
             error_base: ThemeColor::Rgb((240, 80, 90)),
             error_emphasis_0: ThemeColor::Rgb((230, 200, 60)),
             success_base: ThemeColor::Rgb((90, 210, 120)),
@@ -477,7 +479,7 @@ mod tests {
             text_base: ThemeColor::Indexed(7),
             text_background: ThemeColor::Indexed(0),
             text_emphasis_0: ThemeColor::Indexed(9),
-            text_emphasis_3: ThemeColor::Indexed(5),
+            success_emphasis_3: ThemeColor::Indexed(5),
             error_base: ThemeColor::Indexed(1),
             error_emphasis_0: ThemeColor::Indexed(3),
             success_base: ThemeColor::Indexed(2),
