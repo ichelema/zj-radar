@@ -4440,8 +4440,9 @@ fn mini_three_digit_numbers_drop_the_space_and_fit_four_cells() {
     assert_eq!(plain, " »\n100✓\n 7 ✓".replace('✓', &Status::Done.glyph_for(GlyphSet::Plain).to_string()));
 }
 
-/// Zellij hands the `size=4` pane left of a terminal only 3 content columns:
-/// every line must fit them, or the glyph wraps under the next tab's target.
+/// Left of a terminal the `size=5` mini pane draws its face in 3 columns
+/// (Zellij keeps one for the boundary, the `│` border takes one): every line
+/// must fit them, or the glyph wraps under the next tab's target.
 #[test]
 fn mini_fits_three_content_columns() {
     let rows = vec![

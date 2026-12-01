@@ -4,7 +4,7 @@ layout {
             pane size=32 borderless=true {
                 plugin location="radar"
             }
-            pane size=4 borderless=true {
+            pane size=5 borderless=true {
                 plugin location="radar" {
                     mini true
                 }
@@ -21,7 +21,7 @@ layout {
             pane size=32 borderless=true {
                 plugin location="radar"
             }
-            pane size=4 borderless=true {
+            pane size=5 borderless=true {
                 plugin location="radar" {
                     mini true
                 }
@@ -38,7 +38,7 @@ layout {
             pane size=32 borderless=true {
                 plugin location="radar"
             }
-            pane size=4 borderless=true {
+            pane size=5 borderless=true {
                 plugin location="radar" {
                     mini true
                 }

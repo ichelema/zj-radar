@@ -2708,14 +2708,89 @@ fn a_click_on_the_toggle_cell_broadcasts_and_collapses_nothing_locally() {
     let mut full = full_with_mini();
     full.tabs_changed(vec![tab(0, "a", true)]);
     full.render(20, 32);
-    assert_eq!(full.mouse_click(0, 31).effects, vec![Effect::BroadcastSidebarToggle]);
+    assert_eq!(full.mouse_click(0, 30).effects, vec![Effect::BroadcastSidebarToggle]);
+    assert_eq!(full.mouse_click(0, 31).effects, Vec::new(), "the border column is inert");
 
     let mut mini = granted_mini();
     mini.control_pipe("sidebar-toggle");
     mini.tabs_changed(vec![tab(0, "a", true)]);
-    mini.render(20, 4);
+    mini.render(20, 5);
     assert_eq!(mini.mouse_click(0, 1).effects, vec![Effect::BroadcastSidebarToggle]);
     assert_eq!(mini.mouse_click(1, 0).effects, vec![Effect::SwitchTab { position: 0 }]);
+}
+
+/// The column of `│` cells a rendered face draws, one entry per pane row.
+fn border_column(ansi: &str, rows: usize, cols: usize, col: u16) -> Vec<String> {
+    let screen = crate::render::test_util::screen(ansi, cols as u16);
+    (0..rows as u16).map(|r| screen.cell(r, col).map(|c| c.contents()).unwrap_or_default()).collect()
+}
+
+#[test]
+fn the_border_runs_the_full_height_of_every_face() {
+    let edge = |rows| vec!["│".to_string(); rows];
+    let mut full = full_with_mini();
+    full.tabs_changed(vec![tab(0, "a", true), tab(1, "b", false)]);
+    for density in ["cards", "compact"] {
+        full.config_pipe(&format!(r#"{{"density":"{density}"}}"#));
+        let ansi = full.render(20, 32);
+        assert_eq!(border_column(&ansi, 20, 32, 31), edge(20), "{density}");
+        assert_eq!(full.last_rendered.line_count(), 20, "{density}: targets in lockstep with the rows");
+    }
+
+    let mut onboarding = granted_runtime();
+    let ansi = onboarding.render(12, 32);
+    assert_eq!(border_column(&ansi, 12, 32, 31), edge(12));
+    assert_eq!(onboarding.last_rendered.line_count(), 12);
+
+    let mut blocked = runtime_with_config(config::Config::default());
+    let ansi = blocked.render(12, 32);
+    assert_eq!(border_column(&ansi, 12, 32, 31), edge(12));
+
+    let mut mini = granted_mini();
+    mini.control_pipe("sidebar-toggle");
+    mini.tabs_changed(vec![tab(0, "a", true)]);
+    let ansi = mini.render(10, 5);
+    assert_eq!(border_column(&ansi, 10, 5, 4), edge(10));
+}
+
+#[test]
+fn a_left_border_shifts_the_face_and_its_hotspots_one_column() {
+    let mut full = full_with_mini();
+    full.tabs_changed(vec![tab(0, "a", true)]);
+    full.config_pipe(r#"{"border":"left"}"#);
+    let ansi = full.render(20, 32);
+    assert_eq!(border_column(&ansi, 20, 32, 0), vec!["│".to_string(); 20]);
+    assert_eq!(full.mouse_click(0, 31).effects, vec![Effect::BroadcastSidebarToggle]);
+    assert_eq!(full.mouse_click(0, 0).effects, Vec::new(), "the border column is inert");
+}
+
+#[test]
+fn border_none_gives_the_face_every_column() {
+    let mut full = full_with_mini();
+    full.tabs_changed(vec![tab(0, "a", true)]);
+    full.config_pipe(r#"{"border":"none"}"#);
+    let ansi = full.render(20, 32);
+    assert!(!border_column(&ansi, 20, 32, 31).iter().all(|c| c == "│"));
+    assert_eq!(full.mouse_click(0, 31).effects, vec![Effect::BroadcastSidebarToggle]);
+}
+
+#[test]
+fn the_border_never_overflows_a_narrow_pane() {
+    // Twelve tabs in 8 rows fold into a `+NN` line, the mini's widest.
+    for cols in 1..=5 {
+        let mut mini = granted_mini();
+        mini.control_pipe("sidebar-toggle");
+        mini.tabs_changed((0..12).map(|i| tab(i, "t", i == 0)).collect());
+        let ansi = mini.render(8, cols);
+        let widest = ansi.split('\n').map(crate::render::visible_width).max().unwrap_or(0);
+        let edge = border_column(&ansi, 8, cols, cols as u16 - 1);
+        if cols >= 4 {
+            assert_eq!(widest, cols, "cols {cols}: every line ends on the border");
+            assert_eq!(edge, vec!["│".to_string(); 8], "cols {cols}");
+        } else {
+            assert!(!edge.contains(&"│".to_string()), "cols {cols}: too narrow for a border");
+        }
+    }
 }
 
 /// A tab whose attention verbs both rails would answer: tab 0 is this rail's,

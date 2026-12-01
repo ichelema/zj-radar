@@ -16,7 +16,7 @@
 // so runtime tabs (Ctrl+t n) need a concrete focused `pane` instead.
 //
 // Each template carries two radar panes: the full rail (32 columns) and, right
-// after it, the mini rail (4 columns, `mini true`). One takes space at a time and
+// after it, the mini rail (5 columns, `mini true`). One takes space at a time and
 // the other collapses itself; the mini starts collapsed and `sidebar-toggle`
 // switches them (docs/configuration.md).
 layout {
@@ -26,7 +26,7 @@ layout {
             pane size=32 borderless=true {
                 plugin location="radar"
             }
-            pane size=4 borderless=true {
+            pane size=5 borderless=true {
                 plugin location="radar" {
                     mini true
                 }
@@ -41,13 +41,14 @@ layout {
     // Tabs created at runtime (Ctrl+t n) get a CONCRETE focused pane, NOT
     // `children` — otherwise the new tab has no focusable terminal and you
     // "can't open a new tab". To put the column on the RIGHT instead, move both
-    // radar panes below `pane focus=true` (and below `children` above).
+    // radar panes below `pane focus=true` (and below `children` above), and set
+    // `border "left"` on the `radar` alias so the separator faces the terminals.
     new_tab_template {
         pane split_direction="vertical" {
             pane size=32 borderless=true {
                 plugin location="radar"
             }
-            pane size=4 borderless=true {
+            pane size=5 borderless=true {
                 plugin location="radar" {
                     mini true
                 }
@@ -69,7 +70,7 @@ layout {
             pane size=32 borderless=true {
                 plugin location="radar"
             }
-            pane size=4 borderless=true {
+            pane size=5 borderless=true {
                 plugin location="radar" {
                     mini true
                 }

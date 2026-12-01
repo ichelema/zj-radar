@@ -7,7 +7,7 @@ pub(crate) const DEFAULT_TAB_TEMPLATE: &str = r#"    default_tab_template {
             pane size=32 borderless=true {
                 plugin location="radar"
             }
-            pane size=4 borderless=true {
+            pane size=5 borderless=true {
                 plugin location="radar" {
                     mini true
                 }
@@ -25,7 +25,7 @@ pub(crate) const NEW_TAB_TEMPLATE: &str = r#"    new_tab_template {
             pane size=32 borderless=true {
                 plugin location="radar"
             }
-            pane size=4 borderless=true {
+            pane size=5 borderless=true {
                 plugin location="radar" {
                     mini true
                 }
@@ -43,7 +43,7 @@ pub(crate) const RAIL_UI_TEMPLATE: &str = r#"    tab_template name="ui" {
             pane size=32 borderless=true {
                 plugin location="radar"
             }
-            pane size=4 borderless=true {
+            pane size=5 borderless=true {
                 plugin location="radar" {
                     mini true
                 }
@@ -123,14 +123,16 @@ pub(crate) fn full_layout() -> String {
 /// layout on a dead `radar` alias after the alias strip. v0.1.3 named the
 /// starter tab "shell" (removed in 0.1.4: an explicitly named tab reads as a
 /// manual rename to the plugin's TabNamer and permanently disables smart
-/// naming). Versions before the mini rail wrote no mini pane.
-pub(crate) fn setup_authored_layouts() -> [String; 4] {
+/// naming). Versions before the mini rail wrote no mini pane; the first ones
+/// with it wrote a `size=4` mini, before the `│` border took a column.
+pub(crate) fn setup_authored_layouts() -> [String; 6] {
     let current = full_layout();
-    let mini = "            pane size=4 borderless=true {\n                plugin location=\"radar\" {\n                    mini true\n                }\n            }\n";
+    let mini = "            pane size=5 borderless=true {\n                plugin location=\"radar\" {\n                    mini true\n                }\n            }\n";
     let pre_mini = current.replace(mini, "");
+    let mini_4 = current.replace("pane size=5 borderless=true {", "pane size=4 borderless=true {");
     let shell = |layout: &str| layout.replace("    tab focus=true {", "    tab name=\"shell\" focus=true {");
-    // The v0.1.3 form keeps its upgraded twin (`add_mini`) so `--uninstall` still deletes it.
-    [shell(&current), shell(&pre_mini), current, pre_mini]
+    // The v0.1.3 form keeps its upgraded twins (`add_mini`) so `--uninstall` still deletes them.
+    [shell(&current), shell(&mini_4), shell(&pre_mini), current, mini_4, pre_mini]
 }
 
 /// Facts inferred from a raw layout string by pure substring scanning.
@@ -219,13 +221,13 @@ const BLOCK_END: &str = "// zj-radar:block end";
 /// Lines are joined and re-indented to the anchor's column at splice time.
 const RAIL_PANE_WRAP: &[&str] = &[
     "pane split_direction=\"vertical\" {", "    pane size=32 borderless=true {", "        plugin location=\"radar\"",
-    "    }", "    pane size=4 borderless=true {", "        plugin location=\"radar\" {", "            mini true",
+    "    }", "    pane size=5 borderless=true {", "        plugin location=\"radar\" {", "            mini true",
     "        }", "    }", "    children", "}",
 ];
 
 /// The mini rail pane, as inserted after an already-injected full rail pane.
 const MINI_PANE: [&str; 5] =
-    ["pane size=4 borderless=true {", "    plugin location=\"radar\" {", "        mini true", "    }", "}"];
+    ["pane size=5 borderless=true {", "    plugin location=\"radar\" {", "        mini true", "    }", "}"];
 
 /// Why an `inject` call declined to transform a layout. Injection is
 /// fail-closed: any uncertainty about a layout's shape returns a `Refusal`
@@ -1133,7 +1135,7 @@ layout {
         let mut lines = layout.split_inclusive('\n');
         let mut out = String::new();
         while let Some(line) = lines.next() {
-            if line.trim() == "pane size=4 borderless=true {" {
+            if line.trim() == "pane size=5 borderless=true {" {
                 lines.by_ref().take(4).for_each(drop);
             } else {
                 out.push_str(line);
@@ -1254,7 +1256,7 @@ layout {
     fn rails_without_mini_pairs_per_tab_like_the_plugin() {
         let tab = |body: &str| format!("layout {{\n    default_tab_template {{\n{body}    }}\n}}\n");
         let rail = "        pane size=32 borderless=true {\n            plugin location=\"radar\"\n        }\n";
-        let mini = "        pane size=4 borderless=true {\n            plugin location=\"radar\" {\n                mini true\n            }\n        }\n";
+        let mini = "        pane size=5 borderless=true {\n            plugin location=\"radar\" {\n                mini true\n            }\n        }\n";
         // Not adjacent, same tab: paired.
         assert_eq!(rails_without_mini(&tab(&format!("{rail}        children\n{mini}"))), 0);
         // Two rails share the tab's one mini, as at runtime.
@@ -1334,8 +1336,8 @@ layout {
         // A blank or comment line between a rail and its mini still pairs them.
         for gap in ["\n", "            // mini rail\n"] {
             let spaced = fresh.replacen(
-                "            }\n            pane size=4",
-                &format!("            }}\n{gap}            pane size=4"),
+                "            }\n            pane size=5",
+                &format!("            }}\n{gap}            pane size=5"),
                 1,
             );
             assert_ne!(spaced, fresh, "the fixture must hold a rail/mini pair at this indent");
@@ -1348,7 +1350,7 @@ layout {
             "            }\n"
         );
         let mini = concat!(
-            "            pane size=4 borderless=true {\n",
+            "            pane size=5 borderless=true {\n",
             "                plugin location=\"radar\" {\n",
             "                    mini true\n",
             "                }\n",
@@ -1357,7 +1359,7 @@ layout {
         let pair = format!("{full}{mini}");
         assert!(fresh.contains(&pair));
         let pane_with_plugin = |plugin: &str| {
-            format!("            pane size=4 borderless=true {{\n                {plugin}\n            }}\n")
+            format!("            pane size=5 borderless=true {{\n                {plugin}\n            }}\n")
         };
         let disabled = mini.replacen("pane", "/- pane", 1);
         let unrelated = disabled.replacen("location=\"radar\"", "location=\"other\"", 1);
@@ -1368,7 +1370,7 @@ layout {
             (
                 "inline mini",
                 format!(
-                    "{full}            pane size=4 borderless=true {{ plugin location=\"radar\" {{ mini true; }}; }}\n"
+                    "{full}            pane size=5 borderless=true {{ plugin location=\"radar\" {{ mini true; }}; }}\n"
                 ),
             ),
             ("mini before full", format!("{mini}{full}")),
@@ -1382,7 +1384,7 @@ layout {
             ("mini property", format!("{full}{}", pane_with_plugin(r#"plugin location="radar" mini=true"#))),
             (
                 "inline mini property",
-                format!("{full}            pane size=4 borderless=true {{ plugin location=\"radar\" mini=true; }}\n"),
+                format!("{full}            pane size=5 borderless=true {{ plugin location=\"radar\" mini=true; }}\n"),
             ),
             (
                 "child overrides false property",
@@ -1401,7 +1403,7 @@ layout {
         assert!(rewritten.is_empty(), "already paired layouts were rewritten: {rewritten:?}");
 
         let other = format!(
-            "            // /- pane size=4 borderless=true {{ plugin location=\"radar\" {{ mini true; }}; }}\n{unrelated}"
+            "            // /- pane size=5 borderless=true {{ plugin location=\"radar\" {{ mini true; }}; }}\n{unrelated}"
         );
         let layout = fresh.replacen(&pair, &format!("{full}{other}"), 1);
         assert_eq!(add_mini(&layout), Some(fresh.replacen(&pair, &format!("{full}{mini}{other}"), 1)));
@@ -1431,7 +1433,7 @@ layout {
             "            pane size=40 borderless=true {\n",
             "                plugin location=\"radar\"\n",
             "            }\n",
-            "            pane size=4 borderless=true {\n",
+            "            pane size=5 borderless=true {\n",
             "                plugin location=\"radar\" {\n",
             "                    mini true\n",
             "                }\n",
@@ -1460,6 +1462,17 @@ layout {
         assert!(all.contains(&full_layout()));
     }
 
+    /// ... and what the setup wrote while the mini rail was `size=4`.
+    #[test]
+    fn setup_authored_layouts_include_the_size_4_mini_full_layout() {
+        let mini_4 = full_layout().replace("pane size=5 borderless=true {", "pane size=4 borderless=true {");
+        assert_eq!(mini_4.matches("pane size=4 borderless=true {").count(), 3);
+        let all = setup_authored_layouts();
+        assert!(all.contains(&mini_4));
+        assert!(all.contains(&mini_4.replace("    tab focus=true {", "    tab name=\"shell\" focus=true {")));
+        assert_eq!(add_mini(&mini_4), None, "its rails already have a mini");
+    }
+
     /// The example layout is load-bearing documentation (install.md and the
     /// troubleshooting swap entry both point at it): it must parse with the
     /// same v1-fallback parser Zellij's dialect needs, carry all three swap
@@ -1485,7 +1498,7 @@ layout {
             let split = node.children().unwrap().nodes().first().unwrap().children().unwrap();
             let pane_sizes: Vec<String> =
                 split.nodes().iter().filter_map(|p| p.get("size")).map(|v| v.to_string()).collect();
-            assert_eq!(pane_sizes, ["32", "4"], "{name}: full rail then mini rail");
+            assert_eq!(pane_sizes, ["32", "5"], "{name}: full rail then mini rail");
         }
         assert_mini_follows_each_rail(example, 3);
     }

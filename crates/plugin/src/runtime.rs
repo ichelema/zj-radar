@@ -43,6 +43,7 @@
 //!   deny verdict.
 
 use crate::config;
+use crate::config::{Border, Density};
 use crate::control::Verb;
 use crate::radar_state::{Direction, PaneUpdate, RadarChange, RadarState, RadarTab, TabId};
 use crate::render::{self, RenderedRail};
@@ -601,6 +602,21 @@ type RenderKey = (
 /// (`sessions::reported`): a running command is left out, a failed one waits.
 /// `attention_tab_position` is the first (lowest-position) row that
 /// `needs_you()`.
+/// Narrowest pane that draws a border: the face keeps 3 columns, the mini
+/// rail's `NN●` and `+NN` lines. Zellij can hand a `size=N` pane N-1
+/// columns (the boundary to its sibling), so a `size=4` mini from an older
+/// layout may get 3 and then stays borderless rather than wrapping.
+const MIN_BORDERED_COLS: usize = 4;
+
+/// The columns a face is rendered at: one fewer when a border takes the edge.
+fn content_cols(cols: usize, border: Border) -> usize {
+    if border == Border::None {
+        cols
+    } else {
+        cols - 1
+    }
+}
+
 fn summary_counts(rows: &[TabRow]) -> (usize, usize, Option<usize>) {
     let mut running = 0usize;
     let mut attention = 0usize;
@@ -1475,11 +1491,21 @@ impl PluginRuntime {
         }
     }
 
+    /// The configured border, or none below [`MIN_BORDERED_COLS`].
+    fn border(&self, cols: usize) -> Border {
+        if cols >= MIN_BORDERED_COLS {
+            self.config.border
+        } else {
+            Border::None
+        }
+    }
+
     pub(crate) fn render(&mut self, rows: usize, cols: usize) -> String {
         self.last_render_height = rows;
         let tabrows = self.build_rows();
         let ledger = self.shown_ledger();
-        let opts = self.render_opts(cols, rows);
+        let border = self.border(cols);
+        let opts = self.render_opts(content_cols(cols, border), rows);
         // Stamp the render gate's baseline from the very values this pass
         // draws — the key IS what's on screen, by construction (`project`
         // compares `current_render_key` against it).
@@ -1491,13 +1517,14 @@ impl PluginRuntime {
             opts.hues.clone(),
             opts.mode,
         ));
-        let rail = if !self.permission.granted() {
-            render::needs_permission(&opts)
+        let (rail, painted) = if !self.permission.granted() {
+            (render::needs_permission(&opts), false)
         } else if tabrows.is_empty() && ledger.is_empty() && !opts.shows_peer_tree() {
-            render::onboarding(&opts)
+            (render::onboarding(&opts), false)
         } else {
-            render::render_rail(&tabrows, &ledger, &opts)
+            (render::render_rail(&tabrows, &ledger, &opts), opts.density == Density::Cards && !opts.mini)
         };
+        let rail = rail.with_border(border, &opts, painted);
         let ansi = rail.ansi.clone();
         self.last_rendered = rail;
         ansi
@@ -1513,7 +1540,7 @@ impl PluginRuntime {
     #[cfg(test)]
     pub(crate) fn natural_height(&self, cols: usize) -> usize {
         let tabrows = self.build_rows();
-        let opts = self.render_opts(cols, usize::MAX / 2);
+        let opts = self.render_opts(content_cols(cols, self.border(cols)), usize::MAX / 2);
         render::body_line_count(&tabrows, &self.shown_ledger(), &opts)
     }
 

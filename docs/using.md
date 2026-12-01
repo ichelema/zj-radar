@@ -136,7 +136,7 @@ the remote directory's name.
   question ("want me to also…?"). A question that actually blocks the agent
   clears on its own when you answer it.
 - **Click `«`** at the right of the header to shrink every tab's rail to the
-  4-column mini rail, which shows each tab's number and status glyph. **Click
+  5-column mini rail, which shows each tab's number and status glyph. **Click
   `»`** at the top of the mini rail to bring the full rail back. Click a tab
   row in the mini rail to switch to that tab. The `«` shows only when the
   layout carries the mini rail

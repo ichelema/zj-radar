@@ -473,7 +473,7 @@ fn strip_mini(layout: &str) -> String {
     let mut lines = layout.split_inclusive('\n');
     let mut out = String::new();
     while let Some(line) = lines.next() {
-        if line.trim() == "pane size=4 borderless=true {" {
+        if line.trim() == "pane size=5 borderless=true {" {
             lines.by_ref().take(4).for_each(drop);
         } else {
             out.push_str(line);
@@ -503,7 +503,7 @@ fn setup_zellij_inject_writes_the_mini_rail_next_to_every_rail() {
     let injected = fs::read_to_string(config_dir.path().join("layouts/default.kdl")).unwrap();
     // wrap + new_tab_template + ui template
     assert_eq!(injected.matches("pane size=32 borderless=true {").count(), 3, "{injected}");
-    assert_eq!(injected.matches("pane size=4 borderless=true {").count(), 3, "{injected}");
+    assert_eq!(injected.matches("pane size=5 borderless=true {").count(), 3, "{injected}");
     assert_eq!(injected.matches("mini true").count(), 3, "{injected}");
 
     let created = TempDir::new().unwrap();

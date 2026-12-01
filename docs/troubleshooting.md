@@ -236,7 +236,7 @@ working directories. `zellij action dump-layout` in mini mode prints each tab
 as `tab … { }`.
 
 **Why:** Zellij 0.46 saves a tab wrongly when a collapsed pane sits next to a
-fixed-size one. In mini mode the full rail is collapsed and the 4-column mini
+fixed-size one. In mini mode the full rail is collapsed and the 5-column mini
 rail slides into its place; when Zellij writes the session layout (every 60 s
 by default, and at `dump-layout`) it puts the full rail back but not the mini,
 finds two panes on the same columns and saves the tab empty. Full mode is not

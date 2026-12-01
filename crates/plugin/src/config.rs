@@ -104,6 +104,31 @@ impl TaskLines {
     }
 }
 
+/// Which edge of the rail draws a one-column `│` separator. Zellij can't
+/// frame one side of a pane, so the plugin draws it in its own last (or
+/// first) column (`render::RenderedRail::with_border`).
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
+pub enum Border {
+    /// Default: the edge facing the terminal panes of a left-hand sidebar.
+    #[default]
+    Right,
+    /// For a sidebar placed on the right of the tab.
+    Left,
+    /// No separator: the rail uses every column.
+    None,
+}
+
+impl Border {
+    pub fn from_config(s: &str) -> Option<Self> {
+        match s.trim().to_ascii_lowercase().as_str() {
+            "right" => Some(Border::Right),
+            "left" => Some(Border::Left),
+            "none" | "off" | "false" => Some(Border::None),
+            _ => None,
+        }
+    }
+}
+
 #[derive(Clone, PartialEq, Eq, Debug)]
 pub struct Config {
     pub naming: NamingMode,
@@ -129,7 +154,9 @@ pub struct Config {
     /// spinning (`runtime::Cadence::Frame`). `1` is the plain 1 Hz tick;
     /// clamped to `1..=MAX_SPINNER_FPS`.
     pub spinner_fps: u32,
-    /// This instance is the 4-column mini rail (`mini true` on the layout
+    /// Which rail edge draws the `│` separator.
+    pub border: Border,
+    /// This instance is the 5-column mini rail (`mini true` on the layout
     /// pane). A load-only alias option: `config.v1` can't flip it, since the
     /// pane's width comes from the layout, not from this flag.
     pub mini: bool,
@@ -154,6 +181,7 @@ impl Default for Config {
             session_tree: false,
             show_mode: false,
             spinner_fps: DEFAULT_SPINNER_FPS,
+            border: Border::default(),
             mini: false,
         }
     }
@@ -229,6 +257,7 @@ config_fields! {
     glyphs:     "glyphs"     => crate::status::GlyphSet::from_config,
     jump_hint:  "jump_hint"  => JumpHint::from_config,
     task_lines: "task_lines" => TaskLines::from_config,
+    border:     "border"     => Border::from_config,
     header:              "header"              => parse_bool,
     ledger:              "ledger"              => parse_bool,
     session_tree:        "session_tree"        => parse_bool,
@@ -359,6 +388,18 @@ mod tests {
         let c = Config::from_map(&map(&[("totally_unknown", "x"), ("naming", "off")]));
         assert_eq!(c.naming, NamingMode::Off);
         assert!(c.header);
+    }
+
+    #[test]
+    fn border_parses_its_values_and_defaults_right() {
+        assert_eq!(Config::from_map(&map(&[])).border, Border::Right);
+        assert_eq!(Config::from_map(&map(&[("border", "LEFT")])).border, Border::Left);
+        assert_eq!(Config::from_map(&map(&[("border", "none")])).border, Border::None);
+        assert_eq!(Config::from_map(&map(&[("border", "off")])).border, Border::None);
+        assert_eq!(Config::from_map(&map(&[("border", "top")])).border, Border::Right);
+        let mut c = Config::from_map(&map(&[("border", "left")]));
+        c.apply_overrides(&map(&[("border", "middle")]));
+        assert_eq!(c.border, Border::Left, "a typo keeps the live value");
     }
 
     #[test]

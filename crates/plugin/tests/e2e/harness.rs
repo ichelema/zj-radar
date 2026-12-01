@@ -1152,7 +1152,7 @@ pub fn two_sidebar_tabs_layout(plugin_wasm: &Path) -> String {
 }
 
 /// The two-rail shape `setup zellij --inject` writes (ICH-494): the full rail
-/// and, right of it, the 4-column mini rail, in every tab of two and in the
+/// and, right of it, the 5-column mini rail, in every tab of two and in the
 /// tabs opened later (`new_tab_template` names their terminal: Zellij drops a
 /// nested `children` from the template it would derive, zellij#3247).
 pub fn mini_rail_tabs_layout(plugin_wasm: &Path) -> String {
@@ -1178,7 +1178,7 @@ pub fn mini_rail_layout(plugin_wasm: &Path, tabs: &[&str]) -> String {
             pane size=32 borderless=true {{
                 plugin location="file:{w}"
             }}
-            pane size=4 borderless=true {{
+            pane size=5 borderless=true {{
                 plugin location="file:{w}" {{
                     mini true
                 }}
@@ -1191,7 +1191,7 @@ pub fn mini_rail_layout(plugin_wasm: &Path, tabs: &[&str]) -> String {
             pane size=32 borderless=true {{
                 plugin location="file:{w}"
             }}
-            pane size=4 borderless=true {{
+            pane size=5 borderless=true {{
                 plugin location="file:{w}" {{
                     mini true
                 }}

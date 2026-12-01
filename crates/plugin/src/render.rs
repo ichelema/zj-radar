@@ -13,7 +13,7 @@
 //!    cards), `paint_card_line`/`LineBg` tinting.
 //! 5. **Bottom region** — ledger lines, footer (rule + tally + hint), filler.
 
-use crate::config::Density;
+use crate::config::{Border, Density};
 use crate::kind::Kind;
 // One minute band for every age display (its `1h+` freeze is load-bearing
 // for cadence disarm — see `desired_cadence`) — owned by the ledger, shared
@@ -543,6 +543,47 @@ impl RenderedRail {
             clamped.pop();
         }
         RenderedRail { ansi: clamped, targets, hotspots }
+    }
+
+    /// Add a one-column `│` on `border`'s edge of a face rendered at
+    /// `opts.width` columns, padded to `opts.height` lines so the separator
+    /// runs the pane's full height (the panel faces and the mini rail stop
+    /// short of it). Text, targets and hotspots change here together, so
+    /// lockstep holds; a left border moves every hotspot one column right
+    /// with its glyph. `on_rail_bg` puts the cell on the Cards panel base,
+    /// so the painted rail still reaches the pane's last column.
+    pub(crate) fn with_border(self, border: Border, opts: &RenderOpts, on_rail_bg: bool) -> Self {
+        if border == Border::None {
+            return self;
+        }
+        let bg = if on_rail_bg { tc_bg(opts.theme.rail_bg) } else { String::new() };
+        let edge = format!("{bg}{}", Seg::new(opts.hues.sgr(Role::Muted), "│"));
+        let RenderedRail { ansi, mut targets, mut hotspots } = self;
+        let mut lines: Vec<&str> = if targets.is_empty() { Vec::new() } else { ansi.split('\n').collect() };
+        debug_assert_eq!(lines.len(), targets.len(), "rail text and targets out of lockstep");
+        lines.resize(lines.len().max(opts.height), "");
+        targets.resize(lines.len(), None);
+        hotspots.resize(lines.len(), None);
+        let mut out = String::with_capacity(ansi.len() + lines.len() * (edge.len() + opts.width + 1));
+        for (i, line) in lines.iter().enumerate() {
+            if i > 0 {
+                out.push('\n');
+            }
+            if border == Border::Left {
+                out.push_str(&edge);
+                out.push_str(line);
+            } else {
+                out.push_str(line);
+                out.push_str(&" ".repeat(opts.width.saturating_sub(visible_width(line))));
+                out.push_str(&edge);
+            }
+        }
+        if border == Border::Left {
+            for (col, _) in hotspots.iter_mut().flatten() {
+                *col += 1;
+            }
+        }
+        RenderedRail { ansi: out, targets, hotspots }
     }
 
     pub fn target_at_line(&self, line: isize) -> Option<RailTarget> {
@@ -1415,7 +1456,7 @@ fn child_prefix(active: bool, tab_status: Status, branch: Branch, conn_color: &s
 }
 
 /// Measure visible (display) width of a string that may contain ANSI SGR escapes.
-fn visible_width(s: &str) -> usize {
+pub(crate) fn visible_width(s: &str) -> usize {
     // Measured chunk-wise with the string API, as `truncate` measures — the
     // per-char sum it replaced disagreed on ZWJ/VS16 emoji sequences (which
     // the string API folds and the sanitizer keeps), so a label could fit
@@ -2292,7 +2333,7 @@ fn render_mini(rows: &[TabRow], opts: &RenderOpts) -> RenderedRail {
             if st == Status::Idle { tc_fg(opts.theme.idle_text) } else { opts.hues.sgr(st.role()).to_string() };
         let num_color = if row.active { opts.hues.sgr(spine_role(st)).to_string() } else { label_color.clone() };
         // The number gets every cell but the glyph's: Zellij can hand the
-        // `size=4` pane fewer content columns, and a wider line would wrap the
+        // mini pane fewer content columns, and a wider line would wrap the
         // glyph onto the next row, under the next tab's click target.
         let num_w = opts.width.saturating_sub(1).max(1);
         let digits = row.number.to_string();

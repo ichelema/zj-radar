@@ -181,7 +181,7 @@ default_tab_template {
         pane size=32 borderless=true {
             plugin location="radar"   // ← alias
         }
-        pane size=4 borderless=true {
+        pane size=5 borderless=true {
             plugin location="radar" {
                 mini true
             }
@@ -199,7 +199,7 @@ new_tab_template {
         pane size=32 borderless=true {
             plugin location="radar"
         }
-        pane size=4 borderless=true {
+        pane size=5 borderless=true {
             plugin location="radar" {
                 mini true
             }
@@ -212,7 +212,7 @@ new_tab_template {
 }
 ```
 
-The second pane in each template is the mini rail: 4 columns, right after the
+The second pane in each template is the mini rail: 5 columns, right after the
 full rail. It starts collapsed, and `sidebar-toggle` switches between the two
 (see [configuration](configuration.md)). Only one of them takes space at a time.
 The full rail wakes the mini rails by running `zellij pipe`, so the `zellij`
@@ -379,7 +379,7 @@ itself. A rail you changed (a different `size`, a trailing comment, your own
 `plugin` block) or added by hand stays as it is. Once you edit a layout that
 `setup` created whole, `--inject` adds no mini to it. `--inject` reports how
 many rails are left without one. Add the missing pane by hand, in the shape
-shown above: a `pane size=4 borderless=true` in the same tab, holding
+shown above: a `pane size=5 borderless=true` in the same tab, holding
 `plugin location="radar" { mini true }`. Until then `sidebar-toggle` has
 nothing to switch to in those tabs.
 

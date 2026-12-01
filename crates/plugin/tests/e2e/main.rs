@@ -1455,7 +1455,7 @@ keybinds {
 }
 
 /// The column a tab's terminal starts at, which is the width the rails take
-/// on its left: 32 with the full rail, 4 with the mini (ICH-494).
+/// on its left: 32 with the full rail, 5 with the mini (ICH-494).
 fn terminal_x(s: &ZellijSession, tab: u64) -> Option<u64> {
     s.panes()
         .into_iter()
@@ -1473,7 +1473,7 @@ fn toggle_sidebar(s: &ZellijSession) {
 }
 
 /// ICH-494: `sidebar-toggle` swaps every tab between the full rail (32
-/// columns) and the mini rail (4 columns), and a click on the mini rail's `»`
+/// columns) and the mini rail (5 columns), and a click on the mini rail's `»`
 /// brings the full rail back through `zellij pipe` run by the plugin.
 #[test]
 #[ignore = "e2e: requires zellij + built wasm; run via `just test-e2e`"]
@@ -1496,25 +1496,29 @@ fn sidebar_toggle_swaps_the_full_and_mini_rail_in_every_tab() {
     let pane_one = s.discover_terminal_pane_id(); // tab one's shell prints ZPID=<id>
 
     toggle_sidebar(&s);
-    assert!(s.wait_until(wait, |s| terminal_x(s, 0) == Some(4)), "toggle → mini: {:?}", s.panes());
+    assert!(s.wait_until(wait, |s| terminal_x(s, 0) == Some(5)), "toggle → mini: {:?}", s.panes());
     // Tab two was never on screen, so no manifest reaches its rails: its full
     // rail looks at the session to follow its mini (ICH-521).
-    assert!(s.wait_until(wait, |s| terminal_x(s, 1) == Some(4)), "tab two, never visited: {:?}", s.panes());
+    assert!(s.wait_until(wait, |s| terminal_x(s, 1) == Some(5)), "tab two, never visited: {:?}", s.panes());
 
     s.run_action_checked(&["go-to-tab", "2"]);
     toggle_sidebar(&s);
     assert!(s.wait_until(wait, |s| terminal_x(s, 1) == Some(32)), "toggle → full: {:?}", s.panes());
     toggle_sidebar(&s);
-    assert!(s.wait_until(wait, |s| terminal_x(s, 1) == Some(4)), "toggle → mini again: {:?}", s.panes());
+    assert!(s.wait_until(wait, |s| terminal_x(s, 1) == Some(5)), "toggle → mini again: {:?}", s.panes());
 
-    // Each tab's number and glyph share one physical row of the 4-column
-    // strip (no wrap), so the glyph cell clicks through to its own tab.
-    let row = |s: &ZellijSession, i: usize| sidebar_region(&s.screen(), 4).lines().nth(i).unwrap_or("").to_string();
+    // Each tab's number and glyph share one physical row of the 5-column
+    // strip (no wrap), so the glyph cell clicks through to its own tab. The
+    // `│` border closes every row and is click-inert, so it is cut off here.
+    let row = |s: &ZellijSession, i: usize| {
+        let line = sidebar_region(&s.screen(), 5).lines().nth(i).unwrap_or("").to_string();
+        line.trim_end().trim_end_matches('│').trim_end().to_string()
+    };
     let rows_ok = |s: &ZellijSession| {
         let (one, two) = (row(s, 1), row(s, 2));
         one.trim().starts_with('1') && one.trim().chars().count() >= 2 && two.trim().starts_with('2')
     };
-    assert!(s.wait_until(wait, rows_ok), "mini grid:\n{}", sidebar_region(&s.screen(), 4));
+    assert!(s.wait_until(wait, rows_ok), "mini grid:\n{}", sidebar_region(&s.screen(), 5));
     let glyph_col = row(&s, 1).trim_end().chars().count() as u16; // 1-based column of the last cell
     let tab_one = s.wait_until(wait, |s| {
         s.click_at(glyph_col, 2);
@@ -1558,7 +1562,7 @@ fn a_grant_answered_on_the_full_rail_reaches_the_mini() {
     }
     assert!(s.wait_until(wait, |s| ready_minis(s) == 1), "the mini never got its grant: {:?}", s.panes());
     toggle_sidebar(&s);
-    assert!(s.wait_until(wait, |s| terminal_x(s, 0) == Some(4)), "toggle → mini: {:?}", s.panes());
+    assert!(s.wait_until(wait, |s| terminal_x(s, 0) == Some(5)), "toggle → mini: {:?}", s.panes());
     eprintln!("[e2e] PASS: a grant on the full rail reaches the mini");
 }
 
@@ -1623,7 +1627,7 @@ fn a_client_attaching_to_twelve_mini_tabs_keeps_every_mini() {
 
     assert!(s.wait_until(wait, |s| ready_minis(s) == 12), "a mini parked: {:?}", s.panes());
     toggle_sidebar(&s);
-    assert!(s.wait_until(wait, |s| every_tab(s, 4)), "toggle → mini in every tab: {:?}", s.panes());
+    assert!(s.wait_until(wait, |s| every_tab(s, 5)), "toggle → mini in every tab: {:?}", s.panes());
 
     let _other = s.attach_client();
     std::thread::sleep(Duration::from_secs(5)); // past the last mini's wait (2.1 s)
@@ -1631,7 +1635,7 @@ fn a_client_attaching_to_twelve_mini_tabs_keeps_every_mini() {
     if let Err(e) = pipe {
         panic!("a parked mini of the second client holds every CLI pipe: {e}");
     }
-    assert!(s.wait_until(wait, |s| every_tab(s, 4)), "a tab lost its mini rail: {:?}", s.panes());
+    assert!(s.wait_until(wait, |s| every_tab(s, 5)), "a tab lost its mini rail: {:?}", s.panes());
     eprintln!("[e2e] PASS: a second client kept every mini of twelve tabs");
 }
 
@@ -1658,13 +1662,13 @@ fn mini_mode_survives_a_client_attaching_and_detaching() {
 
     assert!(s.wait_until(wait, |s| ready_minis(s) == 2), "the mini rails never named their panes: {:?}", s.panes());
     toggle_sidebar(&s);
-    assert!(s.wait_until(wait, |s| every_tab(s, 4)), "toggle → mini in both tabs: {:?}", s.panes());
+    assert!(s.wait_until(wait, |s| every_tab(s, 5)), "toggle → mini in both tabs: {:?}", s.panes());
 
     // The new instances' collapse shows for a moment; then it must hold.
     let mut other = s.attach_client();
-    assert!(s.wait_until(wait, |s| every_tab(s, 4)), "a second client attached: {:?}", s.panes());
+    assert!(s.wait_until(wait, |s| every_tab(s, 5)), "a second client attached: {:?}", s.panes());
     std::thread::sleep(Duration::from_secs(3));
-    assert!(every_tab(&s, 4), "a second client reset the mini rails: {:?}", s.panes());
+    assert!(every_tab(&s, 5), "a second client reset the mini rails: {:?}", s.panes());
 
     other.press("\x0fd"); // Ctrl-o d: detach
     let detached = std::time::Instant::now() + wait;
@@ -1673,7 +1677,7 @@ fn mini_mode_survives_a_client_attaching_and_detaching() {
     }
     assert!(!other.is_alive(), "the second client never detached");
     std::thread::sleep(Duration::from_secs(2));
-    assert!(every_tab(&s, 4), "a client detaching reset the mini rails: {:?}", s.panes());
+    assert!(every_tab(&s, 5), "a client detaching reset the mini rails: {:?}", s.panes());
 
     toggle_sidebar(&s);
     assert!(s.wait_until(wait, |s| every_tab(s, 32)), "toggle → full in both tabs: {:?}", s.panes());
@@ -1702,12 +1706,12 @@ fn a_tab_opened_in_mini_mode_comes_up_mini() {
     assert!(s.wait_until(wait, |s| ready_minis(s) == 2), "the mini rails never named their panes: {:?}", s.panes());
     toggle_sidebar(&s);
     // Tab two, never visited, follows the toggle a second or two late.
-    let both = |s: &ZellijSession| (0..2).all(|tab| terminal_x(s, tab) == Some(4));
+    let both = |s: &ZellijSession| (0..2).all(|tab| terminal_x(s, tab) == Some(5));
     assert!(s.wait_until(wait, both), "toggle → mini: {:?}", s.panes());
 
     s.run_action_checked(&["new-tab"]);
     let opened = std::time::Instant::now();
-    assert!(s.wait_until(wait, |s| terminal_x(s, 2) == Some(4)), "a tab opened in mini mode: {:?}", s.panes());
+    assert!(s.wait_until(wait, |s| terminal_x(s, 2) == Some(5)), "a tab opened in mini mode: {:?}", s.panes());
     // ICH-522: its mini asks on `grant-ready-now`, not after a grant slot
     // (500 ms at least); measured ~190 ms, as on main.
     let took = opened.elapsed().as_millis();
@@ -1750,7 +1754,7 @@ keybinds {
             pane size=32 borderless=true {{
                 plugin location="file:{w}"
             }}
-            pane size=4 borderless=true {{
+            pane size=5 borderless=true {{
                 plugin location="file:{w}" {{
                     mini true
                 }}

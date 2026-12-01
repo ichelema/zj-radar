@@ -40,7 +40,8 @@ the field as it was, so a typo never resets a setting.
 | `task_lines` | `lines` · `count` · `off` | `lines` | How an agent's background tasks show: a `┊` line per task, only a `+N` count on the agent's row, or nothing. See [`using.md`](using.md). |
 | `ledger` | `true` · `false` | `true` | Show the `─ earlier ─` list of recent completions. `false` shows only live panes; history is still recorded, so `true` brings it back. See [`using.md`](using.md). |
 | `session_tree` | `true` · `false` | `false` | Draw peer sessions' tab trees on this rail (off keeps one line per session). See [`using.md`](using.md#cross-session-badge). |
-| `mini` | `true` · `false` | `false` | This pane is the 4-column mini rail. Set it on the mini rail's layout pane, not on the alias: `pane size=4 borderless=true { plugin location="radar" { mini true } }`. Read once at load; `config.v1` cannot change it. See note 3. |
+| `border` | `right` · `left` · `none` | `right` | Draw a one-column `│` separator on that edge of the rail, full height. Zellij cannot frame one side of a pane, so the rail draws it in its own last (or first) column and lays out its content one column narrower. Use `left` when the sidebar sits on the right of the tab. A pane under 4 columns draws no border. |
+| `mini` | `true` · `false` | `false` | This pane is the 5-column mini rail. Set it on the mini rail's layout pane, not on the alias: `pane size=5 borderless=true { plugin location="radar" { mini true } }`. Read once at load; `config.v1` cannot change it. See note 3. |
 
 Notes:
 
@@ -131,7 +132,7 @@ keybinds {
         bind "Alt Shift s" {
             MessagePlugin { name "zj_radar.cmd.v1"; payload "session-prev"; }
         }
-        // Switch every tab between the full rail and the 4-column mini rail.
+        // Switch every tab between the full rail and the 5-column mini rail.
         bind "Alt b" {
             MessagePlugin { name "zj_radar.cmd.v1"; payload "sidebar-toggle"; }
         }
