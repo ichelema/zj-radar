@@ -890,10 +890,13 @@ fn every_rail_of_the_session_takes_the_broadcast_fold() {
         })
         .collect();
     for payload in &payloads {
-        assert!(other.control_pipe(payload).render, "the hidden rail takes {payload:?}");
+        assert!(!other.control_pipe(payload).render, "the hidden rail records {payload:?} without painting");
         assert!(!clicked.control_pipe(payload).render, "the echo on the clicked rail is a no-op");
     }
     assert_eq!(other.sessions.badge(), clicked.sessions.badge(), "both rails show the same folds");
+    let mut shown = tree_rail();
+    shown.render(100, 80);
+    assert!(shown.control_pipe(&payloads[0]).render, "a rail on screen repaints the fold");
     other.visibility_changed(true);
     let ansi = other.render(100, 80);
     assert!(ansi.contains("review-pane") && !ansi.contains("team"), "after the tab switch: {ansi:?}");

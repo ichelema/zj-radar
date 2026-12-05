@@ -1040,12 +1040,14 @@ impl PluginRuntime {
 
     /// `session-expand`/`session-collapse`: set one session's `▸`/`▾` fold.
     /// Like `sidebar-toggle` it acts on every instance, hidden or not, so a
-    /// tab switch shows the same fold. Inert until granted.
+    /// tab switch shows the same fold. Inert until granted. A rail off screen
+    /// only records it: its reveal repaints.
     fn session_fold(&mut self, name: &str, expanded: bool) -> Outcome {
         if !self.permission.granted() {
             return Outcome::none();
         }
-        Outcome::with_effects(self.sessions.set_expanded(name, expanded), Vec::new())
+        let changed = self.sessions.set_expanded(name, expanded);
+        Outcome::with_effects(changed && self.paints(), Vec::new())
     }
 
     /// `sidebar-toggle`: flip this rail between collapsed and expanded. Unlike
