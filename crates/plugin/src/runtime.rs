@@ -456,6 +456,10 @@ pub(crate) struct PluginRuntime {
     /// wrongly-hidden rail would be a stale screen, so the bias is toward
     /// visible.
     hidden: bool,
+    /// Latched by the first manifest, the proof this rail reached a screen:
+    /// a fresh instance in a background tab is never `hidden`. Only a placed
+    /// rail asks for peer previews, and its first manifest asks like a reveal.
+    placed: bool,
     /// When this instance's client last sent input (`Event::InputReceived`,
     /// wall-clock ms), until a keybind's `cmd.v1` press consumes it. See
     /// [`keybind_control_pipe`](Self::keybind_control_pipe).
@@ -771,21 +775,23 @@ impl PluginRuntime {
     /// only (see `hidden`), so it shows this rail unless the rail is collapsed
     /// (see `set_collapsed`). `true` when that reveals a hidden rail, which
     /// then repaints like a `Visible(true)` (the rail expanded in its own tab),
-    /// and asks for its expanded peers' previews.
+    /// and asks for its expanded peers' previews. The first manifest asks too
+    /// (`placed`).
     fn manifest_reveals(&mut self, effects: &mut Vec<Effect>) -> bool {
+        let first = !std::mem::replace(&mut self.placed, true);
         let revealed = self.hidden && !self.collapsed;
         self.hidden &= self.collapsed;
-        if revealed {
+        if revealed || first {
             self.ask_previews(PreviewTrigger::Reveal, effects);
         }
         revealed
     }
 
     /// Ask for the peer previews `trigger` calls for (ICH-649). Only a full
-    /// rail on screen and granted asks: a hidden one asks on its reveal, and
-    /// a mini never draws a peer tree.
+    /// rail on screen, placed and granted asks: a hidden one asks on its
+    /// reveal, and a mini never draws a peer tree.
     fn ask_previews(&mut self, trigger: PreviewTrigger<'_>, effects: &mut Vec<Effect>) {
-        if self.config.mini || !self.permission.granted() || !self.paints() {
+        if self.config.mini || !self.permission.granted() || !self.paints() || !self.placed {
             return;
         }
         let names = self.sessions.preview_requests(trigger, crate::clock::now_ms());
@@ -1477,6 +1483,10 @@ impl PluginRuntime {
         // a full rail to collapse in its favour.
         if granted && self.own_tab_position.is_none() {
             self.watch_session(&mut effects);
+        }
+        // A placed rail's first manifest asked before it could: ask now.
+        if granted {
+            self.ask_previews(PreviewTrigger::Reveal, &mut effects);
         }
         self.send_grant_ready(&mut effects);
         Outcome::with_effects(true, effects)

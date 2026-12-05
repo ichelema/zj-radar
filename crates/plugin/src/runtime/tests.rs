@@ -1009,14 +1009,32 @@ fn autocompact_false_on_the_config_pipe_expands_the_peers_and_asks_their_preview
 #[test]
 fn with_autocompact_off_a_fresh_rail_shows_and_asks_for_the_peer_it_came_from() {
     // A click on another session's tab moves the client there: that session's
-    // rails load fresh, and the session left behind arrives as a peer.
-    let mut rt = runtime_with_granted_permission();
-    rt.config.session_tree = true;
-    rt.config.autocompact = false;
-    rt.tabs_changed(vec![tab(0, "team", false)]);
-    let push = rt.global_attention_changed(vec![fresh(ZETA)]);
-    assert_eq!(preview_requests(&push), ["zeta"], "no click will expand it: its first push asks");
+    // rails load fresh, and the session left behind arrives as a peer. Zellij
+    // sends the peers before the grant, and the manifest after.
+    let tree_off = config::Config { session_tree: true, autocompact: false, ..config() };
+    let mut rt = PluginRuntime::default();
+    rt.load(tree_off.clone());
+    rt.session_name_changed(Some("work".into()));
+    assert!(preview_requests(&rt.global_attention_changed(vec![fresh(ZETA)])).is_empty(), "not granted yet");
+    assert!(preview_requests(&rt.permission_result(true)).is_empty(), "not placed yet");
+    assert_eq!(preview_requests(&rt.tabs_changed(vec![tab(0, "team", true)])), ["zeta"], "the first manifest asks");
     assert!(rt.render(100, 80).contains("review-pane"), "it starts expanded");
+    assert!(preview_requests(&rt.tabs_changed(vec![tab(0, "team", true)])).is_empty(), "only the first one");
+
+    // The manifest can land before the grant: the grant asks.
+    let mut rt = PluginRuntime::default();
+    rt.load(tree_off.clone());
+    rt.global_attention_changed(vec![fresh(ZETA)]);
+    rt.tabs_changed(vec![tab(0, "team", true)]);
+    assert_eq!(preview_requests(&rt.permission_result(true)), ["zeta"]);
+
+    // A fresh rail in a background tab gets no manifest and never `Visible(false)`:
+    // it asks nothing until its tab shows.
+    let mut rt = PluginRuntime::default();
+    rt.load(tree_off);
+    rt.permission_result(true);
+    assert!(preview_requests(&rt.global_attention_changed(vec![fresh(ZETA)])).is_empty(), "a background rail");
+    assert_eq!(preview_requests(&rt.tabs_changed(vec![tab(0, "team", true)])), ["zeta"], "its tab shows");
 }
 
 #[test]
