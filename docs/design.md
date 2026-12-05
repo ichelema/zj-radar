@@ -824,9 +824,10 @@ cannot loop. After a failed answer only an expand or a reveal asks again.
 
 `Sessions::badge()` merges an expanded peer's cached list with its items:
 every previewed tab in Zellij's order, `position` its Zellij position. Items
-land in a tab by pane id (that tab takes the item's newer name), else by tab
-name; an item in neither (a tab newer than the list) gets a tab of its own
-after the previewed ones. Rows and states stay the items': a tab with no
+land in a tab by pane id (that tab takes the item's newer name), else by a
+tab name no other previewed tab shares; the rest of each item tab (a tab
+newer than the list) gets a tab of its own after the previewed ones, even
+past `MAX_TABS`, since item tabs are capped already. Rows and states stay the items': a tab with no
 item shows as one idle line, and a click on it focuses the tab's first
 previewed terminal pane (`SummaryTab::focus_pane`), so a tab moved since the
 preview still lands right. Counts never read the list. A failed answer (an error, a timeout,

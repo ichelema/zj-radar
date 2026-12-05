@@ -89,8 +89,10 @@ fn incoherent(items: &[SummaryTab], preview: &[PreviewTab]) -> BTreeSet<(u32, St
 /// A peer's tree from its preview and its items: every previewed tab in
 /// Zellij's order, `position` its Zellij position, each holding the items of
 /// its panes (state from `GlobalAttentionUpdate`); a tab with none shows idle.
-/// An item lands by pane id, else by tab name; one in neither (a tab newer
-/// than the preview) goes to a tab of its own after the previewed ones.
+/// An item lands by pane id, else by a tab name no other previewed tab
+/// shares; the rest of each item tab (a tab newer than the preview) goes to a
+/// tab of its own after the previewed ones. Item tabs are already capped at
+/// `MAX_TABS`, so this adds at most as many.
 fn merge(items: &[SummaryTab], preview: &[PreviewTab]) -> Vec<SummaryTab> {
     let mut tabs: Vec<SummaryTab> = preview
         .iter()
@@ -103,23 +105,25 @@ fn merge(items: &[SummaryTab], preview: &[PreviewTab]) -> Vec<SummaryTab> {
         })
         .collect();
     for tab in items {
+        let mut same_name = preview.iter().enumerate().filter(|(_, t)| t.name == tab.name).map(|(i, _)| i);
+        let by_name = match (same_name.next(), same_name.next()) {
+            (Some(i), None) => Some(i),
+            _ => None, // no such tab, or an ambiguous name
+        };
+        let mut own_tab = None;
         for pane in &tab.panes {
             let by_id = pane.pane_id.and_then(|id| preview.iter().position(|t| t.pane_ids.contains(&id)));
-            let slot = match by_id.or_else(|| preview.iter().position(|t| t.name == tab.name)) {
+            let slot = match by_id.or(by_name) {
                 Some(i) => {
                     if by_id.is_some() {
                         tabs[i].name.clone_from(&tab.name); // the push is newer than the preview
                     }
                     i
                 }
-                None => match tabs[preview.len()..].iter().position(|t| t.name == tab.name) {
-                    Some(i) => preview.len() + i,
-                    None if tabs.len() < MAX_TABS => {
-                        tabs.push(SummaryTab { position: tabs.len(), name: tab.name.clone(), ..SummaryTab::default() });
-                        tabs.len() - 1
-                    }
-                    None => continue,
-                },
+                None => *own_tab.get_or_insert_with(|| {
+                    tabs.push(SummaryTab { position: tabs.len(), name: tab.name.clone(), ..SummaryTab::default() });
+                    tabs.len() - 1
+                }),
             };
             if tabs[slot].panes.len() < MAX_PANES_PER_TAB {
                 tabs[slot].panes.push(pane.clone());
@@ -732,6 +736,38 @@ mod tests {
             [(0, "renamed", 1), (1, "shell", 1), (2, "new", 1)],
             "by id the push renames its tab; by name it joins one; else a tab of its own goes last"
         );
+    }
+
+    #[test]
+    fn a_shared_tab_name_never_picks_a_tab_and_new_item_tabs_stay_apart() {
+        let tab = |name: &str, id: u32| SummaryTab {
+            name: name.into(),
+            panes: vec![SummaryPane { pane_id: Some(id), ..Default::default() }],
+            ..Default::default()
+        };
+        let merged =
+            merge(&[tab("repo", 5), tab("new", 8), tab("new", 9)], &preview(&[("repo", &[1]), ("repo", &[2])]));
+        let shape: Vec<(&str, Vec<u32>)> =
+            merged.iter().map(|t| (t.name.as_str(), t.panes.iter().filter_map(|p| p.pane_id).collect())).collect();
+        assert_eq!(
+            shape,
+            [("repo", vec![]), ("repo", vec![]), ("repo", vec![5]), ("new", vec![8]), ("new", vec![9])],
+            "an ambiguous name guesses no tab; two new tabs sharing a name stay two"
+        );
+    }
+
+    #[test]
+    fn items_past_a_full_preview_keep_their_rows() {
+        let tabs: Vec<(String, Vec<u32>)> = (0..MAX_TABS as u32 + 6).map(|i| (format!("t{i}"), vec![i])).collect();
+        let full = PreviewTab::bounded(tabs);
+        let late = SummaryTab {
+            name: "t69".into(),
+            panes: vec![SummaryPane { pane_id: Some(69), ..Default::default() }],
+            ..Default::default()
+        };
+        let merged = merge(&[late], &full);
+        assert_eq!(merged.len(), MAX_TABS + 1);
+        assert_eq!(merged[MAX_TABS].panes[0].pane_id, Some(69), "the item past the cap still shows");
     }
 
     #[test]
