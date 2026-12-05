@@ -196,17 +196,23 @@ it sorts after.
   session lists, by tab, every pane Zellij reports for it with its status:
   agents, finished panes, failed and running shell commands, and the idle
   panes Zellij remembers or watches. A pane with no status text shows its
-  title. Zellij does not report idle panes it never saw active, so a tab of
-  plain idle shells has no row. The counts on the line do not change.
+  title. Zellij does not report idle panes it never saw active, so the rail
+  also asks Zellij for that session's tab list when you expand it or the
+  rail comes back on screen: every tab then shows in Zellij's order, and a
+  tab of plain idle shells shows as one idle line. A tab opened, closed or
+  renamed in that session can show late, at the next expand or tab switch,
+  when no agent or command in it changes state. The counts on the line do
+  not change.
   Collapsing your own session hides your tab cards (and the `+N idle` line);
   the header, the ledger, and the footer stay. The fold state is shared by
   every rail of the session, so a tab switch shows the same state; it lives
   in memory, and a tab opened later starts from the defaults. A tree lists at
   most 16 panes per tab and 64 tabs. Click
   a peer pane row to switch there and focus that pane; a peer tab row focuses
-  its first listed pane. Peer rows only use the height left after your local
-  tabs, the ledger, and the footer, so a short rail shows fewer of them (or
-  none); session lines take priority over them. `session_tree` controls
+  its first listed pane, or the tab's first pane when it lists none. Peer
+  rows only use the height left after your local tabs, the ledger, and the
+  footer, so a short rail shows fewer of them (or none), dropping idle tab
+  lines first; session lines take priority over them. `session_tree` controls
   whether *your* rail draws peers' trees.
 - **`session-next` / `session-prev`** move a highlight through the same order.
   The switch happens about a second after your last tap; landing back on your

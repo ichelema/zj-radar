@@ -310,6 +310,9 @@ closes the tab exactly as before.
   `attention` and `program_status`.
 - `PaneAttentionChanged`: one pane's attention.
 - `GlobalAttentionUpdate`: every session on the server (§10).
+- `SessionPreview`: the tab list of an expanded peer, the answer to
+  `Effect::RequestSessionPreview` (§10, *Peer previews*). Zellij delivers it
+  only with `ReadPaneContents`.
 - `CwdChanged`, `RunCommandResult`: tab naming (§8).
 - `Timer`, `Mouse`, `PermissionRequestResult`, `Visible`.
 - `InputReceived`: the instance's client acted (*Whose press*, below). Each
@@ -766,13 +769,16 @@ wiring in `runtime.rs`, render in `render.rs::render_session_badge`
 **Session tree (`session_tree`, display-only).** The option only decides
 whether this rail draws peers' trees. Off, `Sessions::set_show_trees` drops
 peers' trees on read, so their tree-only edges never repaint this rail. On,
-`Sessions::badge()` passes the summary's tree through. On screen, the current session's
+`Sessions::badge()` passes the summary's tree through, merged with the peer's
+cached tab list when it has one (*Peer previews*, below). On screen, the current session's
 heading sits right above the local cards. Peers that sort before it render
 above that heading; peers that sort after it follow the cards and the idle
 strip. Each peer's heading carries its tree. Peer rows are the lowest-priority lines on the rail:
 they get only the height left after the planned cards and the bottom region
 (footer, plus the ledger when present), so a large peer can never fold a local
-tab or push the ledger off.
+tab or push the ledger off. Under a cut, a peer tree drops the lines of its
+idle previewed tabs first, from the last, so a pane waiting on the user stays
+(`render_peer_children`).
 
 **Folds (`session_tree` on).** Every heading starts with a one-cell
 `HotspotAction::ToggleSession` button in the marker column: `▸` collapsed,
