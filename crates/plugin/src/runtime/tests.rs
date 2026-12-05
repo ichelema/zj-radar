@@ -1007,6 +1007,25 @@ fn autocompact_false_on_the_config_pipe_expands_the_peers_and_asks_their_preview
 }
 
 #[test]
+fn session_tree_on_the_config_pipe_asks_for_the_peers_autocompact_false_expands() {
+    let mut rt = runtime_with_granted_permission();
+    rt.config_pipe(r#"{"autocompact":false}"#);
+    rt.tabs_changed(vec![tab(0, "team", false)]);
+    rt.global_attention_changed(vec![fresh(ZETA)]);
+    assert_eq!(preview_requests(&rt.config_pipe(r#"{"session_tree":true}"#)), ["zeta"]);
+    assert!(rt.render(100, 80).contains("review-pane"));
+}
+
+#[test]
+fn a_mini_keeps_no_peer_tree_so_its_edges_never_repaint_it() {
+    let mut mini =
+        runtime_with_config(config::Config { session_tree: true, autocompact: false, mini: true, ..config() });
+    mini.load(mini.config.clone());
+    mini.global_attention_changed(vec![fresh(ZETA)]);
+    assert!(mini.sessions.badge().iter().all(|e| e.tabs.is_empty() && !e.collapsed), "no tree in the render key");
+}
+
+#[test]
 fn with_autocompact_off_a_fresh_rail_shows_and_asks_for_the_peer_it_came_from() {
     // A click on another session's tab moves the client there: that session's
     // rails load fresh, and the session left behind arrives as a peer. Zellij

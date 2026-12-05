@@ -665,7 +665,7 @@ fn summary_counts(rows: &[TabRow]) -> (usize, usize, Option<usize>) {
 impl PluginRuntime {
     pub(crate) fn load(&mut self, config: config::Config) -> Outcome {
         self.config = config;
-        self.sessions.set_show_trees(self.config.session_tree);
+        self.sessions.set_show_trees(self.peer_trees());
         self.sessions.set_autocompact(self.config.autocompact);
         // Load's single clock capture, stored eagerly (and reused by the arm
         // below, keeping one "now" per event).
@@ -785,6 +785,12 @@ impl PluginRuntime {
             self.ask_previews(PreviewTrigger::Reveal, effects);
         }
         revealed
+    }
+
+    /// Whether `Sessions` keeps peer trees: a mini never draws them, so their
+    /// edges must not repaint it.
+    fn peer_trees(&self) -> bool {
+        self.config.session_tree && !self.config.mini
     }
 
     /// Ask for the peer previews `trigger` calls for (ICH-649). Only a full
@@ -1435,8 +1441,7 @@ impl PluginRuntime {
     /// already converted to the badge's `SessionSummary` shape. Asks again
     /// for an expanded peer whose cached preview these items contradict.
     pub(crate) fn global_attention_changed(&mut self, peers: Vec<SessionSummary>) -> Outcome {
-        self.sessions.set_show_trees(self.config.session_tree);
-        self.sessions.set_autocompact(self.config.autocompact);
+        self.sessions.set_show_trees(self.peer_trees());
         let change = RadarChange { render: self.sessions.update_global(peers), ..RadarChange::default() };
         let mut effects = Vec::new();
         self.ask_previews(PreviewTrigger::Push, &mut effects);
@@ -1517,10 +1522,10 @@ impl PluginRuntime {
         self.config.apply_overrides(&kv);
         // Display-only now (peers always publish trees): just re-derive the
         // badge; `force_render` below repaints.
-        self.sessions.set_show_trees(self.config.session_tree);
-        // Peers `autocompact false` just expanded ask like a reveal of them.
+        let trees = self.sessions.set_show_trees(self.peer_trees());
+        // Peers this change just expanded ask like a reveal of them.
         let mut effects = Vec::new();
-        if self.sessions.set_autocompact(self.config.autocompact) {
+        if self.sessions.set_autocompact(self.config.autocompact) | trees {
             self.ask_previews(PreviewTrigger::Reveal, &mut effects);
         }
         let renames = self.radar.recompute_renames(self.config.naming);
