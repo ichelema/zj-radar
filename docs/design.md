@@ -784,7 +784,10 @@ idle previewed tabs first, from the last, so a pane waiting on the user stays
 `HotspotAction::ToggleSession` button in the marker column: `▸` collapsed,
 `▾` expanded. `Sessions` keeps a name → expanded map; an unset name means a
 peer collapsed and the current session expanded, and `update_global` forgets
-the names of sessions that left. `Sessions::badge()` sets
+the names of sessions that left. With `autocompact false`
+(`Sessions::set_autocompact`) an unset name means expanded for every
+session. One rule (`Sessions::is_expanded`) answers both `badge()` and
+`preview_requests`, so a peer drawn expanded is always one that may ask. `Sessions::badge()` sets
 `BadgeEntry::collapsed` (always false with the tree off) and hands a
 collapsed peer over without its tree, so its tree-only edges stay out of the
 render key and never repaint the rail. A collapsed current session drops the
@@ -822,7 +825,11 @@ names and caps the tabs at `MAX_TABS`.
 the fold on a rail on screen; the clicked rail's echo changes nothing), the
 reveal of a rail with expanded peers (`Visible(true)` or a manifest), and a
 `GlobalAttentionUpdate` whose items the cached list cannot explain: a pane id
-it does not place, or a tab renamed since. Never the timer, never a hidden
+it does not place, or a tab renamed since. A peer expanded by
+`autocompact false` has no click to ask on, and a freshly loaded rail sees
+no reveal, so its first `GlobalAttentionUpdate` asks once while it has no
+cache; a `config.v1` that flips `autocompact` and changes the badge asks like
+a reveal. Never the timer, never a hidden
 rail, at most one request in flight per peer; an unanswered one stops
 blocking after 5 s, checked at the next trigger. A mismatch the next answer
 still shows is settled and asks no more, so a pane the preview never lists
