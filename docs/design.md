@@ -18,8 +18,9 @@ to a tab on click.
 The hard constraint: **push-driven, never poll-driven.** No polling, and no
 blocking host queries on any per-event or per-tick path. Signals come from
 pushed events (`TabUpdate`, `PaneUpdate`, `PaneAttentionChanged`,
-`GlobalAttentionUpdate`, `CwdChanged`, `ModeUpdate`). There are three
-exceptions, two for tab naming and one for command verbs:
+`GlobalAttentionUpdate`, `CwdChanged`, `ModeUpdate`). There are four
+exceptions, two for tab naming, one for command verbs, and one for the
+session tree:
 
 - `Effect::ResolveCwd`: one blocking `get_pane_cwd` per freshly opened pane,
   never repeated.
@@ -27,6 +28,10 @@ exceptions, two for tab naming and one for command verbs:
   repeated.
 - `PluginRuntime::client_tab`: one blocking `get_focused_pane_info` per
   `cmd.v1` verb that reaches a visible rail (§5, *Command verbs*).
+- `Effect::RequestSessionPreview`: one async `get_session_preview` for an
+  expanded peer, per expand, reveal, or push its cached tab list cannot
+  explain; never from the timer or a hidden rail, one in flight per peer
+  (§10, *Peer previews*).
 
 The predecessor polled every pane on every output event and melted a
 many-agent session; the postmortem has the numbers.
@@ -305,6 +310,9 @@ closes the tab exactly as before.
   `attention` and `program_status`.
 - `PaneAttentionChanged`: one pane's attention.
 - `GlobalAttentionUpdate`: every session on the server (§10).
+- `SessionPreview`: the tab list of an expanded peer, the answer to
+  `Effect::RequestSessionPreview` (§10, *Peer previews*). Zellij delivers it
+  only with `ReadPaneContents`.
 - `CwdChanged`, `RunCommandResult`: tab naming (§8).
 - `Timer`, `Mouse`, `PermissionRequestResult`, `Visible`.
 - `InputReceived`: the instance's client acted (*Whose press*, below). Each
@@ -761,13 +769,16 @@ wiring in `runtime.rs`, render in `render.rs::render_session_badge`
 **Session tree (`session_tree`, display-only).** The option only decides
 whether this rail draws peers' trees. Off, `Sessions::set_show_trees` drops
 peers' trees on read, so their tree-only edges never repaint this rail. On,
-`Sessions::badge()` passes the summary's tree through. On screen, the current session's
+`Sessions::badge()` passes the summary's tree through, merged with the peer's
+cached tab list when it has one (*Peer previews*, below). On screen, the current session's
 heading sits right above the local cards. Peers that sort before it render
 above that heading; peers that sort after it follow the cards and the idle
 strip. Each peer's heading carries its tree. Peer rows are the lowest-priority lines on the rail:
 they get only the height left after the planned cards and the bottom region
 (footer, plus the ledger when present), so a large peer can never fold a local
-tab or push the ledger off.
+tab or push the ledger off. Under a cut, a peer tree drops the lines of its
+idle previewed tabs first, from the last, so a pane waiting on the user stays
+(`render_peer_children`).
 
 **Folds (`session_tree` on).** Every heading starts with a one-cell
 `HotspotAction::ToggleSession` button in the marker column: `▸` collapsed,
@@ -796,6 +807,50 @@ so the times compare across tabs and clients. It is one
 host call per click, never per event or tick (§1). The map lives in memory
 only: a rail loaded after the click (a new tab) starts from the defaults.
 
+**Peer previews (ICH-649).** Items alone miss a peer tab of plain idle
+shells (see the list above), so an expanded peer also asks Zellij for its tab
+list: `Effect::RequestSessionPreview` calls `get_session_preview`, which Zellij
+runs in a background job and answers with a `SessionPreview` event to the
+asking instance only (the event needs `ReadPaneContents`). The request names
+a tab index the peer has not, so the answer skips the ANSI dump of a pane
+(~25 KB measured) and still lists every tab with its pane ids, in Zellij's
+order (~1 ms measured on one machine). `PreviewTab::bounded` sanitizes the
+names and caps the tabs at `MAX_TABS`.
+
+`Sessions::preview_requests` decides when to ask, and nothing else asks
+(§1): the expand of a peer (its `▸` click, or a `session-expand` that changes
+the fold on a rail on screen; the clicked rail's echo changes nothing), the
+reveal of a rail with expanded peers (`Visible(true)` or a manifest), and a
+`GlobalAttentionUpdate` whose items the cached list cannot explain: a pane id
+it does not place, or a tab renamed since. Never the timer, never a hidden
+rail, at most one request in flight per peer; an unanswered one stops
+blocking after 5 s, checked at the next trigger. A mismatch the next answer
+still shows is settled and asks no more, so a pane the preview never lists
+cannot loop. An answer that a push overtook (the push landed while it was in
+flight, so the answer may predate those items) settles nothing, and the same
+check runs as it lands: one more request if the items still disagree. After a
+failed answer only an expand or a reveal asks again.
+
+`Sessions::badge()` merges an expanded peer's cached list with its items:
+every previewed tab in Zellij's order, `position` its Zellij position. Items
+land in a tab by pane id (that tab takes the item's newer name), else by a
+tab name no other previewed tab shares; the rest of each item tab (a tab
+newer than the list) gets a tab of its own after the previewed ones, even
+past `MAX_TABS`, since item tabs are capped already. Rows and states stay the items': a tab with no
+item shows as one idle line, and a click on it focuses the tab's first
+previewed terminal pane (`SummaryTab::focus_pane`), so a tab moved since the
+preview still lands right. Counts never read the list. A failed answer (an error, a timeout,
+or no tab) drops the cache, and the tree is the items' alone again; a
+collapse keeps it, so the next expand shows it at once and asks for a fresh
+one. A peer that leaves `GlobalAttentionUpdate` loses its cache, and a late
+answer for it is dropped.
+
+The limit is staleness: a push asks again only for an item the list cannot
+place. A tab opened, closed, renamed or moved without such an item (an
+all-idle tab, or a tab closed together with its items) shows at the next
+request (an expand, a reveal, or a push the list cannot explain); until then
+a closed tab still lists as idle.
+
 **Why not `SessionUpdate`.** At the pinned Zellij rev, `SessionUpdate`'s peer
 list is refreshed only on request: a plugin calling the blocking
 `get_session_list()`, or a client asking for the session list
@@ -816,9 +871,12 @@ when nonzero. The current line carries an accent `•` (the fold button with `se
 pending cycle selection renders bold.
 
 **Switching.** A click on a peer line, or a cycle commit, emits
-`Effect::SwitchSession`. Peer tab positions are ordinals, not Zellij
-positions, so the arrival focus is the first pane waiting on the user, by
-pane id (`switch_session_with_focus`).
+`Effect::SwitchSession`. Peer tab positions from items are ordinals, not
+Zellij positions, so the arrival focus is the first pane waiting on the user,
+by pane id (`switch_session_with_focus`). An idle tab from a peer preview
+focuses its first previewed terminal pane; only a previewed tab with no
+terminal pane steers by its Zellij position (the glue adds one: Zellij's is
+1-based there).
 
 **Cycling.** `session-next` / `session-prev` on the `cmd.v1` pipe advance a
 highlight through the shared order, wrapping. A tap

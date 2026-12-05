@@ -1809,24 +1809,36 @@ fn render_peer_children(entry: &BadgeEntry, budget: usize, opts: &RenderOpts) ->
     let idle = tc_fg(opts.theme.idle_text);
     // Tree order, clipped: `(tab, None)` is a tab line, `(tab, Some(pane))`
     // one of its pane lines.
-    let shown: Vec<(usize, Option<usize>)> = entry
+    let mut shown: Vec<(usize, Option<usize>)> = entry
         .tabs
         .iter()
         .enumerate()
         .flat_map(|(t, tab)| std::iter::once((t, None)).chain((0..tab.panes.len()).map(move |p| (t, Some(p)))))
-        .take(budget)
         .collect();
+    // Under a cut, the idle lines of previewed tabs with no pane go first,
+    // from the last, so a pane waiting on the user stays on screen.
+    let mut excess = shown.len().saturating_sub(budget);
+    let mut i = shown.len();
+    while excess > 0 && i > 0 {
+        i -= 1;
+        if entry.tabs[shown[i].0].panes.is_empty() {
+            shown.remove(i);
+            excess -= 1;
+        }
+    }
+    shown.truncate(budget);
     let last_tab = shown.last().map(|&(t, _)| t);
     shown
         .iter()
         .enumerate()
         .map(|(i, &(t, pane))| {
             let tab = &entry.tabs[t];
-            // A pane id (a tab line takes its first pane's) focuses that pane
-            // in the peer; only without one does the tab position steer.
+            // A pane id (a tab line takes its first pane's, or its previewed
+            // first pane's) focuses that pane in the peer; only without one
+            // does the tab position steer.
             let pane_id = match pane {
                 Some(p) => tab.panes[p].pane_id,
-                None => tab.panes.first().and_then(|p| p.pane_id),
+                None => tab.panes.first().and_then(|p| p.pane_id).or(tab.focus_pane),
             };
             let tab_position = if pane_id.is_some() { None } else { Some(tab.position) };
             let target = RailTarget { pane_id, ..RailTarget::for_session(entry.name.clone(), tab_position) };

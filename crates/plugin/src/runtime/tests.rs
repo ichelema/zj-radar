@@ -857,9 +857,12 @@ fn tree_rail() -> PluginRuntime {
 }
 
 /// The one `BroadcastSessionFold` a fold click emits, as `(name, expanded)`
-/// plus its `cmd.v1` payload; the click time is the wall clock's.
+/// plus its `cmd.v1` payload; the click time is the wall clock's. An expand's
+/// preview request is left out (`preview_requests`).
 fn fold_broadcast(outcome: Outcome) -> ((String, bool), String) {
-    match outcome.effects.as_slice() {
+    let effects: Vec<Effect> =
+        outcome.effects.into_iter().filter(|e| !matches!(e, Effect::RequestSessionPreview { .. })).collect();
+    match effects.as_slice() {
         [Effect::BroadcastSessionFold { name, expanded, at_ms }] => {
             ((name.clone(), *expanded), crate::control::Verb::session_fold(name, *expanded, *at_ms))
         }
@@ -913,6 +916,90 @@ fn every_rail_of_the_session_takes_the_broadcast_fold() {
     other.visibility_changed(true);
     let ansi = other.render(100, 80);
     assert!(ansi.contains("review-pane") && !ansi.contains("team"), "after the tab switch: {ansi:?}");
+}
+
+/// The peers an outcome asks a `SessionPreview` of (ICH-649).
+fn preview_requests(outcome: &Outcome) -> Vec<String> {
+    outcome
+        .effects
+        .iter()
+        .filter_map(|e| match e {
+            Effect::RequestSessionPreview { name } => Some(name.clone()),
+            _ => None,
+        })
+        .collect()
+}
+
+fn zeta_preview(tabs: &[(&str, &[u32])]) -> Option<Vec<crate::sessions::PreviewTab>> {
+    Some(crate::sessions::PreviewTab::bounded(tabs.iter().map(|&(name, ids)| (name.to_string(), ids.to_vec()))))
+}
+
+#[test]
+fn an_expanded_peer_lists_its_idle_tabs_from_the_preview() {
+    let mut rt = tree_rail();
+    rt.render(100, 80);
+    let click = rt.mouse_click(4, 0);
+    assert_eq!(preview_requests(&click), ["zeta"], "the expand asks for the peer's tabs");
+    assert!(!rt.render(100, 80).contains("shell-only"), "the items' tree until the answer");
+
+    let answer =
+        rt.session_preview("zeta", zeta_preview(&[("shell-only", &[3]), ("api", &[7]), ("plugins-only", &[])]));
+    assert!(answer.render, "the answer repaints");
+    let ansi = rt.render(100, 80);
+    let at = |needle: &str| ansi.find(needle).unwrap_or_else(|| panic!("{needle:?} missing: {ansi:?}"));
+    assert!(at("shell-only") < at("api") && at("api") < at("review-pane"), "Zellij's order: {ansi:?}");
+    // Lines: 4 "zeta" heading, 5 the idle tab, 6 "api", 7 its pane, 8 the plugin-only tab.
+    assert_eq!(
+        rt.mouse_click(5, 4).effects,
+        vec![Effect::SwitchSession { name: "zeta".into(), tab_position: None, pane_id: Some(3) }],
+        "an idle tab focuses its previewed first pane, so a moved tab still lands right"
+    );
+    assert_eq!(
+        rt.mouse_click(8, 4).effects,
+        vec![Effect::SwitchSession { name: "zeta".into(), tab_position: Some(2), pane_id: None }],
+        "a tab with no terminal pane falls back to its Zellij position"
+    );
+    assert!(rt.session_preview("zeta", None).render, "a failed answer goes back to the items' tree");
+    assert!(!rt.render(100, 80).contains("shell-only"));
+}
+
+#[test]
+fn previews_are_asked_only_on_expand_reveal_or_an_unexplained_push() {
+    let mut clicked = tree_rail();
+    clicked.render(100, 80);
+    let mut hidden = tree_rail();
+    hidden.visibility_changed(false);
+
+    let click = clicked.mouse_click(4, 0);
+    assert_eq!(preview_requests(&click), ["zeta"]);
+    let payload = fold_broadcast(click).1;
+    assert!(preview_requests(&clicked.control_pipe(&payload)).is_empty(), "the echo does not ask twice");
+    assert!(preview_requests(&hidden.control_pipe(&payload)).is_empty(), "a hidden rail does not ask");
+    assert_eq!(preview_requests(&hidden.visibility_changed(true)), ["zeta"], "it asks on its reveal");
+
+    for _ in 0..3 {
+        let fire = clicked.timer(1.0, crate::clock::now_epoch_s());
+        assert!(preview_requests(&fire).is_empty(), "never from the timer");
+    }
+    clicked.session_preview("zeta", zeta_preview(&[("api", &[7])]));
+    let renamed = r#"{"session_name":"zeta","running":0,"attention":1,
+        "tabs":[{"position":0,"name":"api2","panes":[{"pane_id":7,"kind":"claude","status":"pending","label":"review-pane"}]}]}"#;
+    assert_eq!(preview_requests(&clicked.global_attention_changed(vec![fresh(renamed)])), ["zeta"], "a renamed tab");
+    assert!(
+        preview_requests(&clicked.global_attention_changed(vec![fresh(renamed)])).is_empty(),
+        "one request in flight per peer"
+    );
+}
+
+#[test]
+fn a_mini_rail_never_asks_for_previews() {
+    let mut mini = tree_rail();
+    mini.config.mini = true;
+    mini.render(100, 80);
+    let expand = crate::control::Verb::session_fold("zeta", true, 1);
+    assert!(preview_requests(&mini.control_pipe(&expand)).is_empty(), "a mini draws no peer tree");
+    mini.visibility_changed(false);
+    assert!(preview_requests(&mini.visibility_changed(true)).is_empty(), "nor on its reveal");
 }
 
 #[test]

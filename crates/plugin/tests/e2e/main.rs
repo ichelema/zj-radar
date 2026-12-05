@@ -1287,6 +1287,47 @@ fn session_next_switches_to_the_session_with_attention() {
     eprintln!("[e2e] PASS: session-next committed and A's client switched onto B");
 }
 
+/// ICH-649: an expanded peer lists a tab that holds only an idle shell.
+/// Zellij 0.46 sends no `GlobalAttentionUpdate` item for an idle pane never
+/// seen active, so only the `SessionPreview` the expand asks for can show it.
+#[test]
+#[ignore = "e2e: requires zellij + built wasm; run via `just test-e2e`"]
+fn an_expanded_peer_lists_its_idle_only_tab() {
+    use std::time::Duration;
+
+    let wasm = plugin_wasm_path();
+    assert!(
+        wasm.exists(),
+        "Plugin wasm not found at {wasm:?}. Build it:\n  cargo build --release --target wasm32-wasip1 -p zj-radar-plugin"
+    );
+    let temp_home = pre_grant_permissions(&wasm);
+    let pid = std::process::id();
+    let layout = sidebar_layout(&wasm);
+    let tree_layout = layout.replacen(".wasm\"", ".wasm\" { session_tree true; }", 1);
+    assert_ne!(tree_layout, layout, "the rail's plugin node must take the option");
+
+    let a = ZellijSession::start(&format!("zjr_tree_a_{pid}"), &tree_layout, &wasm, temp_home);
+    let b = a.start_sibling(&format!("zjr_tree_b_{pid}"), &layout);
+    let idle_tab = "idle-only";
+    b.run_action_checked(&["new-tab", "--name", idle_tab]);
+    b.run_action_checked(&["go-to-tab", "1"]);
+
+    // A lists B (collapsed) once the global update crosses sessions.
+    let listed = a.wait_until(Duration::from_secs(10), |s| sidebar_region(&s.screen(), 32).contains(&b.name));
+    assert!(listed, "A's rail never listed {}:\n{}", b.name, sidebar_region(&a.screen(), 32));
+    assert!(!sidebar_region(&a.screen(), 32).contains(idle_tab), "a collapsed peer shows no tab");
+
+    a.run_action(&["pipe", "--name", "zj_radar.cmd.v1", "--", &format!("session-expand 1 {}", b.name)]);
+    let shown = a.wait_until(Duration::from_secs(10), |s| sidebar_region(&s.screen(), 32).contains(idle_tab));
+    eprintln!("[e2e] A's rail (32 cols):\n{}", sidebar_region(&a.screen(), 32));
+    assert!(
+        shown,
+        "the expanded peer never listed its idle-only tab {idle_tab:?}: no SessionPreview, or the merge \
+         dropped it. See the printed rail above."
+    );
+    eprintln!("[e2e] PASS: the expanded peer lists its idle-only tab");
+}
+
 /// Two clients on one session (ICH-452). Zellij gives each client its own
 /// rail instance and hands a keybind's `MessagePlugin` to all of them, naming
 /// no client; only the presser's instances get `InputReceived`. A keybind

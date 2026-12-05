@@ -3903,6 +3903,7 @@ fn peer_with_tree(name: &str, tabs: usize, agents: usize) -> BadgeEntry {
                     ..Default::default()
                 })
                 .collect(),
+            focus_pane: None,
         })
         .collect();
     peer
@@ -3921,6 +3922,7 @@ fn peer_session_tree_lists_tabs_and_agents_with_tab_targets() {
             label: "reviewing CI".into(),
             ..Default::default()
         }],
+        focus_pane: None,
     }];
     let lines = render_peer_children(&peer, usize::MAX, &ro(36, 18));
     assert_eq!(lines.len(), 2);
@@ -3944,7 +3946,8 @@ fn peer_lines_with_pane_ids_focus_the_pane_not_a_tab() {
         status: "pending".into(),
         label: label.into(),
     };
-    peer.tabs = vec![SummaryTab { position: 0, name: "t".into(), panes: vec![pane(9, "a"), pane(4, "b")] }];
+    peer.tabs =
+        vec![SummaryTab { position: 0, name: "t".into(), panes: vec![pane(9, "a"), pane(4, "b")], focus_pane: None }];
     let targets: Vec<(Option<u32>, Option<usize>)> = render_peer_children(&peer, usize::MAX, &ro(36, 18))
         .iter()
         .map(|l| l.target.as_ref().map(|t| (t.pane_id, t.session_tab_position())).unwrap())
@@ -3966,6 +3969,28 @@ fn clipped_peer_tree_ends_on_an_elbow() {
     assert!(text[2].starts_with("    └ ") && text[2].contains("a0.1"), "{text:?}");
     assert!(text[3].starts_with("  └ ") && text[3].contains("t1"), "{text:?}");
     assert!(render_peer_children(&peer_with_tree("p", 2, 2), 0, &ro(36, 0)).is_empty());
+}
+
+#[test]
+fn a_cut_peer_tree_drops_idle_preview_tabs_before_a_waiting_pane() {
+    use crate::sessions::SummaryTab;
+    let mut peer = peer_with_tree("p", 1, 1);
+    let idle = |t: usize| SummaryTab {
+        position: t,
+        name: format!("idle{t}"),
+        focus_pane: Some(t as u32),
+        ..Default::default()
+    };
+    let mut tabs: Vec<SummaryTab> = (0..6).map(idle).collect();
+    tabs.append(&mut peer.tabs);
+    tabs.push(idle(7));
+    peer.tabs = tabs;
+    let text: Vec<String> =
+        render_peer_children(&peer, 4, &ro(36, 0)).iter().map(|l| super::test_util::grid(&l.text, 36)).collect();
+    assert_eq!(text.len(), 4, "{text:?}");
+    assert!(text[0].contains("idle0") && text[1].contains("idle1"), "the first idle tabs keep their place: {text:?}");
+    assert!(text[2].starts_with("  └ ") && text[2].contains("t0"), "{text:?}");
+    assert!(text[3].contains("a0.0"), "the agent's pane stays on screen: {text:?}");
 }
 
 #[test]
@@ -4058,11 +4083,17 @@ fn peer_with_every_pane(name: &str) -> BadgeEntry {
     };
     let mut peer = badge_entry(name, false, 0, 0, None, false);
     peer.tabs = vec![
-        SummaryTab { position: 0, name: "edit".into(), panes: vec![pane(1, "other", "idle", "~/src")] },
+        SummaryTab {
+            position: 0,
+            name: "edit".into(),
+            panes: vec![pane(1, "other", "idle", "~/src")],
+            focus_pane: None,
+        },
         SummaryTab {
             position: 1,
             name: "build".into(),
             panes: vec![pane(2, "pi", "done", "done: fixed"), pane(3, "command", "running", "cargo run")],
+            focus_pane: None,
         },
     ];
     peer
