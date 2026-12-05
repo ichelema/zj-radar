@@ -49,7 +49,7 @@ use crate::radar_state::{Direction, PaneUpdate, RadarChange, RadarState, RadarTa
 use crate::render::{self, RenderedRail};
 use crate::rollup::{LedgerLine, TabRow};
 use crate::sessions::SessionSummary;
-use crate::sessions::{BadgeEntry, CommitTarget, Sessions};
+use crate::sessions::{BadgeEntry, CommitTarget, PreviewTab, PreviewTrigger, Sessions};
 use crate::status::Status;
 use crate::tab_namer::TabRename;
 use crate::theme;
@@ -174,10 +174,19 @@ pub(crate) enum Effect {
     ResolveRepo {
         cwd: String,
     },
+    /// Ask Zellij for peer `name`'s tab list (`get_session_preview`, async:
+    /// the `SessionPreview` event comes back as `session_preview`), so an
+    /// expanded peer lists the tabs `GlobalAttentionUpdate` never reports.
+    /// The fourth exception to the push-driven rule: only on an expand, a
+    /// reveal or a push the cached list cannot explain, never from the timer
+    /// or a hidden rail, one in flight per peer (`Sessions::preview_requests`).
+    RequestSessionPreview {
+        name: String,
+    },
     /// Commit a cross-session cycle selection: switch to `name` and, once
     /// there, jump straight to the tab (or pane) that needs attention, if any.
     /// Emitted by `timer` when `Sessions::tick` reports an idle commit, and
-    /// by a click on a peer line.
+    /// by a click on a peer line. `tab_position` is 0-based.
     SwitchSession {
         name: String,
         tab_position: Option<usize>,
@@ -734,7 +743,11 @@ impl PluginRuntime {
         if !had_naming_tab && self.radar.has_naming_tab() {
             change.renames = self.radar.recompute_renames(self.config.naming);
         }
-        self.project(vec![], change, crate::clock::now_epoch_s())
+        let mut effects = Vec::new();
+        if revealed {
+            self.ask_previews(PreviewTrigger::Reveal, &mut effects);
+        }
+        self.project(effects, change, crate::clock::now_epoch_s())
     }
 
     pub(crate) fn panes_changed(&mut self, update: PaneUpdate) -> Outcome {
@@ -750,6 +763,9 @@ impl PluginRuntime {
             self.own_tab_position.is_some_and(|pos| update.tab_panes.get(&pos).is_some_and(|panes| !panes.is_empty()));
         let mut effects = Vec::new();
         self.sync_selectable(&mut effects);
+        if revealed {
+            self.ask_previews(PreviewTrigger::Reveal, &mut effects);
+        }
         let mut change = self.radar.panes_changed(update, self.tick, self.config.naming);
         change.force_render |= revealed;
         change.render |= revealed;
@@ -764,6 +780,16 @@ impl PluginRuntime {
         let revealed = self.hidden && !self.collapsed;
         self.hidden &= self.collapsed;
         revealed
+    }
+
+    /// Ask for the peer previews `trigger` calls for (ICH-649). Only a rail
+    /// on screen and granted asks: a hidden one asks on its reveal.
+    fn ask_previews(&mut self, trigger: PreviewTrigger<'_>, effects: &mut Vec<Effect>) {
+        if !self.permission.granted() || !self.paints() {
+            return;
+        }
+        let names = self.sessions.preview_requests(trigger, crate::clock::now_ms());
+        effects.extend(names.into_iter().map(|name| Effect::RequestSessionPreview { name }));
     }
 
     /// `elapsed_s` is the duration Zellij reports on `Event::Timer` — the
@@ -907,7 +933,12 @@ impl PluginRuntime {
                 render::HotspotAction::ToggleSession { name, expand } => {
                     let at_ms = crate::clock::now_ms();
                     let render = self.sessions.set_expanded(&name, expand, at_ms);
-                    Outcome::with_effects(render, vec![Effect::BroadcastSessionFold { name, expanded: expand, at_ms }])
+                    let mut effects = Vec::new();
+                    if render && expand {
+                        self.ask_previews(PreviewTrigger::Expand(&name), &mut effects);
+                    }
+                    effects.push(Effect::BroadcastSessionFold { name, expanded: expand, at_ms });
+                    Outcome::with_effects(render, effects)
                 }
             };
         }
@@ -1045,13 +1076,19 @@ impl PluginRuntime {
     /// Like `sidebar-toggle` it acts on every instance, hidden or not, so a
     /// tab switch shows the same fold. Inert until granted. A rail off screen
     /// only records it: its reveal repaints. A fold older than the last one
-    /// applied (a reordered broadcast) changes nothing.
+    /// applied (a reordered broadcast) changes nothing. An expand asks for
+    /// the peer's preview on a rail on screen; the clicked rail's own echo
+    /// changes nothing, so it does not ask twice.
     fn session_fold(&mut self, name: &str, expanded: bool, at_ms: u64) -> Outcome {
         if !self.permission.granted() {
             return Outcome::none();
         }
         let changed = self.sessions.set_expanded(name, expanded, at_ms);
-        Outcome::with_effects(changed && self.paints(), Vec::new())
+        let mut effects = Vec::new();
+        if changed && expanded {
+            self.ask_previews(PreviewTrigger::Expand(name), &mut effects);
+        }
+        Outcome::with_effects(changed && self.paints(), effects)
     }
 
     /// `sidebar-toggle`: flip this rail between collapsed and expanded. Unlike
@@ -1387,15 +1424,27 @@ impl PluginRuntime {
             return Outcome::none(); // going dark, or already in that state
         }
         let change = RadarChange { render: true, force_render: true, ..RadarChange::default() };
-        self.project(vec![], change, self.last_now_epoch_s)
+        let mut effects = Vec::new();
+        self.ask_previews(PreviewTrigger::Reveal, &mut effects);
+        self.project(effects, change, self.last_now_epoch_s)
     }
 
     /// `GlobalAttentionUpdate`: every other session on this Zellij server,
-    /// already converted to the badge's `SessionSummary` shape.
+    /// already converted to the badge's `SessionSummary` shape. Asks again
+    /// for an expanded peer whose cached preview these items contradict.
     pub(crate) fn global_attention_changed(&mut self, peers: Vec<SessionSummary>) -> Outcome {
         self.sessions.set_show_trees(self.config.session_tree);
         let change = RadarChange { render: self.sessions.update_global(peers), ..RadarChange::default() };
-        self.project(vec![], change, self.last_now_epoch_s)
+        let mut effects = Vec::new();
+        self.ask_previews(PreviewTrigger::Push, &mut effects);
+        self.project(effects, change, self.last_now_epoch_s)
+    }
+
+    /// `SessionPreview`: peer `name`'s tabs in Zellij's order, or `None`
+    /// when Zellij could not get them. Repaints when the tree changed.
+    pub(crate) fn session_preview(&mut self, name: &str, tabs: Option<Vec<PreviewTab>>) -> Outcome {
+        let changed = self.sessions.preview_arrived(name, tabs);
+        Outcome::with_effects(changed && self.paints(), Vec::new())
     }
 
     /// The own badge row's counts, derived from the same rows the rail

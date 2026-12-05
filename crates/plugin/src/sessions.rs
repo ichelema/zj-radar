@@ -12,7 +12,7 @@
 //! and `cycle()` (what Alt+[/] steps through): every session, the current
 //! one included, by name only, ignoring case.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 use crate::radar_state::Direction;
 use crate::status::Status;
@@ -20,6 +20,109 @@ use crate::status::Status;
 pub(crate) const MAX_TABS: usize = 64;
 pub(crate) const MAX_PANES_PER_TAB: usize = 16;
 pub(crate) const MAX_LABEL_CHARS: usize = 96;
+/// Pane ids kept per previewed tab: the join key only, never drawn.
+const MAX_PREVIEW_PANES_PER_TAB: usize = 256;
+/// How long an unanswered preview request blocks the next one for its peer.
+/// Zellij always answers (an error after its 1 s socket timeout), so only a
+/// lost event leaves one in flight; the next trigger past this asks again.
+const PREVIEW_IN_FLIGHT_MS: u64 = 5_000;
+
+/// One tab of a peer as its `SessionPreview` lists it, in Zellij's order: the
+/// only source of a tab whose panes `GlobalAttentionUpdate` never reports
+/// (Zellij 0.46 sends no item for an idle pane never seen active).
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub(crate) struct PreviewTab {
+    pub name: String,
+    /// Terminal pane ids (plugin panes dropped: items never name them).
+    pub pane_ids: Vec<u32>,
+}
+
+impl PreviewTab {
+    /// A peer's preview as the tree may hold it: names sanitized, at most
+    /// `MAX_TABS` tabs. The peer is another session, so this is a trust boundary.
+    pub(crate) fn bounded(tabs: impl IntoIterator<Item = (String, Vec<u32>)>) -> Vec<PreviewTab> {
+        tabs.into_iter()
+            .take(MAX_TABS)
+            .map(|(name, mut pane_ids)| {
+                pane_ids.truncate(MAX_PREVIEW_PANES_PER_TAB);
+                PreviewTab { name: crate::payload::sanitize(&name, MAX_LABEL_CHARS), pane_ids }
+            })
+            .collect()
+    }
+}
+
+/// What asks for peer previews (ICH-649). Nothing else does: no timer, no
+/// hidden rail (the runtime checks that), at most one request in flight per peer.
+pub(crate) enum PreviewTrigger<'a> {
+    /// This peer was just expanded (a `▸` click or a `session-expand`).
+    Expand(&'a str),
+    /// The rail came back on screen: every expanded peer.
+    Reveal,
+    /// A `GlobalAttentionUpdate`: every expanded peer the cache cannot explain.
+    Push,
+}
+
+/// One peer's preview state.
+#[derive(Default)]
+struct PeerPreview {
+    /// The last good answer; `None` before it or after a failed one, and the
+    /// tree is then the items' alone (ICH-648).
+    tabs: Option<Vec<PreviewTab>>,
+    /// When the request in flight left, if one is.
+    asked_at_ms: Option<u64>,
+    /// The incoherences the last answer could not explain: a push showing
+    /// only these asks nothing, or a pane the preview misses would ask forever.
+    settled: BTreeSet<(u32, String)>,
+}
+
+/// The `(pane id, tab name)` of every item the preview does not place in a
+/// tab of that name: a pane it does not know, or a tab renamed since.
+fn incoherent(items: &[SummaryTab], preview: &[PreviewTab]) -> BTreeSet<(u32, String)> {
+    items
+        .iter()
+        .flat_map(|tab| tab.panes.iter().filter_map(move |pane| Some((pane.pane_id?, tab))))
+        .filter(|(id, tab)| !preview.iter().any(|t| t.name == tab.name && t.pane_ids.contains(id)))
+        .map(|(id, tab)| (id, tab.name.clone()))
+        .collect()
+}
+
+/// A peer's tree from its preview and its items: every previewed tab in
+/// Zellij's order, `position` its Zellij position, each holding the items of
+/// its panes (state from `GlobalAttentionUpdate`); a tab with none shows idle.
+/// An item lands by pane id, else by tab name; one in neither (a tab newer
+/// than the preview) goes to a tab of its own after the previewed ones.
+fn merge(items: &[SummaryTab], preview: &[PreviewTab]) -> Vec<SummaryTab> {
+    let mut tabs: Vec<SummaryTab> = preview
+        .iter()
+        .enumerate()
+        .map(|(position, t)| SummaryTab { position, name: t.name.clone(), panes: Vec::new() })
+        .collect();
+    for tab in items {
+        for pane in &tab.panes {
+            let by_id = pane.pane_id.and_then(|id| preview.iter().position(|t| t.pane_ids.contains(&id)));
+            let slot = match by_id.or_else(|| preview.iter().position(|t| t.name == tab.name)) {
+                Some(i) => {
+                    if by_id.is_some() {
+                        tabs[i].name.clone_from(&tab.name); // the push is newer than the preview
+                    }
+                    i
+                }
+                None => match tabs[preview.len()..].iter().position(|t| t.name == tab.name) {
+                    Some(i) => preview.len() + i,
+                    None if tabs.len() < MAX_TABS => {
+                        tabs.push(SummaryTab { position: tabs.len(), name: tab.name.clone(), panes: Vec::new() });
+                        tabs.len() - 1
+                    }
+                    None => continue,
+                },
+            };
+            if tabs[slot].panes.len() < MAX_PANES_PER_TAB {
+                tabs[slot].panes.push(pane.clone());
+            }
+        }
+    }
+    tabs
+}
 
 /// The badge's counting rule, for this session's row and every peer: a pane
 /// counts unless it is Idle (a muted pane arrives Idle) or a
@@ -156,17 +259,84 @@ pub(crate) struct Sessions {
     /// session converges through the broadcast verb. Each state keeps the
     /// click time it came from, so a late older fold cannot undo a newer one.
     expanded: BTreeMap<String, (bool, u64)>,
+    /// Each live peer's `SessionPreview` state, once asked for (ICH-649).
+    previews: BTreeMap<String, PeerPreview>,
 }
 
 impl Sessions {
     /// Replace the peer set with every other session Zellij reports
     /// (`attention::PeerSession::summary`). Returns whether the badge changed.
+    /// A peer gone from the report loses its fold and its preview.
     pub(crate) fn update_global(&mut self, peers: Vec<SessionSummary>) -> bool {
         let before = self.badge();
         self.peers = peers;
         let own = self.own.as_ref().map(|o| o.session_name.as_str());
         let live = |name: &str| own == Some(name) || self.peers.iter().any(|p| p.session_name == name);
         self.expanded.retain(|name, _| live(name));
+        self.previews.retain(|name, _| own != Some(name.as_str()) && live(name));
+        self.badge() != before
+    }
+
+    /// The peers to ask Zellij a `SessionPreview` of, for `trigger`, each
+    /// marked in flight. Only an expanded live peer with trees on, and none
+    /// with a request younger than [`PREVIEW_IN_FLIGHT_MS`]. A push asks only
+    /// for a peer with a good preview that its items contradict in a way the
+    /// last answer did not already show; after a failed answer only a click
+    /// or a reveal asks again.
+    pub(crate) fn preview_requests(&mut self, trigger: PreviewTrigger<'_>, now_ms: u64) -> Vec<String> {
+        if !self.show_trees {
+            return Vec::new();
+        }
+        let own = self.own.as_ref().map(|o| o.session_name.as_str());
+        let expanded = |name: &str| own != Some(name) && self.expanded.get(name).is_some_and(|&(on, _)| on);
+        let names: Vec<String> = match trigger {
+            PreviewTrigger::Expand(name) => {
+                self.peers.iter().filter(|p| p.session_name == name).map(|p| p.session_name.clone()).take(1).collect()
+            }
+            PreviewTrigger::Reveal => self.peers.iter().map(|p| p.session_name.clone()).collect(),
+            PreviewTrigger::Push => self
+                .peers
+                .iter()
+                .filter(|p| {
+                    self.previews.get(&p.session_name).is_some_and(|cached| {
+                        cached.tabs.as_deref().is_some_and(|tabs| !incoherent(&p.tabs, tabs).is_subset(&cached.settled))
+                    })
+                })
+                .map(|p| p.session_name.clone())
+                .collect(),
+        };
+        let names: Vec<String> = names.into_iter().filter(|name| expanded(name)).collect();
+        names
+            .into_iter()
+            .filter(|name| {
+                let preview = self.previews.entry(name.clone()).or_default();
+                if preview.asked_at_ms.is_some_and(|at| now_ms.saturating_sub(at) < PREVIEW_IN_FLIGHT_MS) {
+                    return false;
+                }
+                preview.asked_at_ms = Some(now_ms);
+                true
+            })
+            .collect()
+    }
+
+    /// A peer's `SessionPreview` answer: its tabs, or `None` when Zellij
+    /// could not get them (an error, a timeout, or no tab at all), which
+    /// drops the cache so the tree is the items' alone. An answer for a peer
+    /// gone since, or never asked for, is dropped. Returns whether the
+    /// badge changed.
+    pub(crate) fn preview_arrived(&mut self, name: &str, tabs: Option<Vec<PreviewTab>>) -> bool {
+        let Some(items) = self.peers.iter().find(|p| p.session_name == name).map(|p| p.tabs.clone()) else {
+            return false;
+        };
+        if !self.previews.contains_key(name) {
+            return false;
+        }
+        let tabs = tabs.filter(|tabs| !tabs.is_empty());
+        let settled = tabs.as_deref().map(|tabs| incoherent(&items, tabs)).unwrap_or_default();
+        let before = self.badge();
+        if let Some(preview) = self.previews.get_mut(name) {
+            *preview = PeerPreview { tabs, asked_at_ms: None, settled };
+        }
         self.badge() != before
     }
 
@@ -299,10 +469,14 @@ impl Sessions {
                     // The current session's own tree never renders (its tabs are
                     // the local cards); peer trees only when shown and expanded,
                     // so a collapsed peer's tree edges never repaint the rail.
+                    // A peer with a good preview lists every tab (`merge`).
                     tabs: if s.is_current || !self.show_trees || collapsed {
                         Vec::new()
                     } else {
-                        s.summary.tabs.clone()
+                        match self.previews.get(name).and_then(|p| p.tabs.as_deref()) {
+                            Some(preview) => merge(&s.summary.tabs, preview),
+                            None => s.summary.tabs.clone(),
+                        }
                     },
                 }
             })
@@ -482,6 +656,178 @@ mod tests {
         s.update_global(vec![]);
         s.update_global(vec![peer_with_tree("one")]);
         assert!(s.badge()[0].collapsed, "a session that comes back starts collapsed again");
+    }
+
+    // -- Peer previews (ICH-649) ---------------------------------------------
+
+    fn preview(tabs: &[(&str, &[u32])]) -> Vec<PreviewTab> {
+        PreviewTab::bounded(tabs.iter().map(|&(name, ids)| (name.to_string(), ids.to_vec())))
+    }
+
+    /// `alpha` expanded, trees on, current session `work`: the shape every
+    /// preview needs before it asks anything.
+    fn expanded_alpha() -> Sessions {
+        let mut s = Sessions::default();
+        s.set_show_trees(true);
+        s.set_own(own("work"));
+        s.update_global(vec![peer_with_tree("one")]);
+        s.set_expanded("alpha", true, 1);
+        s
+    }
+
+    fn tree(s: &Sessions) -> Vec<(usize, String, Vec<u32>)> {
+        let entry = s.badge().into_iter().find(|e| e.name == "alpha").unwrap();
+        entry
+            .tabs
+            .into_iter()
+            .map(|t| (t.position, t.name, t.panes.iter().filter_map(|p| p.pane_id).collect()))
+            .collect()
+    }
+
+    #[test]
+    fn a_preview_lists_every_tab_in_zellij_order_and_items_keep_their_state() {
+        let mut s = expanded_alpha();
+        assert_eq!(s.preview_requests(PreviewTrigger::Expand("alpha"), 0), ["alpha"]);
+        let before = s.badge();
+        assert!(s.preview_arrived("alpha", Some(preview(&[("idle", &[1]), ("t", &[3, 4, 5]), ("logs", &[])]))));
+        assert_eq!(
+            tree(&s),
+            [(0, "idle".into(), vec![]), (1, "t".into(), vec![3, 4]), (2, "logs".into(), vec![])],
+            "idle tabs come in, at their Zellij position; only items are pane rows"
+        );
+        let entry = s.badge().into_iter().find(|e| e.name == "alpha").unwrap();
+        assert_eq!(entry.tabs[1].panes[0].status, "running", "the state is still the item's");
+        let counts = |b: &[BadgeEntry]| b.iter().map(|e| (e.running, e.attention)).collect::<Vec<_>>();
+        assert_eq!(counts(&s.badge()), counts(&before), "a preview never moves the counts");
+    }
+
+    #[test]
+    fn an_item_the_preview_does_not_know_lands_by_name_or_after_the_previewed_tabs() {
+        let items = [
+            SummaryTab {
+                name: "renamed".into(),
+                panes: vec![SummaryPane { pane_id: Some(7), ..Default::default() }],
+                ..Default::default()
+            },
+            SummaryTab {
+                name: "shell".into(),
+                panes: vec![SummaryPane { pane_id: Some(8), ..Default::default() }],
+                ..Default::default()
+            },
+            SummaryTab {
+                name: "new".into(),
+                panes: vec![SummaryPane { pane_id: Some(9), ..Default::default() }],
+                ..Default::default()
+            },
+        ];
+        let merged = merge(&items, &preview(&[("old", &[7]), ("shell", &[2])]));
+        let shape: Vec<(usize, &str, usize)> =
+            merged.iter().map(|t| (t.position, t.name.as_str(), t.panes.len())).collect();
+        assert_eq!(
+            shape,
+            [(0, "renamed", 1), (1, "shell", 1), (2, "new", 1)],
+            "by id the push renames its tab; by name it joins one; else a tab of its own goes last"
+        );
+    }
+
+    #[test]
+    fn one_request_in_flight_per_peer_until_its_answer_or_the_deadline() {
+        let mut s = expanded_alpha();
+        assert_eq!(s.preview_requests(PreviewTrigger::Expand("alpha"), 0), ["alpha"]);
+        assert!(s.preview_requests(PreviewTrigger::Reveal, 100).is_empty(), "already in flight");
+        assert_eq!(
+            s.preview_requests(PreviewTrigger::Reveal, PREVIEW_IN_FLIGHT_MS),
+            ["alpha"],
+            "a lost answer stops blocking at the deadline"
+        );
+        s.preview_arrived("alpha", Some(preview(&[("t", &[3, 4])])));
+        assert_eq!(s.preview_requests(PreviewTrigger::Expand("alpha"), PREVIEW_IN_FLIGHT_MS + 1), ["alpha"]);
+    }
+
+    #[test]
+    fn only_an_expanded_live_peer_with_trees_on_is_asked_for() {
+        let mut s = expanded_alpha();
+        assert!(s.preview_requests(PreviewTrigger::Expand("ghost"), 0).is_empty(), "not a peer");
+        assert!(s.preview_requests(PreviewTrigger::Expand("work"), 0).is_empty(), "the current session");
+        s.set_expanded("alpha", false, 2);
+        assert!(s.preview_requests(PreviewTrigger::Reveal, 0).is_empty(), "collapsed");
+        s.set_expanded("alpha", true, 3);
+        s.set_show_trees(false);
+        assert!(s.preview_requests(PreviewTrigger::Expand("alpha"), 0).is_empty(), "trees off");
+    }
+
+    #[test]
+    fn a_push_asks_only_when_the_preview_cannot_explain_its_items_and_once_per_mismatch() {
+        let mut s = expanded_alpha();
+        assert!(s.preview_requests(PreviewTrigger::Push, 0).is_empty(), "no preview yet: nothing to contradict");
+        s.preview_requests(PreviewTrigger::Expand("alpha"), 0);
+        s.preview_arrived("alpha", Some(preview(&[("t", &[3, 4])])));
+        s.update_global(vec![peer_with_tree("two")]);
+        assert!(s.preview_requests(PreviewTrigger::Push, 10).is_empty(), "a label edge fits the preview");
+
+        let mut renamed = peer_with_tree("two");
+        renamed.tabs[0].name = "t2".into();
+        s.update_global(vec![renamed.clone()]);
+        assert_eq!(s.preview_requests(PreviewTrigger::Push, 20), ["alpha"], "a renamed tab");
+        // The answer still misses the rename (it raced the push): settled.
+        s.preview_arrived("alpha", Some(preview(&[("t", &[3, 4])])));
+        s.update_global(vec![renamed.clone()]);
+        assert!(s.preview_requests(PreviewTrigger::Push, 30).is_empty(), "the same mismatch asks no more");
+
+        renamed.tabs[0].panes[0].pane_id = Some(99);
+        s.update_global(vec![renamed]);
+        assert_eq!(s.preview_requests(PreviewTrigger::Push, 40), ["alpha"], "an unknown pane is a new mismatch");
+    }
+
+    #[test]
+    fn a_failed_answer_keeps_the_item_tree_and_only_a_click_or_reveal_asks_again() {
+        let mut s = expanded_alpha();
+        let items_only = tree(&s);
+        s.preview_requests(PreviewTrigger::Expand("alpha"), 0);
+        s.preview_arrived("alpha", Some(preview(&[("idle", &[1]), ("t", &[3, 4])])));
+        s.preview_requests(PreviewTrigger::Reveal, PREVIEW_IN_FLIGHT_MS);
+        assert!(s.preview_arrived("alpha", None), "the error drops the idle tab");
+        assert_eq!(tree(&s), items_only, "the tree of ICH-648");
+        assert!(!s.preview_arrived("alpha", Some(vec![])), "an empty answer counts as a failure");
+
+        let mut renamed = peer_with_tree("one");
+        renamed.tabs[0].name = "t2".into();
+        s.update_global(vec![renamed]);
+        assert!(s.preview_requests(PreviewTrigger::Push, 10).is_empty(), "no retry on a push");
+        assert_eq!(s.preview_requests(PreviewTrigger::Reveal, 20), ["alpha"]);
+    }
+
+    #[test]
+    fn a_vanished_peer_drops_its_preview_and_a_late_answer() {
+        let mut s = expanded_alpha();
+        s.preview_requests(PreviewTrigger::Expand("alpha"), 0);
+        s.update_global(vec![]);
+        assert!(!s.preview_arrived("alpha", Some(preview(&[("idle", &[1])]))), "gone: the answer is dropped");
+        s.update_global(vec![peer_with_tree("one")]);
+        s.set_expanded("alpha", true, 2);
+        assert!(!s.preview_arrived("alpha", Some(preview(&[("idle", &[1])]))), "never asked since it came back");
+        assert_eq!(tree(&s), [(0, "t".to_string(), vec![3, 4])]);
+    }
+
+    #[test]
+    fn a_collapse_keeps_the_preview_for_the_next_expand() {
+        let mut s = expanded_alpha();
+        s.preview_requests(PreviewTrigger::Expand("alpha"), 0);
+        s.preview_arrived("alpha", Some(preview(&[("idle", &[1]), ("t", &[3, 4])])));
+        s.set_expanded("alpha", false, 2);
+        assert!(s.badge()[0].tabs.is_empty());
+        s.set_expanded("alpha", true, 3);
+        assert_eq!(tree(&s).len(), 2, "the cached tabs show at once");
+        assert_eq!(s.preview_requests(PreviewTrigger::Expand("alpha"), 10), ["alpha"], "and a fresh one is asked for");
+    }
+
+    #[test]
+    fn preview_tabs_are_bounded_and_sanitized() {
+        let many = (0..MAX_TABS + 5).map(|i| (format!("tab\u{1b}[31m{i}"), (0..300).collect::<Vec<u32>>()));
+        let tabs = PreviewTab::bounded(many);
+        assert_eq!(tabs.len(), MAX_TABS);
+        assert_eq!(tabs[0].pane_ids.len(), MAX_PREVIEW_PANES_PER_TAB);
+        assert!(!tabs[0].name.contains('\u{1b}'), "a peer's tab name never carries escapes");
     }
 
     fn own(name: &str) -> SessionSummary {

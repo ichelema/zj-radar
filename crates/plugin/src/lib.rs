@@ -234,9 +234,13 @@ impl State {
                     ]);
                     run_command(&["git", "-C", &cwd, "remote", "get-url", "origin"], context);
                 }
+                // A tab index Zellij has not: its preview then skips the
+                // ANSI dump of a pane (~25 KB) and still lists every tab.
+                Effect::RequestSessionPreview { name } => get_session_preview(&name, Some(u32::MAX as usize), None),
+                // Zellij's `tab_position` here is 1-based (`go_to_tab`).
                 Effect::SwitchSession { name, tab_position, pane_id } => match (tab_position, pane_id) {
                     (None, None) => switch_session(Some(&name)),
-                    _ => switch_session_with_focus(&name, tab_position, pane_id.map(|id| (id, false))),
+                    _ => switch_session_with_focus(&name, tab_position.map(|p| p + 1), pane_id.map(|id| (id, false))),
                 },
                 Effect::MarkSeen { session, pane_id } => {
                     mark_session_pane_seen(&session, PaneId::Terminal(pane_id));
@@ -405,6 +409,9 @@ impl ZellijPlugin for State {
             EventType::PaneAttentionChanged,
             // The git remote reads behind tab names (`Effect::ResolveRepo`).
             EventType::RunCommandResult,
+            // An expanded peer's every tab (`Effect::RequestSessionPreview`);
+            // Zellij delivers it only with `ReadPaneContents`.
+            EventType::SessionPreview,
             // Replaces `SessionUpdate`: stock zj-radar never calls the
             // blocking `get_session_list()` host fn that's the ONLY thing
             // that repopulates `SessionUpdate`'s peer list (checked on zellij 0.44.3)
@@ -541,6 +548,16 @@ impl ZellijPlugin for State {
                     })
                     .collect();
                 let outcome = self.runtime.global_attention_changed(peers);
+                self.handle_outcome(outcome)
+            }
+            Event::SessionPreview(preview) => {
+                let tabs = preview.error.is_none().then(|| {
+                    crate::sessions::PreviewTab::bounded(preview.tabs.into_iter().map(|tab| {
+                        let ids = tab.panes.iter().filter(|p| !p.is_plugin).map(|p| p.id).collect();
+                        (tab.name, ids)
+                    }))
+                });
+                let outcome = self.runtime.session_preview(&preview.session_name, tabs);
                 self.handle_outcome(outcome)
             }
             Event::Timer(elapsed_s) => {
