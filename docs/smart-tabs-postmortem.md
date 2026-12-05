@@ -115,6 +115,17 @@ crystallizes *why* — these are constraints to preserve, not just happy acciden
     gates pass, so the call count is bounded by the user's presses, not output or ticks.
     The decision is the pure `PluginRuntime::control`; the call is isolated to
     `lib.rs::client_tab`.
+  - **Narrow exception (added for the session tree, ICH-649):** a rail asks Zellij for an
+    expanded peer's tab list with `get_session_preview`. The call does not block: Zellij runs
+    it in a background job and answers with a `SessionPreview` event (a peer that does not
+    answer becomes an error after 1 s). It is asked only on an expand, on the rail's reveal,
+    or on a `GlobalAttentionUpdate` the cached list cannot explain (an unknown pane id or a
+    renamed tab, each mismatch once); never from the timer, never by a hidden rail, and at
+    most one request in flight per peer. The call count is bounded by clicks, tab switches
+    and peer structure changes, not by output or ticks. The decision is the pure
+    `Sessions::preview_requests`; the call is isolated to `lib.rs`
+    (`Effect::RequestSessionPreview`). The price is staleness: a change that touches only
+    all-idle tabs (one opened, closed or renamed) shows at the next request.
 - **The one-shot timer must stay event-gated, and its cadence must match the reason.** zj-radar
   arms the 1 Hz *Fast* cadence only while there is *animating* work (a `Running` glyph that
   spins) or an un-carried completion edge still to settle — a backgrounded
