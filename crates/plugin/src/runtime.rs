@@ -731,7 +731,8 @@ impl PluginRuntime {
     }
 
     pub(crate) fn tabs_changed(&mut self, tabs: Vec<RadarTab>) -> Outcome {
-        let revealed = self.manifest_reveals();
+        let mut effects = Vec::new();
+        let revealed = self.manifest_reveals(&mut effects);
         let had_naming_tab = self.radar.has_naming_tab();
         let mut change = self.radar.tabs_changed(tabs);
         change.force_render |= revealed;
@@ -743,15 +744,12 @@ impl PluginRuntime {
         if !had_naming_tab && self.radar.has_naming_tab() {
             change.renames = self.radar.recompute_renames(self.config.naming);
         }
-        let mut effects = Vec::new();
-        if revealed {
-            self.ask_previews(PreviewTrigger::Reveal, &mut effects);
-        }
         self.project(effects, change, crate::clock::now_epoch_s())
     }
 
     pub(crate) fn panes_changed(&mut self, update: PaneUpdate) -> Outcome {
-        let revealed = self.manifest_reveals();
+        let mut effects = Vec::new();
+        let revealed = self.manifest_reveals(&mut effects);
         let now = crate::clock::now_epoch_s();
         if let Some(theme) = update.theme.clone() {
             self.pane_theme = Some(theme);
@@ -761,11 +759,7 @@ impl PluginRuntime {
         // entry for our own tab position IS a terminal neighbor. Latch only.
         self.own_tab_saw_terminal |=
             self.own_tab_position.is_some_and(|pos| update.tab_panes.get(&pos).is_some_and(|panes| !panes.is_empty()));
-        let mut effects = Vec::new();
         self.sync_selectable(&mut effects);
-        if revealed {
-            self.ask_previews(PreviewTrigger::Reveal, &mut effects);
-        }
         let mut change = self.radar.panes_changed(update, self.tick, self.config.naming);
         change.force_render |= revealed;
         change.render |= revealed;
@@ -775,10 +769,14 @@ impl PluginRuntime {
     /// A manifest's word on visibility: it reaches the active tab's plugins
     /// only (see `hidden`), so it shows this rail unless the rail is collapsed
     /// (see `set_collapsed`). `true` when that reveals a hidden rail, which
-    /// then repaints like a `Visible(true)` (the rail expanded in its own tab).
-    fn manifest_reveals(&mut self) -> bool {
+    /// then repaints like a `Visible(true)` (the rail expanded in its own tab),
+    /// and asks for its expanded peers' previews.
+    fn manifest_reveals(&mut self, effects: &mut Vec<Effect>) -> bool {
         let revealed = self.hidden && !self.collapsed;
         self.hidden &= self.collapsed;
+        if revealed {
+            self.ask_previews(PreviewTrigger::Reveal, effects);
+        }
         revealed
     }
 
@@ -932,13 +930,9 @@ impl PluginRuntime {
                 // the echo of the broadcast is a no-op on this one.
                 render::HotspotAction::ToggleSession { name, expand } => {
                     let at_ms = crate::clock::now_ms();
-                    let render = self.sessions.set_expanded(&name, expand, at_ms);
-                    let mut effects = Vec::new();
-                    if render && expand {
-                        self.ask_previews(PreviewTrigger::Expand(&name), &mut effects);
-                    }
-                    effects.push(Effect::BroadcastSessionFold { name, expanded: expand, at_ms });
-                    Outcome::with_effects(render, effects)
+                    let mut outcome = self.session_fold(&name, expand, at_ms);
+                    outcome.effects.push(Effect::BroadcastSessionFold { name, expanded: expand, at_ms });
+                    outcome
                 }
             };
         }
