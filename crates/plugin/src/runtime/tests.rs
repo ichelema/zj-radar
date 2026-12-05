@@ -849,12 +849,13 @@ fn tree_rail() -> PluginRuntime {
     let mut rt = runtime_with_granted_permission();
     rt.config.session_tree = true;
     rt.tabs_changed(vec![tab(0, "team", false)]);
-    rt.global_attention_changed(vec![fresh(
-        r#"{"session_name":"zeta","running":0,"attention":1,
-            "tabs":[{"position":0,"name":"api","panes":[{"pane_id":7,"kind":"claude","status":"pending","label":"review-pane"}]}]}"#,
-    )]);
+    rt.global_attention_changed(vec![fresh(ZETA)]);
     rt
 }
+
+/// The "zeta" peer of [`tree_rail`].
+const ZETA: &str = r#"{"session_name":"zeta","running":0,"attention":1,
+    "tabs":[{"position":0,"name":"api","panes":[{"pane_id":7,"kind":"claude","status":"pending","label":"review-pane"}]}]}"#;
 
 /// The one `BroadcastSessionFold` a fold click emits, as `(name, expanded)`
 /// plus its `cmd.v1` payload; the click time is the wall clock's. An expand's
@@ -1013,10 +1014,7 @@ fn with_autocompact_off_a_fresh_rail_shows_and_asks_for_the_peer_it_came_from() 
     rt.config.session_tree = true;
     rt.config.autocompact = false;
     rt.tabs_changed(vec![tab(0, "team", false)]);
-    let push = rt.global_attention_changed(vec![fresh(
-        r#"{"session_name":"zeta","running":0,"attention":1,
-            "tabs":[{"position":0,"name":"api","panes":[{"pane_id":7,"kind":"claude","status":"pending","label":"review-pane"}]}]}"#,
-    )]);
+    let push = rt.global_attention_changed(vec![fresh(ZETA)]);
     assert_eq!(preview_requests(&push), ["zeta"], "no click will expand it: its first push asks");
     assert!(rt.render(100, 80).contains("review-pane"), "it starts expanded");
 }
