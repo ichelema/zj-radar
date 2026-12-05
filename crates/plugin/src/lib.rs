@@ -242,24 +242,13 @@ impl State {
                     mark_session_pane_seen(&session, PaneId::Terminal(pane_id));
                 }
                 Effect::SetCollapsed(collapsed) => set_self_collapsed(collapsed),
-                // The child inherits the server's environment (ZELLIJ_SESSION_NAME),
-                // so the bare `zellij pipe` reaches this session; no plugin url
-                // means a broadcast to every rail. Its result is not read.
-                Effect::BroadcastSidebarToggle => run_command(
-                    &["zellij", "pipe", "--name", CMD_PIPE, "--", "sidebar-toggle"],
-                    BTreeMap::from([("zj_radar".to_string(), "sidebar-toggle".to_string())]),
-                ),
-                // The name rides as one argv item after `--`: no shell, no flag.
-                Effect::BroadcastSessionFold { name, expanded } => run_command(
-                    &["zellij", "pipe", "--name", CMD_PIPE, "--", &control::Verb::session_fold(&name, expanded)],
-                    BTreeMap::from([("zj_radar".to_string(), "session-fold".to_string())]),
-                ),
+                Effect::BroadcastSidebarToggle => broadcast_cmd("sidebar-toggle", "sidebar-toggle"),
+                Effect::BroadcastSessionFold { name, expanded } => {
+                    broadcast_cmd(&control::Verb::session_fold(&name, expanded), "session-fold")
+                }
                 Effect::BroadcastGrantReady { now } => {
                     let verb = if now { "grant-ready-now" } else { "grant-ready" };
-                    run_command(
-                        &["zellij", "pipe", "--name", CMD_PIPE, "--", verb],
-                        BTreeMap::from([("zj_radar".to_string(), verb.to_string())]),
-                    )
+                    broadcast_cmd(verb, verb)
                 }
                 Effect::ArmGrantWait(ms) => set_timeout(ms as f64 / 1000.0),
                 Effect::WatchSession { selectable } => {
@@ -350,6 +339,19 @@ fn client_tab() -> Option<usize> {
 }
 
 /// Zellij's attention status in the rail's vocabulary. Muted panes read Idle.
+/// Send one `cmd.v1` payload to every rail of this session. The child
+/// inherits the server's environment (ZELLIJ_SESSION_NAME), so the bare
+/// `zellij pipe` reaches this session; no plugin url means a broadcast to
+/// every rail. The payload rides as one argv item after `--`: no shell, no
+/// flag. Its result is not read; `tag` only marks the run's context.
+#[cfg(target_arch = "wasm32")]
+fn broadcast_cmd(payload: &str, tag: &str) {
+    run_command(
+        &["zellij", "pipe", "--name", CMD_PIPE, "--", payload],
+        BTreeMap::from([("zj_radar".to_string(), tag.to_string())]),
+    );
+}
+
 #[cfg(target_arch = "wasm32")]
 fn native_status(s: AttentionStatus) -> status::Status {
     use status::Status;
