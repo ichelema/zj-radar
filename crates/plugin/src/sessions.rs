@@ -56,9 +56,11 @@ impl PreviewTab {
 pub(crate) enum PreviewTrigger<'a> {
     /// This peer was just expanded (a `▸` click or a `session-expand`).
     Expand(&'a str),
-    /// The rail came back on screen: every expanded peer.
+    /// The rail came back on screen (or first did, or a `config.v1` expanded
+    /// peers): every expanded peer.
     Reveal,
-    /// A `GlobalAttentionUpdate`: every expanded peer the cache cannot explain.
+    /// A `GlobalAttentionUpdate`: every expanded peer the cache cannot
+    /// explain, and every peer expanded by default with no cache yet.
     Push,
     /// A preview answer just landed: the same check as `Push`, for the items
     /// a push brought while it was in flight.

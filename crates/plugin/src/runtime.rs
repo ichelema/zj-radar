@@ -178,8 +178,11 @@ pub(crate) enum Effect {
     /// the `SessionPreview` event comes back as `session_preview`), so an
     /// expanded peer lists the tabs `GlobalAttentionUpdate` never reports.
     /// The fourth exception to the push-driven rule: only on an expand, a
-    /// reveal or a push the cached list cannot explain, never from the timer
-    /// or a hidden rail, one in flight per peer (`Sessions::preview_requests`).
+    /// reveal (also a rail's first manifest, its grant, and a `config.v1`
+    /// that expands peers) or a push the cached list cannot explain (or, for
+    /// a peer expanded by `autocompact false`, a push before any list), never
+    /// from the timer or a hidden or unplaced rail, one in flight per peer
+    /// (`Sessions::preview_requests`).
     RequestSessionPreview {
         name: String,
     },
