@@ -1797,7 +1797,7 @@ fn render_session_badge(entries: &[BadgeEntry], opts: &RenderOpts) -> Vec<Line> 
 }
 
 /// A peer session's read-only tab tree (from `GlobalAttentionUpdate`):
-/// one line per tab, then one per reported pane under it, at most `budget`
+/// one line per tab, then one per listed pane under it, at most `budget`
 /// lines in tree order. Every line targets the peer session at that tab.
 /// Local tabs never come through here — they render as full cards.
 ///

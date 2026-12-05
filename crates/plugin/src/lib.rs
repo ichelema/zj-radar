@@ -338,7 +338,6 @@ fn client_tab() -> Option<usize> {
     get_focused_pane_info().ok().map(|(tab_id, _)| tab_id)
 }
 
-/// Zellij's attention status in the rail's vocabulary. Muted panes read Idle.
 /// Send one `cmd.v1` payload to every rail of this session. The child
 /// inherits the server's environment (ZELLIJ_SESSION_NAME), so the bare
 /// `zellij pipe` reaches this session; no plugin url means a broadcast to
@@ -352,6 +351,7 @@ fn broadcast_cmd(payload: &str, tag: &str) {
     );
 }
 
+/// Zellij's attention status in the rail's vocabulary. Muted panes read Idle.
 #[cfg(target_arch = "wasm32")]
 fn native_status(s: AttentionStatus) -> status::Status {
     use status::Status;
