@@ -784,10 +784,15 @@ single session the cards always show.
 Each rail is its own instance, so the fold travels like `sidebar-toggle`:
 the click folds the clicked rail at once and emits
 `Effect::BroadcastSessionFold`, a `zellij pipe` through `run_command` with the
-internal `cmd.v1` verb `session-expand <name>` or `session-collapse <name>`.
-Every rail of the session, hidden or not and for every client, applies it
-(`PluginRuntime::session_fold`, inert until granted). The verb carries the
-final state, not a flip, so the clicked rail's own echo is a no-op. It is one
+internal `cmd.v1` verb `session-expand <at_ms> <name>` or
+`session-collapse <at_ms> <name>`. Every rail of the session, hidden or not
+and for every client, applies it (`PluginRuntime::session_fold`, inert until
+granted); a rail off screen records it without painting. The verb carries the
+final state, not a flip, so the clicked rail's own echo is a no-op. It also
+carries the click's wall-clock time: each `zellij pipe` run is its own task in
+Zellij, so two quick clicks can land in either order, and `Sessions` drops a
+fold older than the one it applied last. All rails share the server's clock,
+so the times compare across tabs and clients. It is one
 host call per click, never per event or tick (§1). The map lives in memory
 only: a rail loaded after the click (a new tab) starts from the defaults.
 

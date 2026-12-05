@@ -201,12 +201,14 @@ pub(crate) enum Effect {
     /// only the clicked instance; every instance, this one included, toggles
     /// when the broadcast comes back.
     BroadcastSidebarToggle,
-    /// Broadcast `session-expand <name>` / `session-collapse <name>` on
-    /// `zj_radar.cmd.v1` the same way, after a `▸`/`▾` click: every rail of
-    /// the session, the hidden ones included, takes the same fold.
+    /// Broadcast `session-expand <at_ms> <name>` / `session-collapse <at_ms>
+    /// <name>` on `zj_radar.cmd.v1` the same way, after a `▸`/`▾` click at
+    /// `at_ms`: every rail of the session, the hidden ones included, takes
+    /// the same fold.
     BroadcastSessionFold {
         name: String,
         expanded: bool,
+        at_ms: u64,
     },
     /// Broadcast `grant-ready` on `zj_radar.cmd.v1` the same way: this full
     /// rail holds the grant, so every mini that has not asked yet asks and
@@ -903,8 +905,9 @@ impl PluginRuntime {
                 // Folds here at once, then tells the session's other rails;
                 // the echo of the broadcast is a no-op on this one.
                 render::HotspotAction::ToggleSession { name, expand } => {
-                    let render = self.sessions.set_expanded(&name, expand);
-                    Outcome::with_effects(render, vec![Effect::BroadcastSessionFold { name, expanded: expand }])
+                    let at_ms = crate::clock::now_ms();
+                    let render = self.sessions.set_expanded(&name, expand, at_ms);
+                    Outcome::with_effects(render, vec![Effect::BroadcastSessionFold { name, expanded: expand, at_ms }])
                 }
             };
         }
@@ -1010,7 +1013,7 @@ impl PluginRuntime {
             // Session-wide, so none of the gates below apply (see `sidebar_toggle`).
             Verb::SidebarToggle => return self.sidebar_toggle(),
             // Session-wide too: a hidden rail keeps the fold for when its tab shows.
-            Verb::SessionFold { name, expanded } => return self.session_fold(name, *expanded),
+            Verb::SessionFold { name, expanded, at_ms } => return self.session_fold(name, *expanded, *at_ms),
             // Reaches a mini before its grant, so no gate applies either.
             Verb::GrantReady => return self.grant_ready(false),
             Verb::GrantReadyNow => return self.grant_ready(true),
@@ -1041,12 +1044,13 @@ impl PluginRuntime {
     /// `session-expand`/`session-collapse`: set one session's `▸`/`▾` fold.
     /// Like `sidebar-toggle` it acts on every instance, hidden or not, so a
     /// tab switch shows the same fold. Inert until granted. A rail off screen
-    /// only records it: its reveal repaints.
-    fn session_fold(&mut self, name: &str, expanded: bool) -> Outcome {
+    /// only records it: its reveal repaints. A fold older than the last one
+    /// applied (a reordered broadcast) changes nothing.
+    fn session_fold(&mut self, name: &str, expanded: bool, at_ms: u64) -> Outcome {
         if !self.permission.granted() {
             return Outcome::none();
         }
-        let changed = self.sessions.set_expanded(name, expanded);
+        let changed = self.sessions.set_expanded(name, expanded, at_ms);
         Outcome::with_effects(changed && self.paints(), Vec::new())
     }
 

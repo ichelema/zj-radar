@@ -243,8 +243,8 @@ impl State {
                 }
                 Effect::SetCollapsed(collapsed) => set_self_collapsed(collapsed),
                 Effect::BroadcastSidebarToggle => broadcast_cmd("sidebar-toggle", "sidebar-toggle"),
-                Effect::BroadcastSessionFold { name, expanded } => {
-                    broadcast_cmd(&control::Verb::session_fold(&name, expanded), "session-fold")
+                Effect::BroadcastSessionFold { name, expanded, at_ms } => {
+                    broadcast_cmd(&control::Verb::session_fold(&name, expanded, at_ms), "session-fold")
                 }
                 Effect::BroadcastGrantReady { now } => {
                     let verb = if now { "grant-ready-now" } else { "grant-ready" };

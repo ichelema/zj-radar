@@ -768,7 +768,7 @@ fn empty_local_session_shows_the_peer_tree_only_with_session_tree_on() {
     let ansi = rt.render(20, 80);
     assert!(ansi.contains("peer"), "badge={:?} ansi={ansi:?}", rt.sessions.badge());
     assert!(!ansi.contains("review"), "a peer starts collapsed");
-    rt.sessions.set_expanded("peer", true);
+    rt.sessions.set_expanded("peer", true, 1);
     assert!(rt.render(20, 80).contains("review"));
 }
 
@@ -856,23 +856,42 @@ fn tree_rail() -> PluginRuntime {
     rt
 }
 
+/// The one `BroadcastSessionFold` a fold click emits, as `(name, expanded)`
+/// plus its `cmd.v1` payload; the click time is the wall clock's.
+fn fold_broadcast(outcome: Outcome) -> ((String, bool), String) {
+    match outcome.effects.as_slice() {
+        [Effect::BroadcastSessionFold { name, expanded, at_ms }] => {
+            ((name.clone(), *expanded), crate::control::Verb::session_fold(name, *expanded, *at_ms))
+        }
+        other => panic!("expected one fold broadcast, got {other:?}"),
+    }
+}
+
 #[test]
 fn the_fold_button_folds_this_rail_and_broadcasts_the_state() {
     let mut rt = tree_rail();
     assert!(!rt.render(100, 80).contains("review-pane"), "a peer starts collapsed");
-    assert_eq!(
-        rt.mouse_click(4, 0),
-        Outcome { render: true, effects: vec![Effect::BroadcastSessionFold { name: "zeta".into(), expanded: true }] }
-    );
+    let click = rt.mouse_click(4, 0);
+    assert!(click.render);
+    assert_eq!(fold_broadcast(click).0, ("zeta".to_string(), true));
     assert!(rt.render(100, 80).contains("review-pane"), "the click unfolds the peer at once");
 
     assert!(rt.render(100, 80).contains("team"), "the current session starts expanded");
-    assert_eq!(
-        rt.mouse_click(2, 0),
-        Outcome { render: true, effects: vec![Effect::BroadcastSessionFold { name: "work".into(), expanded: false }] }
-    );
+    let click = rt.mouse_click(2, 0);
+    assert!(click.render);
+    assert_eq!(fold_broadcast(click).0, ("work".to_string(), false));
     let ansi = rt.render(100, 80);
     assert!(!ansi.contains("team") && ansi.contains("work"), "the local cards fold, the heading stays: {ansi:?}");
+}
+
+#[test]
+fn a_reordered_double_click_keeps_the_last_fold() {
+    // Expand at 10 ms, collapse at 20 ms; the two `zellij pipe` runs land reversed.
+    let mut rt = tree_rail();
+    rt.render(100, 80);
+    assert!(!rt.control_pipe(&crate::control::Verb::session_fold("zeta", false, 20)).render, "already collapsed");
+    assert!(!rt.control_pipe(&crate::control::Verb::session_fold("zeta", true, 10)).render, "the older fold drops");
+    assert!(!rt.render(100, 80).contains("review-pane"), "the last click wins");
 }
 
 #[test]
@@ -881,14 +900,8 @@ fn every_rail_of_the_session_takes_the_broadcast_fold() {
     clicked.render(100, 80);
     let mut other = tree_rail();
     other.visibility_changed(false); // another tab's rail: hidden
-    let payloads: Vec<String> = [clicked.mouse_click(4, 0), clicked.mouse_click(2, 0)]
-        .into_iter()
-        .flat_map(|o| o.effects)
-        .map(|e| match e {
-            Effect::BroadcastSessionFold { name, expanded } => crate::control::Verb::session_fold(&name, expanded),
-            other => panic!("unexpected effect {other:?}"),
-        })
-        .collect();
+    let payloads: Vec<String> =
+        [clicked.mouse_click(4, 0), clicked.mouse_click(2, 0)].into_iter().map(|o| fold_broadcast(o).1).collect();
     for payload in &payloads {
         assert!(!other.control_pipe(payload).render, "the hidden rail records {payload:?} without painting");
         assert!(!clicked.control_pipe(payload).render, "the echo on the clicked rail is a no-op");

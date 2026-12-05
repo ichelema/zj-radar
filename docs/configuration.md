@@ -171,8 +171,9 @@ granted permissions, except the internal verbs `grant-ready` and
 `grant-ready-now`: a full rail sends one of them once it holds the grant, and
 each mini rail then asks for its own (see
 [design](design.md#5-plugin--zellij-wiring)). Do not bind them. Two more
-internal verbs carry a session name: `session-expand <name>` and
-`session-collapse <name>`. A rail sends one when you click a `▸`/`▾` session
-button, and every rail of the session, in every tab and for every client,
-takes the same fold. The `✓` mouse gesture is described in
+internal verbs carry the click time in milliseconds and a session name:
+`session-expand <at_ms> <name>` and `session-collapse <at_ms> <name>`. A rail
+sends one when you click a `▸`/`▾` session button, and every rail of the
+session, in every tab and for every client, takes the same fold, ignoring a
+fold older than the last one it applied. The `✓` mouse gesture is described in
 [`using.md`](using.md#mouse).
