@@ -422,7 +422,7 @@ fn attention_verbs_are_answered_by_the_visible_rail_only() {
         let votes: Vec<(usize, Vec<Effect>)> = rails
             .iter_mut()
             .enumerate()
-            .map(|(i, rail)| (i, rail.control(verb).effects))
+            .map(|(i, rail)| (i, rail.control(verb.clone()).effects))
             .filter(|(_, effects)| !effects.is_empty())
             .collect();
         assert_eq!(
@@ -767,7 +767,9 @@ fn empty_local_session_shows_the_peer_tree_only_with_session_tree_on() {
     rt.global_attention_changed(vec![fresh(peer)]);
     let ansi = rt.render(20, 80);
     assert!(ansi.contains("peer"), "badge={:?} ansi={ansi:?}", rt.sessions.badge());
-    assert!(ansi.contains("review"));
+    assert!(!ansi.contains("review"), "a peer starts collapsed");
+    rt.sessions.set_expanded("peer", true);
+    assert!(rt.render(20, 80).contains("review"));
 }
 
 #[test]
@@ -783,6 +785,7 @@ fn a_global_attention_peer_click_focuses_its_waiting_pane() {
             pane_id: 7,
             tab_id: 3,
             tab_name: "api".into(),
+            pane_title: String::new(),
             attention: crate::attention::PaneAttention {
                 status: Status::Pending,
                 source: crate::attention::Source::Program,
@@ -794,7 +797,7 @@ fn a_global_attention_peer_click_focuses_its_waiting_pane() {
     assert!(rt.global_attention_changed(vec![peer.summary()]).render);
     rt.render(100, 80);
     assert_eq!(
-        rt.mouse_click(4, 0).effects,
+        rt.mouse_click(4, 2).effects,
         vec![Effect::SwitchSession { name: "zeta".into(), tab_position: None, pane_id: Some(7) }]
     );
 }
@@ -812,8 +815,8 @@ fn session_tree_moves_peer_lines_below_the_local_cards() {
     )]);
     rt.render(100, 80);
 
-    assert_eq!(rt.mouse_click(2, 0), Outcome::default(), "own heading is click-inert");
-    let peer_click = rt.mouse_click(4, 0);
+    assert_eq!(rt.mouse_click(2, 2), Outcome::default(), "own heading name is click-inert");
+    let peer_click = rt.mouse_click(4, 2);
     assert_eq!(
         peer_click.effects,
         vec![Effect::SwitchSession { name: "zeta".into(), tab_position: Some(2), pane_id: None }]
@@ -833,10 +836,67 @@ fn session_tree_puts_a_peer_sorting_first_above_the_own_heading() {
     rt.render(100, 80);
 
     assert_eq!(
-        rt.mouse_click(2, 0).effects,
+        rt.mouse_click(2, 2).effects,
         vec![Effect::SwitchSession { name: "alpha".into(), tab_position: Some(2), pane_id: None }]
     );
-    assert_eq!(rt.mouse_click(3, 0), Outcome::default(), "own heading is click-inert");
+    assert_eq!(rt.mouse_click(3, 2), Outcome::default(), "own heading name is click-inert");
+}
+
+/// A session-tree rail: own "work" with one local tab "team", and a "zeta"
+/// peer whose tree holds tab "api" with pane "review-pane". Lines: 0 title,
+/// 1 rule, 2 own heading, 3 local tab, 4 "zeta" heading.
+fn tree_rail() -> PluginRuntime {
+    let mut rt = runtime_with_granted_permission();
+    rt.config.session_tree = true;
+    rt.tabs_changed(vec![tab(0, "team", false)]);
+    rt.global_attention_changed(vec![fresh(
+        r#"{"session_name":"zeta","running":0,"attention":1,
+            "tabs":[{"position":0,"name":"api","panes":[{"pane_id":7,"kind":"claude","status":"pending","label":"review-pane"}]}]}"#,
+    )]);
+    rt
+}
+
+#[test]
+fn the_fold_button_folds_this_rail_and_broadcasts_the_state() {
+    let mut rt = tree_rail();
+    assert!(!rt.render(100, 80).contains("review-pane"), "a peer starts collapsed");
+    assert_eq!(
+        rt.mouse_click(4, 0),
+        Outcome { render: true, effects: vec![Effect::BroadcastSessionFold { name: "zeta".into(), expanded: true }] }
+    );
+    assert!(rt.render(100, 80).contains("review-pane"), "the click unfolds the peer at once");
+
+    assert!(rt.render(100, 80).contains("team"), "the current session starts expanded");
+    assert_eq!(
+        rt.mouse_click(2, 0),
+        Outcome { render: true, effects: vec![Effect::BroadcastSessionFold { name: "work".into(), expanded: false }] }
+    );
+    let ansi = rt.render(100, 80);
+    assert!(!ansi.contains("team") && ansi.contains("work"), "the local cards fold, the heading stays: {ansi:?}");
+}
+
+#[test]
+fn every_rail_of_the_session_takes_the_broadcast_fold() {
+    let mut clicked = tree_rail();
+    clicked.render(100, 80);
+    let mut other = tree_rail();
+    other.visibility_changed(false); // another tab's rail: hidden
+    let payloads: Vec<String> = [clicked.mouse_click(4, 0), clicked.mouse_click(2, 0)]
+        .into_iter()
+        .flat_map(|o| o.effects)
+        .map(|e| match e {
+            Effect::BroadcastSessionFold { name, expanded } => crate::control::Verb::session_fold(&name, expanded),
+            other => panic!("unexpected effect {other:?}"),
+        })
+        .collect();
+    for payload in &payloads {
+        assert!(other.control_pipe(payload).render, "the hidden rail takes {payload:?}");
+        assert!(!clicked.control_pipe(payload).render, "the echo on the clicked rail is a no-op");
+    }
+    assert_eq!(other.sessions.badge(), clicked.sessions.badge(), "both rails show the same folds");
+    other.visibility_changed(true);
+    let ansi = other.render(100, 80);
+    assert!(ansi.contains("review-pane") && !ansi.contains("team"), "after the tab switch: {ansi:?}");
 }
 
 #[test]

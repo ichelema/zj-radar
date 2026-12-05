@@ -715,18 +715,23 @@ subscribes. `lib.rs` drops the current session and copies each peer into an
 `attention::PeerSession`:
 
 - Items are the terminal panes with attention, with their tab id, tab name,
-  and attention. Zellij lists every pane that is not idle, plus watched or
-  remembered idle ones, without a cap.
+  pane title, and attention. Zellij lists every pane that is not idle, plus
+  watched or remembered idle ones, without a cap. It never lists an idle pane
+  it never saw active, so a peer tab of plain idle shells has no row.
 - Zellij's own counts are dropped: they include running shell commands.
 
-**One counting rule.** `sessions::reported` decides for this session's row and
-for every peer: a pane counts, and has a peer-tree row, unless it is Idle
+**Counting rule.** `sessions::reported` decides for this session's row and
+for every peer: a pane counts unless it is Idle
 (muted, quiet, and new-output panes arrive Idle) or a running shell command
 (a dev server or a long build can run for hours). `sessions::counts` turns a counted
 pane into `running` while Running from a program, and into `attention` while
-it needs you, a failed command included. Done panes keep their peer-tree row
-and count in neither. Zellij reports outward by nearly the same rule
+it needs you, a failed command included. Done panes count in neither. Zellij
+reports outward by nearly the same rule
 (`host_program_status`); there a running `zellij run` pane still counts.
+
+**Tree rule.** A peer's tree has a row for every item Zellij sent, counted or
+not: Idle panes and running shell commands included, each with its status.
+A row's label is the attention text, or the pane title when the text is empty.
 
 The rule reads the pane's status, and the two sides read it from different
 places. Peers carry Zellij's status only: `GlobalAttentionUpdate` has no OSC
@@ -738,8 +743,9 @@ running, and a child error already seen or a child blocked dismissed with `✓`
 still counts as attention.
 
 `PeerSession::summary` folds the items into the badge's `SessionSummary`:
-counts over every reported item, tabs in first-seen item order, the tree
-bounded by `MAX_TABS` and `MAX_PANES_PER_TAB`, labels sanitized.
+counts over every reported item, a tree over every item, tabs in first-seen
+item order, the tree bounded by `MAX_TABS` and `MAX_PANES_PER_TAB`, labels
+sanitized.
 `PluginRuntime::global_attention_changed` hands the set to
 `Sessions::update_global`. Zellij owns liveness: a session it reports is live,
 one it stops reporting is gone, so there is no file IO and no staleness
@@ -763,6 +769,28 @@ they get only the height left after the planned cards and the bottom region
 (footer, plus the ledger when present), so a large peer can never fold a local
 tab or push the ledger off.
 
+**Folds (`session_tree` on).** Every heading starts with a one-cell
+`HotspotAction::ToggleSession` button in the marker column: `▸` collapsed,
+`▾` expanded. `Sessions` keeps a name → expanded map; an unset name means a
+peer collapsed and the current session expanded, and `update_global` forgets
+the names of sessions that left. `Sessions::badge()` sets
+`BadgeEntry::collapsed` (always false with the tree off) and hands a
+collapsed peer over without its tree, so its tree-only edges stay out of the
+render key and never repaint the rail. A collapsed current session drops the
+local cards and the idle strip from `render_body`'s plan; the header, its
+heading, and the bottom region stay. That needs a drawn heading, so with a
+single session the cards always show.
+
+Each rail is its own instance, so the fold travels like `sidebar-toggle`:
+the click folds the clicked rail at once and emits
+`Effect::BroadcastSessionFold`, a `zellij pipe` through `run_command` with the
+internal `cmd.v1` verb `session-expand <name>` or `session-collapse <name>`.
+Every rail of the session, hidden or not and for every client, applies it
+(`PluginRuntime::session_fold`, inert until granted). The verb carries the
+final state, not a flip, so the clicked rail's own echo is a no-op. It is one
+host call per click, never per event or tick (§1). The map lives in memory
+only: a rail loaded after the click (a new tab) starts from the defaults.
+
 **Why not `SessionUpdate`.** At the pinned Zellij rev, `SessionUpdate`'s peer
 list is refreshed only on request: a plugin calling the blocking
 `get_session_list()`, or a client asking for the session list
@@ -779,7 +807,7 @@ per session in the order shared with cycling: every session by name (ignoring
 case, the exact name breaking ties), the current one in its place, so a switch
 or an attention edge moves no line. The first cycle tap selects the entry after
 the current one. Each line shows the name plus running and attention counts
-when nonzero. The current line carries an accent `•` and no click target. A
+when nonzero. The current line carries an accent `•` (the fold button with `session_tree` on) and no click target. A
 pending cycle selection renders bold.
 
 **Switching.** A click on a peer line, or a cycle commit, emits

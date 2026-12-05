@@ -3862,6 +3862,7 @@ fn badge_entry(
         attention_pane_id: None,
         is_current,
         selected,
+        collapsed: false,
         tabs: vec![],
     }
 }
@@ -4044,6 +4045,101 @@ fn session_tree_keeps_the_name_order_around_the_local_cards() {
     insta::assert_snapshot!("session_tree_current_in_the_middle_grid", text);
 }
 
+/// A peer's expanded tree with every kind of pane `GlobalAttentionUpdate`
+/// sends: an idle shell (labelled by its pane title), a Done agent and a
+/// running shell command.
+fn peer_with_every_pane(name: &str) -> BadgeEntry {
+    use crate::sessions::{SummaryPane, SummaryTab};
+    let pane = |id, kind: &str, status: &str, label: &str| SummaryPane {
+        pane_id: Some(id),
+        kind: kind.into(),
+        status: status.into(),
+        label: label.into(),
+    };
+    let mut peer = badge_entry(name, false, 0, 0, None, false);
+    peer.tabs = vec![
+        SummaryTab { position: 0, name: "edit".into(), panes: vec![pane(1, "other", "idle", "~/src")] },
+        SummaryTab {
+            position: 1,
+            name: "build".into(),
+            panes: vec![pane(2, "pi", "done", "done: fixed"), pane(3, "command", "running", "cargo run")],
+        },
+    ];
+    peer
+}
+
+#[test]
+fn session_fold_buttons_fold_and_session_names_switch() {
+    let rows = vec![tab(1, "local", display(Status::Running, 0, 1, Some(pd("localjob", Status::Running))))];
+    // `Sessions::badge` hands a collapsed peer over without its tree.
+    let alpha = BadgeEntry { collapsed: true, tabs: vec![], ..peer_with_tree("alpha", 1, 1) };
+    let badge = vec![alpha, badge_entry("work", true, 1, 0, None, false), peer_with_every_pane("zeta")];
+    let opts =
+        RenderOpts { height: 20, density: crate::config::Density::Comfortable, badge, session_tree: true, ..ro(32, 0) };
+    let rail = render_rail(&rows, &[], &opts);
+    let text = super::test_util::grid(&rail.ansi, 32);
+    insta::assert_snapshot!("session_tree_folds_grid", text);
+
+    // Lockstep: one target and one hotspot slot per emitted line.
+    assert_eq!(rail.ansi.split('\n').count(), rail.line_count(), "{text}");
+    assert_eq!(rail.hotspots.len(), rail.line_count(), "{text}");
+
+    let row = |name: &str| {
+        text.lines()
+            .position(|l| l.split_whitespace().nth(1) == Some(name))
+            .unwrap_or_else(|| panic!("{name} heading missing:\n{text}")) as isize
+    };
+    for (name, expand, switches) in [("alpha", true, true), ("work", false, false), ("zeta", false, true)] {
+        let line = row(name);
+        assert_eq!(
+            rail.hotspot_at(line, 0),
+            Some(HotspotAction::ToggleSession { name: name.into(), expand }),
+            "{name}: the button folds:\n{text}"
+        );
+        assert_eq!(rail.hotspot_at(line, 2), None, "{name}: the name is not the button");
+        let target = rail.target_at_line(line).and_then(|t| t.session);
+        assert_eq!(target.is_some(), switches, "{name}: a peer name switches, the own one is inert");
+    }
+    assert!(!text.contains("a0.0"), "a collapsed peer has no tree lines:\n{text}");
+    for label in ["~/src", "done: fixed", "cargo run"] {
+        assert!(text.contains(label), "an expanded peer lists every pane ({label}):\n{text}");
+    }
+}
+
+#[test]
+fn a_folded_current_session_hides_only_its_cards() {
+    let rows = vec![
+        tab(1, "local", display(Status::Running, 0, 1, Some(pd("localjob", Status::Running)))),
+        tab(2, "quiet", display(Status::Idle, 0, 1, Some(pd("quietjob", Status::Idle)))),
+    ];
+    let ledger = vec![crate::rollup::LedgerLine {
+        at_epoch_s: 0,
+        error: false,
+        tab_name: "gone".into(),
+        label: "needs-you-entry".into(),
+        tab_position: None,
+    }];
+    let work = BadgeEntry { collapsed: true, ..badge_entry("work", true, 1, 0, None, false) };
+    for density in [crate::config::Density::Cards, crate::config::Density::Comfortable] {
+        let opts =
+            |badge: Vec<BadgeEntry>, session_tree| RenderOpts { height: 16, density, badge, session_tree, ..ro(32, 0) };
+        let folded = opts(vec![work.clone(), peer_with_tree("zeta", 1, 1)], true);
+        let rail = render_rail(&rows, &ledger, &folded);
+        let text = super::test_util::grid(&rail.ansi, 32);
+        assert!(text.contains("▸ work"), "{density:?}: the heading stays:\n{text}");
+        assert!(!text.contains("localjob") && !text.contains("idle ▾"), "{density:?}: no cards:\n{text}");
+        assert!(text.contains("needs-you-entry"), "{density:?}: the ledger stays:\n{text}");
+        assert!(text.contains("working"), "{density:?}: the footer stays:\n{text}");
+        assert_eq!(rail.ansi.split('\n').count(), rail.line_count());
+
+        // Alone, or with the tree off, there is no button to unfold: the cards show.
+        for (badge, tree) in [(vec![work.clone()], true), (vec![work.clone(), peer_with_tree("zeta", 1, 1)], false)] {
+            let text = super::test_util::grid(&render_rail(&rows, &ledger, &opts(badge, tree)).ansi, 32);
+            assert!(text.contains("localjob"), "{density:?} tree={tree}: cards show:\n{text}");
+        }
+    }
+}
+
 #[test]
 fn peer_trees_above_the_current_session_never_squeeze_local_tabs() {
     // The current session sorts last, so both large peer trees render ABOVE
@@ -4098,7 +4194,7 @@ fn the_current_line_survives_more_earlier_sessions_than_the_rail_has_rows() {
                 let text = super::test_util::grid(&rail.ansi, 32);
                 let case = format!("{density:?} tree={session_tree} height={height}");
                 assert!(rail.line_count() <= height, "{case}:\n{text}");
-                let row = text.lines().position(|l| l.contains("• work"));
+                let row = text.lines().position(|l| l.contains("• work") || l.contains("▾ work"));
                 let row = row.unwrap_or_else(|| panic!("{case}: the current line fell off the rail:\n{text}"));
                 assert!(rail.targets[row].is_none(), "{case}: the current line stays click-inert:\n{text}");
                 // Only the earliest headings give way, and only as many as
@@ -4155,7 +4251,8 @@ fn a_pending_selection_among_hidden_headings_stays_on_the_rail_with_the_current_
                     (rail, text)
                 };
                 // A heading starts with its name (peers may carry counts after it).
-                let is_heading = |line: &str, name: &str| line.split_whitespace().next() == Some(name);
+                let is_heading =
+                    |line: &str, name: &str| line.split_whitespace().find(|w| !matches!(*w, "▸" | "▾")) == Some(name);
                 let header = header_lines(true, density, true);
                 for height in header + 1..=14 {
                     let room = height - header;
@@ -4165,10 +4262,15 @@ fn a_pending_selection_among_hidden_headings_stays_on_the_rail_with_the_current_
                         let case =
                             format!("{density:?} tree={session_tree} tail={with_tail} sel={selected} h={height}");
                         assert!(rail.line_count() <= height, "{case}:\n{text}");
-                        assert!(text.contains("• work"), "{case}: the current line fell off the rail:\n{text}");
+                        assert!(
+                            (text.contains("• work") || text.contains("▾ work")),
+                            "{case}: the current line fell off the rail:\n{text}"
+                        );
                         let headings = text
                             .lines()
-                            .filter(|l| l.trim() == "• work" || names.iter().any(|n| is_heading(l, n)))
+                            .filter(|l| {
+                                matches!(l.trim(), "• work" | "▾ work") || names.iter().any(|n| is_heading(l, n))
+                            })
                             .count();
                         assert_eq!(headings, room.min(names.len()), "{case}: one heading per row:\n{text}");
                         let name = &names[selected];

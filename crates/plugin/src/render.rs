@@ -325,6 +325,12 @@ pub enum HotspotAction {
     /// Switch every rail of the session between full and mini: the full
     /// rail's header `«` and the mini rail's top `»`.
     ToggleSidebar,
+    /// Fold or unfold one session's entry with `session_tree` on: the `▸`/`▾`
+    /// at the start of its heading. `expand` is the state the click sets.
+    ToggleSession {
+        name: String,
+        expand: bool,
+    },
 }
 
 impl HotspotAction {
@@ -333,6 +339,8 @@ impl HotspotAction {
             Self::Acknowledge { .. } => "✓",
             // `«` (full) and `»` (mini) are both one cell; `width` is all that reads this.
             Self::ToggleSidebar => "«",
+            // `▸` and `▾` are both one cell.
+            Self::ToggleSession { .. } => "▸",
         }
     }
 
@@ -1751,8 +1759,15 @@ fn render_session_badge(entries: &[BadgeEntry], opts: &RenderOpts) -> Vec<Line> 
             }
             // An accent `•` marks "you are here" on the current line,
             // independent of `selected` — a plain space keeps every other
-            // line's label aligned under it.
-            let marker = if entry.is_current { "•" } else { " " };
+            // line's label aligned under it. With `session_tree` on the
+            // fold button takes that column on every line: `▸` collapsed,
+            // `▾` expanded, the current one still in accent.
+            let marker = match (opts.session_tree, entry.collapsed, entry.is_current) {
+                (true, true, _) => "▸",
+                (true, false, _) => "▾",
+                (false, _, true) => "•",
+                (false, _, false) => " ",
+            };
             const PREFIX_VIS: usize = 2; // marker + its separating space
             let text = prefixed_line(
                 width,
@@ -1771,7 +1786,10 @@ fn render_session_badge(entries: &[BadgeEntry], opts: &RenderOpts) -> Vec<Line> 
                 pane_id: entry.attention_pane_id,
                 ..RailTarget::for_session(entry.name.clone(), entry.attention_tab_position)
             });
-            Line::new(text, target, LineBg::Rail)
+            // Only the button's cell folds; the rest of a peer line still switches.
+            let fold = (opts.session_tree && width > 0)
+                .then(|| (0, HotspotAction::ToggleSession { name: entry.name.clone(), expand: entry.collapsed }));
+            Line::new(text, target, LineBg::Rail).with_hotspot(fold)
         })
         .collect();
     lines.push(Line::new("\n".to_string(), None, LineBg::Rail));
@@ -1946,7 +1964,12 @@ fn render_body(rows: &[TabRow], ledger: &[LedgerLine], opts: &RenderOpts) -> Vec
     let badge_heading_lines =
         peers_above.len() + top_badge.len() + peer_headings.len() + usize::from(badge_spacer.is_some());
 
-    let (mut blocks, metas): (Vec<Vec<Line>>, Vec<RowMeta>) = rows
+    // The current session's `▾` folded: no local cards (nor the idle strip
+    // that sums them up), while its heading, the header and the bottom region
+    // stay. Only while the badge draws, so the `▸` that unfolds is on screen.
+    let folded = opts.session_tree && opts.badge.len() > 1 && opts.badge.iter().any(|e| e.is_current && e.collapsed);
+    let card_rows: &[TabRow] = if folded { &[] } else { rows };
+    let (mut blocks, metas): (Vec<Vec<Line>>, Vec<RowMeta>) = card_rows
         .iter()
         .map(|r| {
             let (block, task_lines) = render_row_form(r, opts, false);
@@ -1967,7 +1990,7 @@ fn render_body(rows: &[TabRow], ledger: &[LedgerLine], opts: &RenderOpts) -> Vec
     let cards_lines =
         plan.iter().map(|&(_, b)| b).sum::<usize>() + spacing.gap * plan.len() + usize::from(strip_folded > 0);
     let mut child_budget = body_budget.saturating_sub(cards_lines + bottom_reserve(ledger, opts));
-    let overflow = plan.len() < rows.len();
+    let overflow = plan.len() < card_rows.len();
     // Drives the header-rule heartbeat — a plain `any()`, not a
     // count, so it's a distinct question from `footer_tally`'s "how many are
     // working" tally computed later in `render_bottom`; the two live in
@@ -2019,7 +2042,7 @@ fn render_body(rows: &[TabRow], ledger: &[LedgerLine], opts: &RenderOpts) -> Vec
     let mut gap = paint_if_cards(Line::new("\n".to_string(), None, LineBg::Rail), cards, width, &rail);
     gap.bg = LineBg::None;
     for &(i, budget) in &plan {
-        let row = &rows[i];
+        let row = &card_rows[i];
         // Resolve a raw line's surface through the one `Surfaces` map by
         // consuming the complete `Line`. Metadata such as targets and hotspots
         // rides inside the value, so Cards finalization cannot forget it when

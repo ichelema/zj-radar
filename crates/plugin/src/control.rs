@@ -1,15 +1,18 @@
 //! The `zj_radar.cmd.v1` imperative command vocabulary.
 //!
 //! Verbs arrive as bare strings on the command pipe (typically from a Zellij
-//! `MessagePlugin` keybind). Unknown verbs are `None` — the caller treats that
-//! as a silent no-op, matching the radar's "parsing never fails" stance.
+//! `MessagePlugin` keybind); the internal `session-expand`/`session-collapse`
+//! carry a session name after the verb. Unknown verbs are `None` — the caller
+//! treats that as a silent no-op, matching the radar's "parsing never fails"
+//! stance.
 
-/// The imperative-command pipe. Payload is a single bare verb string;
-/// breaking the verb vocabulary means a new name.
+/// The imperative-command pipe. Payload is a single bare verb string (plus a
+/// session name for the two fold verbs); breaking the verb vocabulary means a
+/// new name.
 pub(crate) const CMD_PIPE: &str = "zj_radar.cmd.v1";
 
 /// A parsed command verb.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) enum Verb {
     AttentionNext,
     AttentionPrev,
@@ -22,12 +25,33 @@ pub(crate) enum Verb {
     /// Internal: `GrantReady` from a tab opened in a session at rest; the
     /// mini asks with no wait.
     GrantReadyNow,
+    /// Internal: a `▸`/`▾` click on one rail sets a session's fold on every
+    /// rail of this session (`Effect::BroadcastSessionFold`). The payload is
+    /// `session-expand <name>` or `session-collapse <name>`: the final state,
+    /// never a flip, so a repeat or the clicked rail's own echo is a no-op.
+    SessionFold {
+        name: String,
+        expanded: bool,
+    },
+}
+
+impl Verb {
+    /// The `session-expand`/`session-collapse` payload for one fold.
+    pub(crate) fn session_fold(name: &str, expanded: bool) -> String {
+        format!("{} {name}", if expanded { "session-expand" } else { "session-collapse" })
+    }
 }
 
 /// Parse a bare verb string. Trims surrounding whitespace; case-sensitive
 /// lowercase verbs. Returns `None` for unknown/empty input.
 pub(crate) fn parse(s: &str) -> Option<Verb> {
-    match s.trim() {
+    let s = s.trim();
+    for (verb, expanded) in [("session-expand ", true), ("session-collapse ", false)] {
+        if let Some(name) = s.strip_prefix(verb).filter(|name| !name.is_empty()) {
+            return Some(Verb::SessionFold { name: name.to_string(), expanded });
+        }
+    }
+    match s {
         "attention-next" => Some(Verb::AttentionNext),
         "attention-prev" => Some(Verb::AttentionPrev),
         "session-next" => Some(Verb::SessionNext),
@@ -65,6 +89,17 @@ mod tests {
     #[test]
     fn sidebar_toggle_verb_parses() {
         assert_eq!(parse("sidebar-toggle"), Some(Verb::SidebarToggle));
+    }
+
+    #[test]
+    fn session_fold_verbs_carry_the_session_name() {
+        let fold = |name: &str, expanded| Some(Verb::SessionFold { name: name.into(), expanded });
+        assert_eq!(parse("session-expand alpha"), fold("alpha", true));
+        assert_eq!(parse("session-collapse my work\n"), fold("my work", false));
+        assert_eq!(parse(&Verb::session_fold("beta", true)), fold("beta", true), "the broadcast payload parses back");
+        assert_eq!(parse(&Verb::session_fold("beta", false)), fold("beta", false));
+        assert_eq!(parse("session-expand"), None, "a fold names its session");
+        assert_eq!(parse("session-expand  "), None);
     }
 
     #[test]

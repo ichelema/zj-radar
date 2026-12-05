@@ -7,9 +7,7 @@
 
 use crate::kind::Kind;
 use crate::observation::{ObservationOrigin, TrackedObservation};
-use crate::sessions::{
-    counts, reported, SessionSummary, SummaryPane, SummaryTab, MAX_LABEL_CHARS, MAX_PANES_PER_TAB, MAX_TABS,
-};
+use crate::sessions::{counts, SessionSummary, SummaryPane, SummaryTab, MAX_LABEL_CHARS, MAX_PANES_PER_TAB, MAX_TABS};
 use crate::status::Status;
 use crate::task::{BgTask, BgTasks, TaskState};
 
@@ -206,12 +204,14 @@ pub(crate) struct PeerItem {
     pub pane_id: u32,
     pub tab_id: usize,
     pub tab_name: String,
+    /// The pane's title: the tree label when the attention text is empty.
+    pub pane_title: String,
     pub attention: PaneAttention,
 }
 
 /// Another session on this Zellij server, as `GlobalAttention` reports it.
 /// Zellij's own counts are not kept: they include running shell commands, and
-/// the badge counts the items with [`reported`] instead, like the own row.
+/// the badge counts the items with [`reported`](crate::sessions::reported) instead, like the own row.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub(crate) struct PeerSession {
     pub name: String,
@@ -220,8 +220,9 @@ pub(crate) struct PeerSession {
 
 impl PeerSession {
     /// The peer as the badge's [`SessionSummary`], tabs in first-seen item order.
-    /// Counts and tree both hold the [`reported`] items only; counts take every
-    /// such item, the tree stops at `MAX_TABS` × `MAX_PANES_PER_TAB`.
+    /// Counts take every [`reported`](crate::sessions::reported) item; the tree takes every item Zellij
+    /// sent (idle and running commands included) and stops at `MAX_TABS` ×
+    /// `MAX_PANES_PER_TAB`.
     /// Tab positions are ordinals, not Zellij positions: peer clicks focus a
     /// pane by id instead (`render_peer_children`).
     pub(crate) fn summary(self) -> SessionSummary {
@@ -231,9 +232,6 @@ impl PeerSession {
         for item in self.items {
             let a = item.attention;
             let command = a.source == Source::Command;
-            if !reported(a.status, command) {
-                continue;
-            }
             let (r, w) = counts(a.status, command);
             (running, attention) = (running + r, attention + w);
             let i = match tabs.iter().position(|(id, _)| *id == item.tab_id) {
@@ -259,7 +257,7 @@ impl PeerSession {
                     pane_id: Some(item.pane_id),
                     kind: kind.as_source().into(),
                     status: a.status.as_wire().into(),
-                    label: sanitize(&a.text, MAX_LABEL_CHARS),
+                    label: sanitize(if a.text.is_empty() { &item.pane_title } else { &a.text }, MAX_LABEL_CHARS),
                 });
             }
         }
@@ -283,6 +281,7 @@ mod tests {
             pane_id,
             tab_id,
             tab_name: format!("tab{tab_id}"),
+            pane_title: String::new(),
             attention: PaneAttention {
                 status,
                 source: Source::Program,
@@ -320,6 +319,7 @@ mod tests {
             pane_id,
             tab_id,
             tab_name: format!("tab{tab_id}"),
+            pane_title: format!("title{pane_id}"),
             attention: PaneAttention {
                 status,
                 source,
@@ -331,7 +331,7 @@ mod tests {
     }
 
     #[test]
-    fn peer_counts_and_tree_follow_the_one_badge_rule() {
+    fn peer_counts_follow_the_badge_rule_and_the_tree_keeps_every_pane() {
         let p = PeerSession {
             name: "lab".into(),
             items: vec![
@@ -341,7 +341,7 @@ mod tests {
                 peer_item(4, 4, Source::Command, None, Status::Error, "failed: cargo test"),
                 peer_item(5, 5, Source::Command, None, Status::Running, "running: cargo build"),
                 // Zellij also lists idle panes (remembered, watched; muted and
-                // new-output ones arrive Idle): no row, no count.
+                // new-output ones arrive Idle): a tree row, no count.
                 peer_item(6, 6, Source::Program, Some("claude-code"), Status::Idle, ""),
                 peer_item(7, 7, Source::Other, None, Status::Idle, "new output"),
                 peer_item(8, 8, Source::Program, Some("pi"), Status::Done, "done: fixed"),
@@ -350,20 +350,28 @@ mod tests {
         }
         .summary();
         assert_eq!((p.running, p.attention), (2, 3), "the build neither runs nor waits; failed commands wait");
-        let tree: Vec<(&str, &str)> =
-            p.tabs.iter().flat_map(|t| &t.panes).map(|p| (p.kind.as_str(), p.status.as_str())).collect();
+        let tree: Vec<(&str, &str, &str)> = p
+            .tabs
+            .iter()
+            .flat_map(|t| &t.panes)
+            .map(|p| (p.kind.as_str(), p.status.as_str(), p.label.as_str()))
+            .collect();
         assert_eq!(
             tree,
             [
-                ("claude", "running"),
-                ("other", "running"),
-                ("remote", "pending"),
-                ("command", "error"),
-                ("pi", "done"),
-                ("server", "error")
-            ]
+                ("claude", "running", "working: parser"),
+                ("other", "running", "working: thinking"),
+                ("remote", "pending", "needs approval: x"),
+                ("command", "error", "failed: cargo test"),
+                ("command", "running", "running: cargo build"),
+                ("claude", "idle", "title6"),
+                ("other", "idle", "new output"),
+                ("pi", "done", "done: fixed"),
+                ("server", "error", "exited 1 · 2m: npm run dev"),
+            ],
+            "every pane gets a row; an empty attention text falls back to the pane title"
         );
-        assert_eq!(p.tabs.len(), 6, "a tab holding only a running command or idle panes gets no line");
+        assert_eq!(p.tabs.len(), 9);
     }
 
     #[test]

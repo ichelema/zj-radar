@@ -249,6 +249,11 @@ impl State {
                     &["zellij", "pipe", "--name", CMD_PIPE, "--", "sidebar-toggle"],
                     BTreeMap::from([("zj_radar".to_string(), "sidebar-toggle".to_string())]),
                 ),
+                // The name rides as one argv item after `--`: no shell, no flag.
+                Effect::BroadcastSessionFold { name, expanded } => run_command(
+                    &["zellij", "pipe", "--name", CMD_PIPE, "--", &control::Verb::session_fold(&name, expanded)],
+                    BTreeMap::from([("zj_radar".to_string(), "session-fold".to_string())]),
+                ),
                 Effect::BroadcastGrantReady { now } => {
                     let verb = if now { "grant-ready-now" } else { "grant-ready" };
                     run_command(
@@ -522,6 +527,7 @@ impl ZellijPlugin for State {
                                         pane_id,
                                         tab_id: item.tab_id,
                                         tab_name: item.tab_name,
+                                        pane_title: item.pane_title,
                                         attention: native_attention(item.attention),
                                     }),
                                     PaneId::Plugin(_) => None,
