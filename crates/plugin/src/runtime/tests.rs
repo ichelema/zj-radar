@@ -986,6 +986,17 @@ fn previews_are_asked_only_on_expand_reveal_or_an_unexplained_push() {
 }
 
 #[test]
+fn a_mini_rail_never_asks_for_previews() {
+    let mut mini = tree_rail();
+    mini.config.mini = true;
+    mini.render(100, 80);
+    let expand = crate::control::Verb::session_fold("zeta", true, 1);
+    assert!(preview_requests(&mini.control_pipe(&expand)).is_empty(), "a mini draws no peer tree");
+    mini.visibility_changed(false);
+    assert!(preview_requests(&mini.visibility_changed(true)).is_empty(), "nor on its reveal");
+}
+
+#[test]
 fn session_tree_off_keeps_the_current_line_in_its_name_place() {
     // Tree off (the default): one compact block, in name order. Line 0 =
     // title, 1 = rule, 2 = "alpha", 3 = own "work" (click-inert), 4 = "zeta".

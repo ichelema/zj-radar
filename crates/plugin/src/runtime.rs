@@ -780,10 +780,11 @@ impl PluginRuntime {
         revealed
     }
 
-    /// Ask for the peer previews `trigger` calls for (ICH-649). Only a rail
-    /// on screen and granted asks: a hidden one asks on its reveal.
+    /// Ask for the peer previews `trigger` calls for (ICH-649). Only a full
+    /// rail on screen and granted asks: a hidden one asks on its reveal, and
+    /// a mini never draws a peer tree.
     fn ask_previews(&mut self, trigger: PreviewTrigger<'_>, effects: &mut Vec<Effect>) {
-        if !self.permission.granted() || !self.paints() {
+        if self.config.mini || !self.permission.granted() || !self.paints() {
             return;
         }
         let names = self.sessions.preview_requests(trigger, crate::clock::now_ms());
