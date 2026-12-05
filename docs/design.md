@@ -820,7 +820,10 @@ it does not place, or a tab renamed since. Never the timer, never a hidden
 rail, at most one request in flight per peer; an unanswered one stops
 blocking after 5 s, checked at the next trigger. A mismatch the next answer
 still shows is settled and asks no more, so a pane the preview never lists
-cannot loop. After a failed answer only an expand or a reveal asks again.
+cannot loop. An answer that a push overtook (the push landed while it was in
+flight, so the answer may predate those items) settles nothing, and the same
+check runs as it lands: one more request if the items still disagree. After a
+failed answer only an expand or a reveal asks again.
 
 `Sessions::badge()` merges an expanded peer's cached list with its items:
 every previewed tab in Zellij's order, `position` its Zellij position. Items

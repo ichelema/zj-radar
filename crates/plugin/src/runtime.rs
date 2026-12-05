@@ -1436,10 +1436,13 @@ impl PluginRuntime {
     }
 
     /// `SessionPreview`: peer `name`'s tabs in Zellij's order, or `None`
-    /// when Zellij could not get them. Repaints when the tree changed.
+    /// when Zellij could not get them. Repaints when the tree changed, and
+    /// asks once more when a push overtook the answer and still disagrees.
     pub(crate) fn session_preview(&mut self, name: &str, tabs: Option<Vec<PreviewTab>>) -> Outcome {
         let changed = self.sessions.preview_arrived(name, tabs);
-        Outcome::with_effects(changed && self.paints(), Vec::new())
+        let mut effects = Vec::new();
+        self.ask_previews(PreviewTrigger::Recheck, &mut effects);
+        Outcome::with_effects(changed && self.paints(), effects)
     }
 
     /// The own badge row's counts, derived from the same rows the rail

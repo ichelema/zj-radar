@@ -60,6 +60,9 @@ pub(crate) enum PreviewTrigger<'a> {
     Reveal,
     /// A `GlobalAttentionUpdate`: every expanded peer the cache cannot explain.
     Push,
+    /// A preview answer just landed: the same check as `Push`, for the items
+    /// a push brought while it was in flight.
+    Recheck,
 }
 
 /// One peer's preview state.
@@ -73,6 +76,9 @@ struct PeerPreview {
     /// The incoherences the last answer could not explain: a push showing
     /// only these asks nothing, or a pane the preview misses would ask forever.
     settled: BTreeSet<(u32, String)>,
+    /// A push came while the request was in flight: its answer may be older
+    /// than those items, so it settles nothing and the next push check asks.
+    pushed_in_flight: bool,
 }
 
 /// The `(pane id, tab name)` of every item the preview does not place in a
@@ -299,6 +305,11 @@ impl Sessions {
         if !self.show_trees {
             return Vec::new();
         }
+        if matches!(trigger, PreviewTrigger::Push) {
+            for preview in self.previews.values_mut().filter(|p| p.asked_at_ms.is_some()) {
+                preview.pushed_in_flight = true;
+            }
+        }
         let own = self.own.as_ref().map(|o| o.session_name.as_str());
         let names: Vec<String> = self
             .peers
@@ -308,9 +319,11 @@ impl Sessions {
             .filter(|p| match trigger {
                 PreviewTrigger::Expand(name) => p.session_name == name,
                 PreviewTrigger::Reveal => true,
-                PreviewTrigger::Push => self.previews.get(&p.session_name).is_some_and(|cached| {
-                    cached.tabs.as_deref().is_some_and(|tabs| !incoherent(&p.tabs, tabs).is_subset(&cached.settled))
-                }),
+                PreviewTrigger::Push | PreviewTrigger::Recheck => {
+                    self.previews.get(&p.session_name).is_some_and(|cached| {
+                        cached.tabs.as_deref().is_some_and(|tabs| !incoherent(&p.tabs, tabs).is_subset(&cached.settled))
+                    })
+                }
             })
             .map(|p| p.session_name.clone())
             .collect();
@@ -330,20 +343,24 @@ impl Sessions {
     /// A peer's `SessionPreview` answer: its tabs, or `None` when Zellij
     /// could not get them (an error, a timeout, or no tab at all), which
     /// drops the cache so the tree is the items' alone. An answer for a peer
-    /// gone since, or never asked for, is dropped. Returns whether the
-    /// badge changed.
+    /// gone since, or never asked for, is dropped. An answer that a push
+    /// overtook settles nothing, so a push check right after it asks once
+    /// more if the items still disagree. Returns whether the badge changed.
     pub(crate) fn preview_arrived(&mut self, name: &str, tabs: Option<Vec<PreviewTab>>) -> bool {
         let Some(peer) = self.peers.iter().find(|p| p.session_name == name) else {
             return false;
         };
-        if !self.previews.contains_key(name) {
+        let Some(overtaken) = self.previews.get(name).map(|p| p.pushed_in_flight) else {
             return false;
-        }
+        };
         let tabs = tabs.filter(|tabs| !tabs.is_empty());
-        let settled = tabs.as_deref().map(|tabs| incoherent(&peer.tabs, tabs)).unwrap_or_default();
+        let settled = match tabs.as_deref() {
+            Some(tabs) if !overtaken => incoherent(&peer.tabs, tabs),
+            _ => BTreeSet::new(),
+        };
         let before = self.badge();
         if let Some(preview) = self.previews.get_mut(name) {
-            *preview = PeerPreview { tabs, asked_at_ms: None, settled };
+            *preview = PeerPreview { tabs, asked_at_ms: None, settled, pushed_in_flight: false };
         }
         self.badge() != before
     }
@@ -817,6 +834,28 @@ mod tests {
         renamed.tabs[0].panes[0].pane_id = Some(99);
         s.update_global(vec![renamed]);
         assert_eq!(s.preview_requests(PreviewTrigger::Push, 40), ["alpha"], "an unknown pane is a new mismatch");
+    }
+
+    #[test]
+    fn an_answer_a_push_overtook_settles_nothing_and_the_recheck_asks_once() {
+        let mut s = expanded_alpha();
+        s.preview_requests(PreviewTrigger::Expand("alpha"), 0);
+        s.preview_arrived("alpha", Some(preview(&[("t", &[3, 4])])));
+        s.preview_requests(PreviewTrigger::Reveal, 10);
+        // A new tab with an agent opens while that request is in flight.
+        let mut grown = peer_with_tree("one");
+        grown.tabs.push(SummaryTab {
+            name: "new".into(),
+            panes: vec![SummaryPane { pane_id: Some(9), ..Default::default() }],
+            ..Default::default()
+        });
+        s.update_global(vec![grown]);
+        assert!(s.preview_requests(PreviewTrigger::Push, 20).is_empty(), "in flight");
+        // The answer was made before the tab opened.
+        s.preview_arrived("alpha", Some(preview(&[("t", &[3, 4])])));
+        assert_eq!(s.preview_requests(PreviewTrigger::Recheck, 30), ["alpha"], "not settled: ask again");
+        s.preview_arrived("alpha", Some(preview(&[("t", &[3, 4])])));
+        assert!(s.preview_requests(PreviewTrigger::Recheck, 40).is_empty(), "a fresh answer settles it");
     }
 
     #[test]
