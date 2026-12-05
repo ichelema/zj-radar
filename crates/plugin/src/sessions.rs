@@ -288,24 +288,20 @@ impl Sessions {
             return Vec::new();
         }
         let own = self.own.as_ref().map(|o| o.session_name.as_str());
-        let expanded = |name: &str| own != Some(name) && self.expanded.get(name).is_some_and(|&(on, _)| on);
-        let names: Vec<String> = match trigger {
-            PreviewTrigger::Expand(name) => {
-                self.peers.iter().filter(|p| p.session_name == name).map(|p| p.session_name.clone()).take(1).collect()
-            }
-            PreviewTrigger::Reveal => self.peers.iter().map(|p| p.session_name.clone()).collect(),
-            PreviewTrigger::Push => self
-                .peers
-                .iter()
-                .filter(|p| {
-                    self.previews.get(&p.session_name).is_some_and(|cached| {
-                        cached.tabs.as_deref().is_some_and(|tabs| !incoherent(&p.tabs, tabs).is_subset(&cached.settled))
-                    })
-                })
-                .map(|p| p.session_name.clone())
-                .collect(),
-        };
-        let names: Vec<String> = names.into_iter().filter(|name| expanded(name)).collect();
+        let names: Vec<String> = self
+            .peers
+            .iter()
+            .filter(|p| own != Some(p.session_name.as_str()))
+            .filter(|p| self.expanded.get(&p.session_name).is_some_and(|&(on, _)| on))
+            .filter(|p| match trigger {
+                PreviewTrigger::Expand(name) => p.session_name == name,
+                PreviewTrigger::Reveal => true,
+                PreviewTrigger::Push => self.previews.get(&p.session_name).is_some_and(|cached| {
+                    cached.tabs.as_deref().is_some_and(|tabs| !incoherent(&p.tabs, tabs).is_subset(&cached.settled))
+                }),
+            })
+            .map(|p| p.session_name.clone())
+            .collect();
         names
             .into_iter()
             .filter(|name| {
@@ -325,14 +321,14 @@ impl Sessions {
     /// gone since, or never asked for, is dropped. Returns whether the
     /// badge changed.
     pub(crate) fn preview_arrived(&mut self, name: &str, tabs: Option<Vec<PreviewTab>>) -> bool {
-        let Some(items) = self.peers.iter().find(|p| p.session_name == name).map(|p| p.tabs.clone()) else {
+        let Some(peer) = self.peers.iter().find(|p| p.session_name == name) else {
             return false;
         };
         if !self.previews.contains_key(name) {
             return false;
         }
         let tabs = tabs.filter(|tabs| !tabs.is_empty());
-        let settled = tabs.as_deref().map(|tabs| incoherent(&items, tabs)).unwrap_or_default();
+        let settled = tabs.as_deref().map(|tabs| incoherent(&peer.tabs, tabs)).unwrap_or_default();
         let before = self.badge();
         if let Some(preview) = self.previews.get_mut(name) {
             *preview = PeerPreview { tabs, asked_at_ms: None, settled };
