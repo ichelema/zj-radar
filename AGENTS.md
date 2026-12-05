@@ -45,9 +45,10 @@ are host-testable (`zellij-tile` is wasm-only).
   `git remote get-url origin` read (`Effect::ResolveRepo`); for `cmd.v1`
   verbs, one `get_focused_pane_info` read per verb that reaches a visible
   rail (`PluginRuntime::client_tab`); for an expanded peer in the session
-  tree, one async `get_session_preview` per expand, reveal, or push its
-  cached tab list cannot explain (`Effect::RequestSessionPreview`), never
-  from the timer or a hidden rail. See
+  tree, one async `get_session_preview` per expand, reveal (a rail's first
+  manifest counts), or push its cached tab list cannot explain (no list yet,
+  for a peer `autocompact false` expands) (`Effect::RequestSessionPreview`),
+  never from the timer or a hidden rail. See
   [`docs/smart-tabs-postmortem.md`](docs/smart-tabs-postmortem.md).
 - **Rail lockstep.** Emitted ANSI and the click-target map stay in 1:1 line
   correspondence, structurally (`CONTEXT.md` → *Lockstep*).

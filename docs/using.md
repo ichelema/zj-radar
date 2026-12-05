@@ -192,13 +192,17 @@ it sorts after.
   starts with a fold button, `▸` (collapsed) or `▾` (expanded), in place of
   the `•` marker; your own button stays in the accent color. Click the
   button to expand or collapse that session; click the name to switch, as
-  before. Other sessions start collapsed and yours expanded. An expanded
+  before. Other sessions start collapsed and yours expanded; with
+  `autocompact false` ([configuration](configuration.md#options)) every
+  session starts expanded, including the one you just switched away from,
+  and stays so until you collapse it. An expanded
   session lists, by tab, every pane Zellij reports for it with its status:
   agents, finished panes, failed and running shell commands, and the idle
   panes Zellij remembers or watches. A pane with no status text shows its
   title. Zellij does not report idle panes it never saw active, so the rail
   also asks Zellij for that session's tab list when you expand it or the
-  rail comes back on screen: every tab then shows in Zellij's order, and a
+  rail comes back on screen (or, for a session expanded by `autocompact
+  false`, when it first shows): every tab then shows in Zellij's order, and a
   tab of plain idle shells shows as one idle line. A tab opened, closed or
   renamed in that session can show late, at the next expand or tab switch,
   when no agent or command in it changes state. The counts on the line do

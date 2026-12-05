@@ -178,8 +178,11 @@ pub(crate) enum Effect {
     /// the `SessionPreview` event comes back as `session_preview`), so an
     /// expanded peer lists the tabs `GlobalAttentionUpdate` never reports.
     /// The fourth exception to the push-driven rule: only on an expand, a
-    /// reveal or a push the cached list cannot explain, never from the timer
-    /// or a hidden rail, one in flight per peer (`Sessions::preview_requests`).
+    /// reveal (also a rail's first manifest, its grant, and a `config.v1`
+    /// that expands peers) or a push the cached list cannot explain (or, for
+    /// a peer expanded by `autocompact false`, a push before any list), never
+    /// from the timer or a hidden or unplaced rail, one in flight per peer
+    /// (`Sessions::preview_requests`).
     RequestSessionPreview {
         name: String,
     },
@@ -456,6 +459,10 @@ pub(crate) struct PluginRuntime {
     /// wrongly-hidden rail would be a stale screen, so the bias is toward
     /// visible.
     hidden: bool,
+    /// Latched by the first manifest, the proof this rail reached a screen:
+    /// a fresh instance in a background tab is never `hidden`. Only a placed
+    /// rail asks for peer previews, and its first manifest asks like a reveal.
+    placed: bool,
     /// When this instance's client last sent input (`Event::InputReceived`,
     /// wall-clock ms), until a keybind's `cmd.v1` press consumes it. See
     /// [`keybind_control_pipe`](Self::keybind_control_pipe).
@@ -661,7 +668,8 @@ fn summary_counts(rows: &[TabRow]) -> (usize, usize, Option<usize>) {
 impl PluginRuntime {
     pub(crate) fn load(&mut self, config: config::Config) -> Outcome {
         self.config = config;
-        self.sessions.set_show_trees(self.config.session_tree);
+        self.sessions.set_show_trees(self.peer_trees());
+        self.sessions.set_autocompact(self.config.autocompact);
         // Load's single clock capture, stored eagerly (and reused by the arm
         // below, keeping one "now" per event).
         self.last_now_epoch_s = crate::clock::now_epoch_s();
@@ -770,21 +778,29 @@ impl PluginRuntime {
     /// only (see `hidden`), so it shows this rail unless the rail is collapsed
     /// (see `set_collapsed`). `true` when that reveals a hidden rail, which
     /// then repaints like a `Visible(true)` (the rail expanded in its own tab),
-    /// and asks for its expanded peers' previews.
+    /// and asks for its expanded peers' previews. The first manifest asks too
+    /// (`placed`).
     fn manifest_reveals(&mut self, effects: &mut Vec<Effect>) -> bool {
+        let first = !std::mem::replace(&mut self.placed, true);
         let revealed = self.hidden && !self.collapsed;
         self.hidden &= self.collapsed;
-        if revealed {
+        if revealed || first {
             self.ask_previews(PreviewTrigger::Reveal, effects);
         }
         revealed
     }
 
+    /// Whether `Sessions` keeps peer trees: a mini never draws them, so their
+    /// edges must not repaint it.
+    fn peer_trees(&self) -> bool {
+        self.config.session_tree && !self.config.mini
+    }
+
     /// Ask for the peer previews `trigger` calls for (ICH-649). Only a full
-    /// rail on screen and granted asks: a hidden one asks on its reveal, and
-    /// a mini never draws a peer tree.
+    /// rail on screen, placed and granted asks: a hidden one asks on its
+    /// reveal, and a mini never draws a peer tree.
     fn ask_previews(&mut self, trigger: PreviewTrigger<'_>, effects: &mut Vec<Effect>) {
-        if self.config.mini || !self.permission.granted() || !self.paints() {
+        if self.config.mini || !self.permission.granted() || !self.paints() || !self.placed {
             return;
         }
         let names = self.sessions.preview_requests(trigger, crate::clock::now_ms());
@@ -1428,7 +1444,7 @@ impl PluginRuntime {
     /// already converted to the badge's `SessionSummary` shape. Asks again
     /// for an expanded peer whose cached preview these items contradict.
     pub(crate) fn global_attention_changed(&mut self, peers: Vec<SessionSummary>) -> Outcome {
-        self.sessions.set_show_trees(self.config.session_tree);
+        self.sessions.set_show_trees(self.peer_trees());
         let change = RadarChange { render: self.sessions.update_global(peers), ..RadarChange::default() };
         let mut effects = Vec::new();
         self.ask_previews(PreviewTrigger::Push, &mut effects);
@@ -1476,6 +1492,10 @@ impl PluginRuntime {
         if granted && self.own_tab_position.is_none() {
             self.watch_session(&mut effects);
         }
+        // A placed rail's first manifest asked before it could: ask now.
+        if granted {
+            self.ask_previews(PreviewTrigger::Reveal, &mut effects);
+        }
         self.send_grant_ready(&mut effects);
         Outcome::with_effects(true, effects)
     }
@@ -1505,7 +1525,12 @@ impl PluginRuntime {
         self.config.apply_overrides(&kv);
         // Display-only now (peers always publish trees): just re-derive the
         // badge; `force_render` below repaints.
-        self.sessions.set_show_trees(self.config.session_tree);
+        let trees = self.sessions.set_show_trees(self.peer_trees());
+        // Peers this change just expanded ask like a reveal of them.
+        let mut effects = Vec::new();
+        if self.sessions.set_autocompact(self.config.autocompact) | trees {
+            self.ask_previews(PreviewTrigger::Reveal, &mut effects);
+        }
         let renames = self.radar.recompute_renames(self.config.naming);
         let change = RadarChange {
             render: true,
@@ -1515,7 +1540,7 @@ impl PluginRuntime {
             force_render: true,
             ..RadarChange::default()
         };
-        self.project(vec![], change, crate::clock::now_epoch_s())
+        self.project(effects, change, crate::clock::now_epoch_s())
     }
 
     /// The ledger the rail draws: empty when `ledger false`. The ring is still

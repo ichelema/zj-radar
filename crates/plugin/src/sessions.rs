@@ -56,9 +56,11 @@ impl PreviewTab {
 pub(crate) enum PreviewTrigger<'a> {
     /// This peer was just expanded (a `▸` click or a `session-expand`).
     Expand(&'a str),
-    /// The rail came back on screen: every expanded peer.
+    /// The rail came back on screen (or first did, or a `config.v1` expanded
+    /// peers): every expanded peer.
     Reveal,
-    /// A `GlobalAttentionUpdate`: every expanded peer the cache cannot explain.
+    /// A `GlobalAttentionUpdate`: every expanded peer the cache cannot
+    /// explain, and every peer expanded by default with no cache yet.
     Push,
     /// A preview answer just landed: the same check as `Push`, for the items
     /// a push brought while it was in flight.
@@ -271,9 +273,13 @@ pub(crate) struct Sessions {
     /// render key — so a peer's label edges never repaint a rail that
     /// doesn't draw them.
     show_trees: bool,
+    /// Mirrors the local `autocompact` option, negated so the default keeps
+    /// peers collapsed: set, every session without a fold starts expanded.
+    expand_by_default: bool,
     /// Each session's `▸`/`▾` state, by name, once set by a click or a
     /// `session-expand`/`session-collapse` verb; unset, peers start collapsed
-    /// and the current session expanded. Memory only: every rail of the
+    /// (expanded with `autocompact false`) and the current session expanded
+    /// (`is_expanded`). Memory only: every rail of the
     /// session converges through the broadcast verb. Each state keeps the
     /// click time it came from, so a late older fold cannot undo a newer one.
     expanded: BTreeMap<String, (bool, u64)>,
@@ -299,8 +305,9 @@ impl Sessions {
     /// marked in flight. Only an expanded live peer with trees on, and none
     /// with a request younger than [`PREVIEW_IN_FLIGHT_MS`]. A push asks only
     /// for a peer with a good preview that its items contradict in a way the
-    /// last answer did not already show; after a failed answer only a click
-    /// or a reveal asks again.
+    /// last answer did not already show, or for a peer expanded by default
+    /// (`autocompact false`) never asked yet, which no click will expand;
+    /// after a failed answer only a click or a reveal asks again.
     pub(crate) fn preview_requests(&mut self, trigger: PreviewTrigger<'_>, now_ms: u64) -> Vec<String> {
         if !self.show_trees {
             return Vec::new();
@@ -315,15 +322,16 @@ impl Sessions {
             .peers
             .iter()
             .filter(|p| own != Some(p.session_name.as_str()))
-            .filter(|p| self.expanded.get(&p.session_name).is_some_and(|&(on, _)| on))
+            .filter(|p| self.is_expanded(&p.session_name, false))
             .filter(|p| match trigger {
                 PreviewTrigger::Expand(name) => p.session_name == name,
                 PreviewTrigger::Reveal => true,
-                PreviewTrigger::Push | PreviewTrigger::Recheck => {
-                    self.previews.get(&p.session_name).is_some_and(|cached| {
+                PreviewTrigger::Push | PreviewTrigger::Recheck => match self.previews.get(&p.session_name) {
+                    Some(cached) => {
                         cached.tabs.as_deref().is_some_and(|tabs| !incoherent(&p.tabs, tabs).is_subset(&cached.settled))
-                    })
-                }
+                    }
+                    None => !self.expanded.contains_key(&p.session_name),
+                },
             })
             .map(|p| p.session_name.clone())
             .collect();
@@ -385,6 +393,22 @@ impl Sessions {
         let before = self.badge();
         self.show_trees = on;
         self.badge() != before
+    }
+
+    /// Sync the local `autocompact` option. Returns whether the badge changed.
+    pub(crate) fn set_autocompact(&mut self, on: bool) -> bool {
+        if self.expand_by_default != on {
+            return false;
+        }
+        let before = self.badge();
+        self.expand_by_default = !on;
+        self.badge() != before
+    }
+
+    /// Whether `name`'s entry is expanded: its fold once set, else the
+    /// current session and, with `autocompact false`, every peer.
+    fn is_expanded(&self, name: &str, is_current: bool) -> bool {
+        self.expanded.get(name).map_or(is_current || self.expand_by_default, |&(on, _)| on)
     }
 
     /// Record this session's own counts (never taken from a peer — the
@@ -481,7 +505,7 @@ impl Sessions {
             .into_iter()
             .map(|s| {
                 let name = s.summary.session_name.as_str();
-                let collapsed = self.show_trees && !self.expanded.get(name).map_or(s.is_current, |&(on, _)| on);
+                let collapsed = self.show_trees && !self.is_expanded(name, s.is_current);
                 BadgeEntry {
                     name: name.to_string(),
                     running: s.summary.running,
@@ -681,6 +705,61 @@ mod tests {
         s.update_global(vec![]);
         s.update_global(vec![peer_with_tree("one")]);
         assert!(s.badge()[0].collapsed, "a session that comes back starts collapsed again");
+    }
+
+    #[test]
+    fn with_autocompact_off_every_session_starts_expanded_until_a_fold() {
+        let mut s = Sessions::default();
+        s.set_show_trees(true);
+        s.set_own(own("work"));
+        s.update_global(vec![peer_with_tree("one")]);
+        assert!(s.set_autocompact(false), "the peer expands");
+        assert!(!s.set_autocompact(false), "the same state again is no change");
+        let folds: Vec<(String, bool)> = s.badge().into_iter().map(|e| (e.name, e.collapsed)).collect();
+        assert_eq!(folds, [("alpha".to_string(), false), ("work".to_string(), false)]);
+        assert!(!s.badge()[0].tabs.is_empty(), "an expanded peer carries its tree");
+
+        assert!(s.set_expanded("alpha", false, 1), "a collapse still folds the peer");
+        assert!(s.badge()[0].collapsed);
+        assert!(s.set_expanded("work", false, 2), "and the current session");
+        assert!(s.badge()[1].collapsed);
+        s.update_global(vec![]);
+        s.update_global(vec![peer_with_tree("one")]);
+        assert!(!s.badge()[0].collapsed, "a session that comes back starts expanded again");
+
+        assert!(s.set_autocompact(true), "back on, the peer collapses");
+        assert!(s.badge()[0].collapsed);
+        s.set_show_trees(false);
+        s.set_autocompact(false);
+        assert!(s.badge().iter().all(|e| !e.collapsed && e.tabs.is_empty()), "no effect with trees off");
+    }
+
+    #[test]
+    fn a_peer_expanded_by_default_is_asked_for_once_on_its_first_push() {
+        let mut s = Sessions::default();
+        s.set_show_trees(true);
+        s.set_own(own("work"));
+        s.update_global(vec![peer_with_tree("one")]);
+        assert!(s.preview_requests(PreviewTrigger::Push, 0).is_empty(), "collapsed by default: no ask");
+        s.set_autocompact(false);
+        assert_eq!(s.preview_requests(PreviewTrigger::Reveal, 0), ["alpha"], "a reveal asks, as for a click");
+        s.preview_arrived("alpha", Some(preview(&[("t", &[3, 4])])));
+        assert!(s.preview_requests(PreviewTrigger::Push, 10).is_empty(), "a cached preview that fits");
+
+        s.update_global(vec![]);
+        s.update_global(vec![peer_with_tree("one")]);
+        assert_eq!(s.preview_requests(PreviewTrigger::Push, 20), ["alpha"], "never asked: the first push asks");
+        s.preview_arrived("alpha", None);
+        assert!(s.preview_requests(PreviewTrigger::Push, 30).is_empty(), "after a failed answer only a reveal");
+        assert_eq!(s.preview_requests(PreviewTrigger::Reveal, 40), ["alpha"]);
+
+        let mut s = Sessions::default();
+        s.set_show_trees(true);
+        s.set_own(own("work"));
+        s.set_autocompact(false);
+        s.update_global(vec![peer_with_tree("one")]);
+        s.set_expanded("alpha", true, 1);
+        assert!(s.preview_requests(PreviewTrigger::Push, 0).is_empty(), "an explicit expand asks on its click");
     }
 
     // -- Peer previews (ICH-649) ---------------------------------------------
