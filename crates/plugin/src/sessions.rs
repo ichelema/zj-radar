@@ -283,13 +283,13 @@ impl Sessions {
                 let name = s.summary.session_name.as_str();
                 let collapsed = self.show_trees && !self.expanded.get(name).copied().unwrap_or(s.is_current);
                 BadgeEntry {
-                    name: s.summary.session_name.clone(),
+                    name: name.to_string(),
                     running: s.summary.running,
                     attention: s.summary.attention,
                     attention_tab_position: s.summary.attention_tab_position,
                     attention_pane_id: attention_pane(s.summary),
                     is_current: s.is_current,
-                    selected: selected_name == Some(s.summary.session_name.as_str()),
+                    selected: selected_name == Some(name),
                     collapsed,
                     // The current session's own tree never renders (its tabs are
                     // the local cards); peer trees only when shown and expanded,
