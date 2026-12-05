@@ -1809,13 +1809,24 @@ fn render_peer_children(entry: &BadgeEntry, budget: usize, opts: &RenderOpts) ->
     let idle = tc_fg(opts.theme.idle_text);
     // Tree order, clipped: `(tab, None)` is a tab line, `(tab, Some(pane))`
     // one of its pane lines.
-    let shown: Vec<(usize, Option<usize>)> = entry
+    let mut shown: Vec<(usize, Option<usize>)> = entry
         .tabs
         .iter()
         .enumerate()
         .flat_map(|(t, tab)| std::iter::once((t, None)).chain((0..tab.panes.len()).map(move |p| (t, Some(p)))))
-        .take(budget)
         .collect();
+    // Under a cut, the idle lines of previewed tabs with no pane go first,
+    // from the last, so a pane waiting on the user stays on screen.
+    let mut excess = shown.len().saturating_sub(budget);
+    let mut i = shown.len();
+    while excess > 0 && i > 0 {
+        i -= 1;
+        if entry.tabs[shown[i].0].panes.is_empty() {
+            shown.remove(i);
+            excess -= 1;
+        }
+    }
+    shown.truncate(budget);
     let last_tab = shown.last().map(|&(t, _)| t);
     shown
         .iter()

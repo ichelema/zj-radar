@@ -3972,6 +3972,28 @@ fn clipped_peer_tree_ends_on_an_elbow() {
 }
 
 #[test]
+fn a_cut_peer_tree_drops_idle_preview_tabs_before_a_waiting_pane() {
+    use crate::sessions::SummaryTab;
+    let mut peer = peer_with_tree("p", 1, 1);
+    let idle = |t: usize| SummaryTab {
+        position: t,
+        name: format!("idle{t}"),
+        focus_pane: Some(t as u32),
+        ..Default::default()
+    };
+    let mut tabs: Vec<SummaryTab> = (0..6).map(idle).collect();
+    tabs.append(&mut peer.tabs);
+    tabs.push(idle(7));
+    peer.tabs = tabs;
+    let text: Vec<String> =
+        render_peer_children(&peer, 4, &ro(36, 0)).iter().map(|l| super::test_util::grid(&l.text, 36)).collect();
+    assert_eq!(text.len(), 4, "{text:?}");
+    assert!(text[0].contains("idle0") && text[1].contains("idle1"), "the first idle tabs keep their place: {text:?}");
+    assert!(text[2].starts_with("  └ ") && text[2].contains("t0"), "{text:?}");
+    assert!(text[3].contains("a0.0"), "the agent's pane stays on screen: {text:?}");
+}
+
+#[test]
 fn peer_tree_never_squeezes_local_tabs_ledger_or_footer() {
     // The review repro: 40-line rail, a peer with 10 tabs × 3 agents (40 tree
     // lines). The peer tree must only take what the local cards and the
