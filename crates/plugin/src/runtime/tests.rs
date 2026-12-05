@@ -992,6 +992,36 @@ fn previews_are_asked_only_on_expand_reveal_or_an_unexplained_push() {
 }
 
 #[test]
+fn autocompact_false_on_the_config_pipe_expands_the_peers_and_asks_their_previews() {
+    let mut rt = tree_rail();
+    assert!(!rt.render(100, 80).contains("review-pane"), "setup: the peer starts collapsed");
+    let off = rt.config_pipe(r#"{"autocompact":false}"#);
+    assert!(off.render, "the flip repaints");
+    assert_eq!(preview_requests(&off), ["zeta"], "a peer it expands asks like a reveal");
+    assert!(rt.render(100, 80).contains("review-pane"), "the peer shows its tree");
+    assert!(preview_requests(&rt.config_pipe(r#"{"autocompact":false}"#)).is_empty(), "no change, no ask");
+
+    assert_eq!(fold_broadcast(rt.mouse_click(4, 0)).0, ("zeta".to_string(), false), "the button still collapses");
+    assert!(!rt.render(100, 80).contains("review-pane"));
+}
+
+#[test]
+fn with_autocompact_off_a_fresh_rail_shows_and_asks_for_the_peer_it_came_from() {
+    // A click on another session's tab moves the client there: that session's
+    // rails load fresh, and the session left behind arrives as a peer.
+    let mut rt = runtime_with_granted_permission();
+    rt.config.session_tree = true;
+    rt.config.autocompact = false;
+    rt.tabs_changed(vec![tab(0, "team", false)]);
+    let push = rt.global_attention_changed(vec![fresh(
+        r#"{"session_name":"zeta","running":0,"attention":1,
+            "tabs":[{"position":0,"name":"api","panes":[{"pane_id":7,"kind":"claude","status":"pending","label":"review-pane"}]}]}"#,
+    )]);
+    assert_eq!(preview_requests(&push), ["zeta"], "no click will expand it: its first push asks");
+    assert!(rt.render(100, 80).contains("review-pane"), "it starts expanded");
+}
+
+#[test]
 fn a_mini_rail_never_asks_for_previews() {
     let mut mini = tree_rail();
     mini.config.mini = true;

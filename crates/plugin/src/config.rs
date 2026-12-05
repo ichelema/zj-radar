@@ -146,6 +146,9 @@ pub struct Config {
     /// and agent rows under its heading (`render::render_peer_children`).
     /// Opt-in: off keeps the compact one-line-per-session badge.
     pub session_tree: bool,
+    /// With `session_tree` on, start every peer collapsed (`▸`) until a fold
+    /// says otherwise. Off, every session without a fold starts expanded.
+    pub autocompact: bool,
     /// Show the current Zellij input mode flush right on the footer tally
     /// line (`render::footer_tally`). Opt-in: off renders and repaints
     /// exactly as if the mode were unknown, and a mode change costs nothing.
@@ -179,6 +182,7 @@ impl Default for Config {
             task_lines: TaskLines::default(),
             ledger: true,
             session_tree: false,
+            autocompact: true,
             show_mode: false,
             spinner_fps: DEFAULT_SPINNER_FPS,
             border: Border::default(),
@@ -261,6 +265,7 @@ config_fields! {
     header:              "header"              => parse_bool,
     ledger:              "ledger"              => parse_bool,
     session_tree:        "session_tree"        => parse_bool,
+    autocompact:         "autocompact"         => parse_bool,
     show_mode:           "show_mode"           => parse_bool,
     spinner_fps:         "spinner_fps"         => parse_fps,
 }
@@ -559,6 +564,16 @@ mod tests {
         assert!(!Config::default().session_tree);
         assert!(Config::from_map(&map(&[("session_tree", "true")])).session_tree);
         assert!(!Config::from_map(&map(&[("session_tree", "garbage")])).session_tree);
+    }
+
+    #[test]
+    fn autocompact_defaults_on() {
+        assert!(Config::default().autocompact);
+        assert!(!Config::from_map(&map(&[("autocompact", "false")])).autocompact);
+        assert!(Config::from_map(&map(&[("autocompact", "garbage")])).autocompact);
+        let mut c = Config::default();
+        c.apply_overrides(&map(&[("autocompact", "false")]));
+        assert!(!c.autocompact);
     }
 
     #[test]

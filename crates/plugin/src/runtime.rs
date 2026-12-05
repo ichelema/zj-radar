@@ -662,6 +662,7 @@ impl PluginRuntime {
     pub(crate) fn load(&mut self, config: config::Config) -> Outcome {
         self.config = config;
         self.sessions.set_show_trees(self.config.session_tree);
+        self.sessions.set_autocompact(self.config.autocompact);
         // Load's single clock capture, stored eagerly (and reused by the arm
         // below, keeping one "now" per event).
         self.last_now_epoch_s = crate::clock::now_epoch_s();
@@ -1429,6 +1430,7 @@ impl PluginRuntime {
     /// for an expanded peer whose cached preview these items contradict.
     pub(crate) fn global_attention_changed(&mut self, peers: Vec<SessionSummary>) -> Outcome {
         self.sessions.set_show_trees(self.config.session_tree);
+        self.sessions.set_autocompact(self.config.autocompact);
         let change = RadarChange { render: self.sessions.update_global(peers), ..RadarChange::default() };
         let mut effects = Vec::new();
         self.ask_previews(PreviewTrigger::Push, &mut effects);
@@ -1506,6 +1508,11 @@ impl PluginRuntime {
         // Display-only now (peers always publish trees): just re-derive the
         // badge; `force_render` below repaints.
         self.sessions.set_show_trees(self.config.session_tree);
+        // Peers `autocompact false` just expanded ask like a reveal of them.
+        let mut effects = Vec::new();
+        if self.sessions.set_autocompact(self.config.autocompact) {
+            self.ask_previews(PreviewTrigger::Reveal, &mut effects);
+        }
         let renames = self.radar.recompute_renames(self.config.naming);
         let change = RadarChange {
             render: true,
@@ -1515,7 +1522,7 @@ impl PluginRuntime {
             force_render: true,
             ..RadarChange::default()
         };
-        self.project(vec![], change, crate::clock::now_epoch_s())
+        self.project(effects, change, crate::clock::now_epoch_s())
     }
 
     /// The ledger the rail draws: empty when `ledger false`. The ring is still
