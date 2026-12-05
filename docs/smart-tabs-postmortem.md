@@ -124,8 +124,9 @@ crystallizes *why* — these are constraints to preserve, not just happy acciden
     most one request in flight per peer. The call count is bounded by clicks, tab switches
     and peer structure changes, not by output or ticks. The decision is the pure
     `Sessions::preview_requests`; the call is isolated to `lib.rs`
-    (`Effect::RequestSessionPreview`). The price is staleness: a change that touches only
-    all-idle tabs (one opened, closed or renamed) shows at the next request.
+    (`Effect::RequestSessionPreview`). The price is staleness: a tab opened, closed, renamed
+    or moved without an item the cached list cannot place (an all-idle tab, or a tab closed
+    together with its items) shows at the next request.
 - **The one-shot timer must stay event-gated, and its cadence must match the reason.** zj-radar
   arms the 1 Hz *Fast* cadence only while there is *animating* work (a `Running` glyph that
   spins) or an un-carried completion edge still to settle — a backgrounded

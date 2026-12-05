@@ -3903,6 +3903,7 @@ fn peer_with_tree(name: &str, tabs: usize, agents: usize) -> BadgeEntry {
                     ..Default::default()
                 })
                 .collect(),
+            focus_pane: None,
         })
         .collect();
     peer
@@ -3921,6 +3922,7 @@ fn peer_session_tree_lists_tabs_and_agents_with_tab_targets() {
             label: "reviewing CI".into(),
             ..Default::default()
         }],
+        focus_pane: None,
     }];
     let lines = render_peer_children(&peer, usize::MAX, &ro(36, 18));
     assert_eq!(lines.len(), 2);
@@ -3944,7 +3946,8 @@ fn peer_lines_with_pane_ids_focus_the_pane_not_a_tab() {
         status: "pending".into(),
         label: label.into(),
     };
-    peer.tabs = vec![SummaryTab { position: 0, name: "t".into(), panes: vec![pane(9, "a"), pane(4, "b")] }];
+    peer.tabs =
+        vec![SummaryTab { position: 0, name: "t".into(), panes: vec![pane(9, "a"), pane(4, "b")], focus_pane: None }];
     let targets: Vec<(Option<u32>, Option<usize>)> = render_peer_children(&peer, usize::MAX, &ro(36, 18))
         .iter()
         .map(|l| l.target.as_ref().map(|t| (t.pane_id, t.session_tab_position())).unwrap())
@@ -4058,11 +4061,17 @@ fn peer_with_every_pane(name: &str) -> BadgeEntry {
     };
     let mut peer = badge_entry(name, false, 0, 0, None, false);
     peer.tabs = vec![
-        SummaryTab { position: 0, name: "edit".into(), panes: vec![pane(1, "other", "idle", "~/src")] },
+        SummaryTab {
+            position: 0,
+            name: "edit".into(),
+            panes: vec![pane(1, "other", "idle", "~/src")],
+            focus_pane: None,
+        },
         SummaryTab {
             position: 1,
             name: "build".into(),
             panes: vec![pane(2, "pi", "done", "done: fixed"), pane(3, "command", "running", "cargo run")],
+            focus_pane: None,
         },
     ];
     peer

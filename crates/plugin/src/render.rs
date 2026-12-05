@@ -1822,11 +1822,12 @@ fn render_peer_children(entry: &BadgeEntry, budget: usize, opts: &RenderOpts) ->
         .enumerate()
         .map(|(i, &(t, pane))| {
             let tab = &entry.tabs[t];
-            // A pane id (a tab line takes its first pane's) focuses that pane
-            // in the peer; only without one does the tab position steer.
+            // A pane id (a tab line takes its first pane's, or its previewed
+            // first pane's) focuses that pane in the peer; only without one
+            // does the tab position steer.
             let pane_id = match pane {
                 Some(p) => tab.panes[p].pane_id,
-                None => tab.panes.first().and_then(|p| p.pane_id),
+                None => tab.panes.first().and_then(|p| p.pane_id).or(tab.focus_pane),
             };
             let tab_position = if pane_id.is_some() { None } else { Some(tab.position) };
             let target = RailTarget { pane_id, ..RailTarget::for_session(entry.name.clone(), tab_position) };

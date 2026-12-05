@@ -240,7 +240,7 @@ impl PeerSession {
                     let tab = SummaryTab {
                         position: tabs.len(),
                         name: sanitize(&item.tab_name, MAX_LABEL_CHARS),
-                        panes: vec![],
+                        ..SummaryTab::default()
                     };
                     tabs.push((item.tab_id, tab));
                     tabs.len() - 1

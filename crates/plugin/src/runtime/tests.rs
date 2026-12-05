@@ -942,16 +942,22 @@ fn an_expanded_peer_lists_its_idle_tabs_from_the_preview() {
     assert_eq!(preview_requests(&click), ["zeta"], "the expand asks for the peer's tabs");
     assert!(!rt.render(100, 80).contains("shell-only"), "the items' tree until the answer");
 
-    let answer = rt.session_preview("zeta", zeta_preview(&[("shell-only", &[3]), ("api", &[7])]));
+    let answer =
+        rt.session_preview("zeta", zeta_preview(&[("shell-only", &[3]), ("api", &[7]), ("plugins-only", &[])]));
     assert!(answer.render, "the answer repaints");
     let ansi = rt.render(100, 80);
     let at = |needle: &str| ansi.find(needle).unwrap_or_else(|| panic!("{needle:?} missing: {ansi:?}"));
     assert!(at("shell-only") < at("api") && at("api") < at("review-pane"), "Zellij's order: {ansi:?}");
-    // Lines: 4 "zeta" heading, 5 the idle tab, 6 "api", 7 its pane.
+    // Lines: 4 "zeta" heading, 5 the idle tab, 6 "api", 7 its pane, 8 the plugin-only tab.
     assert_eq!(
         rt.mouse_click(5, 4).effects,
-        vec![Effect::SwitchSession { name: "zeta".into(), tab_position: Some(0), pane_id: None }],
-        "an idle tab has no pane to focus: its Zellij position steers"
+        vec![Effect::SwitchSession { name: "zeta".into(), tab_position: None, pane_id: Some(3) }],
+        "an idle tab focuses its previewed first pane, so a moved tab still lands right"
+    );
+    assert_eq!(
+        rt.mouse_click(8, 4).effects,
+        vec![Effect::SwitchSession { name: "zeta".into(), tab_position: Some(2), pane_id: None }],
+        "a tab with no terminal pane falls back to its Zellij position"
     );
     assert!(rt.session_preview("zeta", None).render, "a failed answer goes back to the items' tree");
     assert!(!rt.render(100, 80).contains("shell-only"));

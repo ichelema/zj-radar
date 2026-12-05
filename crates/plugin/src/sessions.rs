@@ -95,7 +95,12 @@ fn merge(items: &[SummaryTab], preview: &[PreviewTab]) -> Vec<SummaryTab> {
     let mut tabs: Vec<SummaryTab> = preview
         .iter()
         .enumerate()
-        .map(|(position, t)| SummaryTab { position, name: t.name.clone(), panes: Vec::new() })
+        .map(|(position, t)| SummaryTab {
+            position,
+            name: t.name.clone(),
+            panes: Vec::new(),
+            focus_pane: t.pane_ids.first().copied(),
+        })
         .collect();
     for tab in items {
         for pane in &tab.panes {
@@ -110,7 +115,7 @@ fn merge(items: &[SummaryTab], preview: &[PreviewTab]) -> Vec<SummaryTab> {
                 None => match tabs[preview.len()..].iter().position(|t| t.name == tab.name) {
                     Some(i) => preview.len() + i,
                     None if tabs.len() < MAX_TABS => {
-                        tabs.push(SummaryTab { position: tabs.len(), name: tab.name.clone(), panes: Vec::new() });
+                        tabs.push(SummaryTab { position: tabs.len(), name: tab.name.clone(), ..SummaryTab::default() });
                         tabs.len() - 1
                     }
                     None => continue,
@@ -149,6 +154,9 @@ pub(crate) struct SummaryTab {
     pub position: usize,
     pub name: String,
     pub panes: Vec<SummaryPane>,
+    /// A previewed tab's first terminal pane: where a click on a tab with no
+    /// listed pane lands, so a tab moved since the preview still lands right.
+    pub focus_pane: Option<u32>,
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]

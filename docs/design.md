@@ -827,16 +827,19 @@ every previewed tab in Zellij's order, `position` its Zellij position. Items
 land in a tab by pane id (that tab takes the item's newer name), else by tab
 name; an item in neither (a tab newer than the list) gets a tab of its own
 after the previewed ones. Rows and states stay the items': a tab with no
-item shows as one idle line, and a click on it switches to that tab by
-position. Counts never read the list. A failed answer (an error, a timeout,
+item shows as one idle line, and a click on it focuses the tab's first
+previewed terminal pane (`SummaryTab::focus_pane`), so a tab moved since the
+preview still lands right. Counts never read the list. A failed answer (an error, a timeout,
 or no tab) drops the cache, and the tree is the items' alone again; a
 collapse keeps it, so the next expand shows it at once and asks for a fresh
 one. A peer that leaves `GlobalAttentionUpdate` loses its cache, and a late
 answer for it is dropped.
 
-The limit is staleness: a change that touches only all-idle tabs (one
-opened, closed or renamed) moves no item, so it shows at the next request (an
-expand, a reveal, or a push the list cannot explain).
+The limit is staleness: a push asks again only for an item the list cannot
+place. A tab opened, closed, renamed or moved without such an item (an
+all-idle tab, or a tab closed together with its items) shows at the next
+request (an expand, a reveal, or a push the list cannot explain); until then
+a closed tab still lists as idle.
 
 **Why not `SessionUpdate`.** At the pinned Zellij rev, `SessionUpdate`'s peer
 list is refreshed only on request: a plugin calling the blocking
@@ -860,9 +863,10 @@ pending cycle selection renders bold.
 **Switching.** A click on a peer line, or a cycle commit, emits
 `Effect::SwitchSession`. Peer tab positions from items are ordinals, not
 Zellij positions, so the arrival focus is the first pane waiting on the user,
-by pane id (`switch_session_with_focus`). Only an idle tab from a peer
-preview, which has no pane to focus, steers by its Zellij position (the glue
-adds one: Zellij's is 1-based there).
+by pane id (`switch_session_with_focus`). An idle tab from a peer preview
+focuses its first previewed terminal pane; only a previewed tab with no
+terminal pane steers by its Zellij position (the glue adds one: Zellij's is
+1-based there).
 
 **Cycling.** `session-next` / `session-prev` on the `cmd.v1` pipe advance a
 highlight through the shared order, wrapping. A tap
