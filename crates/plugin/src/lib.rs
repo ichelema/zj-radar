@@ -242,19 +242,13 @@ impl State {
                     mark_session_pane_seen(&session, PaneId::Terminal(pane_id));
                 }
                 Effect::SetCollapsed(collapsed) => set_self_collapsed(collapsed),
-                // The child inherits the server's environment (ZELLIJ_SESSION_NAME),
-                // so the bare `zellij pipe` reaches this session; no plugin url
-                // means a broadcast to every rail. Its result is not read.
-                Effect::BroadcastSidebarToggle => run_command(
-                    &["zellij", "pipe", "--name", CMD_PIPE, "--", "sidebar-toggle"],
-                    BTreeMap::from([("zj_radar".to_string(), "sidebar-toggle".to_string())]),
-                ),
+                Effect::BroadcastSidebarToggle => broadcast_cmd("sidebar-toggle", "sidebar-toggle"),
+                Effect::BroadcastSessionFold { name, expanded, at_ms } => {
+                    broadcast_cmd(&control::Verb::session_fold(&name, expanded, at_ms), "session-fold")
+                }
                 Effect::BroadcastGrantReady { now } => {
                     let verb = if now { "grant-ready-now" } else { "grant-ready" };
-                    run_command(
-                        &["zellij", "pipe", "--name", CMD_PIPE, "--", verb],
-                        BTreeMap::from([("zj_radar".to_string(), verb.to_string())]),
-                    )
+                    broadcast_cmd(verb, verb)
                 }
                 Effect::ArmGrantWait(ms) => set_timeout(ms as f64 / 1000.0),
                 Effect::WatchSession { selectable } => {
@@ -342,6 +336,19 @@ impl State {
 #[cfg(target_arch = "wasm32")]
 fn client_tab() -> Option<usize> {
     get_focused_pane_info().ok().map(|(tab_id, _)| tab_id)
+}
+
+/// Send one `cmd.v1` payload to every rail of this session. The child
+/// inherits the server's environment (ZELLIJ_SESSION_NAME), so the bare
+/// `zellij pipe` reaches this session; no plugin url means a broadcast to
+/// every rail. The payload rides as one argv item after `--`: no shell, no
+/// flag. Its result is not read; `tag` only marks the run's context.
+#[cfg(target_arch = "wasm32")]
+fn broadcast_cmd(payload: &str, tag: &str) {
+    run_command(
+        &["zellij", "pipe", "--name", CMD_PIPE, "--", payload],
+        BTreeMap::from([("zj_radar".to_string(), tag.to_string())]),
+    );
 }
 
 /// Zellij's attention status in the rail's vocabulary. Muted panes read Idle.
@@ -522,6 +529,7 @@ impl ZellijPlugin for State {
                                         pane_id,
                                         tab_id: item.tab_id,
                                         tab_name: item.tab_name,
+                                        pane_title: item.pane_title,
                                         attention: native_attention(item.attention),
                                     }),
                                     PaneId::Plugin(_) => None,

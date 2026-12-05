@@ -39,7 +39,7 @@ the field as it was, so a typo never resets a setting.
 | `spinner_fps` | `1`–`10` | `4` | Frames per second of the working spinner on the visible rail. `1` steps once a second (the pre-0.9 pace). Each frame repaints the rail; hidden tabs and rows running past 10 minutes (whose spinner eases to a slow blink) never animate faster than once a second. |
 | `task_lines` | `lines` · `count` · `off` | `lines` | How an agent's background tasks show: a `┊` line per task, only a `+N` count on the agent's row, or nothing. See [`using.md`](using.md). |
 | `ledger` | `true` · `false` | `true` | Show the `─ earlier ─` list of recent completions. `false` shows only live panes; history is still recorded, so `true` brings it back. See [`using.md`](using.md). |
-| `session_tree` | `true` · `false` | `false` | Draw peer sessions' tab trees on this rail (off keeps one line per session). See [`using.md`](using.md#cross-session-badge). |
+| `session_tree` | `true` · `false` | `false` | Draw peer sessions' tab trees on this rail, each session line with a `▸`/`▾` button that expands or collapses it (off keeps one line per session). See [`using.md`](using.md#cross-session-badge). |
 | `border` | `right` · `left` · `none` | `right` | Draw a one-column `│` separator on that edge of the rail, full height. Zellij cannot frame one side of a pane, so the rail draws it in its own last (or first) column and lays out its content one column narrower. Use `left` when the sidebar sits on the right of the tab. A pane under 4 columns draws no border. |
 | `mini` | `true` · `false` | `false` | This pane is the 5-column mini rail. Set it on the mini rail's layout pane, not on the alias: `pane size=5 borderless=true { plugin location="radar" { mini true } }`. Read once at load; `config.v1` cannot change it. See note 3. |
 
@@ -170,6 +170,10 @@ Unknown verbs are ignored. Both pipes are inert until the sidebar has been
 granted permissions, except the internal verbs `grant-ready` and
 `grant-ready-now`: a full rail sends one of them once it holds the grant, and
 each mini rail then asks for its own (see
-[design](design.md#5-plugin--zellij-wiring)). Do not bind them. The `✓` mouse
-gesture is described in
+[design](design.md#5-plugin--zellij-wiring)). Do not bind them. Two more
+internal verbs carry the click time in milliseconds and a session name:
+`session-expand <at_ms> <name>` and `session-collapse <at_ms> <name>`. A rail
+sends one when you click a `▸`/`▾` session button, and every rail of the
+session, in every tab and for every client, takes the same fold, ignoring a
+fold older than the last one it applied. The `✓` mouse gesture is described in
 [`using.md`](using.md#mouse).

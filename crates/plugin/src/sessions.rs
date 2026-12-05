@@ -12,6 +12,8 @@
 //! and `cycle()` (what Alt+[/] steps through): every session, the current
 //! one included, by name only, ignoring case.
 
+use std::collections::BTreeMap;
+
 use crate::radar_state::Direction;
 use crate::status::Status;
 
@@ -19,8 +21,8 @@ pub(crate) const MAX_TABS: usize = 64;
 pub(crate) const MAX_PANES_PER_TAB: usize = 16;
 pub(crate) const MAX_LABEL_CHARS: usize = 96;
 
-/// The badge's one rule, for this session's row and every peer: a pane counts,
-/// and has a peer-tree row, unless it is Idle (a muted pane arrives Idle) or a
+/// The badge's counting rule, for this session's row and every peer: a pane
+/// counts unless it is Idle (a muted pane arrives Idle) or a
 /// running shell command, which may run for hours (a dev server, a long build).
 /// Zellij reports outward by nearly the same rule (`host_program_status`);
 /// there a running `zellij run` pane still counts, here it is a command.
@@ -89,6 +91,9 @@ pub(crate) struct BadgeEntry {
     pub attention_pane_id: Option<u32>,
     pub is_current: bool,
     pub selected: bool,
+    /// Folded by its `▸`/`▾` button: a peer shows no tree, the current
+    /// session no local cards. Always false with `session_tree` off.
+    pub collapsed: bool,
     pub tabs: Vec<SummaryTab>,
 }
 
@@ -145,6 +150,12 @@ pub(crate) struct Sessions {
     /// render key — so a peer's label edges never repaint a rail that
     /// doesn't draw them.
     show_trees: bool,
+    /// Each session's `▸`/`▾` state, by name, once set by a click or a
+    /// `session-expand`/`session-collapse` verb; unset, peers start collapsed
+    /// and the current session expanded. Memory only: every rail of the
+    /// session converges through the broadcast verb. Each state keeps the
+    /// click time it came from, so a late older fold cannot undo a newer one.
+    expanded: BTreeMap<String, (bool, u64)>,
 }
 
 impl Sessions {
@@ -153,6 +164,21 @@ impl Sessions {
     pub(crate) fn update_global(&mut self, peers: Vec<SessionSummary>) -> bool {
         let before = self.badge();
         self.peers = peers;
+        let own = self.own.as_ref().map(|o| o.session_name.as_str());
+        let live = |name: &str| own == Some(name) || self.peers.iter().any(|p| p.session_name == name);
+        self.expanded.retain(|name, _| live(name));
+        self.badge() != before
+    }
+
+    /// Expand or collapse one session's entry (`▸`/`▾`) as of the click at
+    /// `at_ms`; a fold older than the one applied last is dropped. Returns
+    /// whether the badge changed.
+    pub(crate) fn set_expanded(&mut self, name: &str, on: bool, at_ms: u64) -> bool {
+        if self.expanded.get(name).is_some_and(|&(_, last)| last > at_ms) {
+            return false;
+        }
+        let before = self.badge();
+        self.expanded.insert(name.to_string(), (on, at_ms));
         self.badge() != before
     }
 
@@ -258,18 +284,27 @@ impl Sessions {
         let selected_name = self.selection.as_ref().map(|sel| sel.name.as_str());
         order
             .into_iter()
-            .map(|s| BadgeEntry {
-                name: s.summary.session_name.clone(),
-                running: s.summary.running,
-                attention: s.summary.attention,
-                attention_tab_position: s.summary.attention_tab_position,
-                attention_pane_id: attention_pane(s.summary),
-                is_current: s.is_current,
-                selected: selected_name == Some(s.summary.session_name.as_str()),
-                // The current session's own tree never renders (its tabs are
-                // the local cards); peer trees only when shown. A peer's tree
-                // already holds only [`reported`] panes (`PeerSession::summary`).
-                tabs: if s.is_current || !self.show_trees { Vec::new() } else { s.summary.tabs.clone() },
+            .map(|s| {
+                let name = s.summary.session_name.as_str();
+                let collapsed = self.show_trees && !self.expanded.get(name).map_or(s.is_current, |&(on, _)| on);
+                BadgeEntry {
+                    name: name.to_string(),
+                    running: s.summary.running,
+                    attention: s.summary.attention,
+                    attention_tab_position: s.summary.attention_tab_position,
+                    attention_pane_id: attention_pane(s.summary),
+                    is_current: s.is_current,
+                    selected: selected_name == Some(name),
+                    collapsed,
+                    // The current session's own tree never renders (its tabs are
+                    // the local cards); peer trees only when shown and expanded,
+                    // so a collapsed peer's tree edges never repaint the rail.
+                    tabs: if s.is_current || !self.show_trees || collapsed {
+                        Vec::new()
+                    } else {
+                        s.summary.tabs.clone()
+                    },
+                }
             })
             .collect()
     }
@@ -388,14 +423,65 @@ mod tests {
     }
 
     #[test]
-    fn shown_peer_trees_keep_every_summary_pane() {
+    fn expanded_peer_trees_keep_every_summary_pane() {
         let mut s = Sessions::default();
         s.update_global(vec![peer_with_tree("one")]);
         assert!(s.set_show_trees(true), "turning trees on changes the badge");
+        assert!(s.set_expanded("alpha", true, 1), "expanding a peer shows its tree");
         let entry = s.badge().into_iter().find(|e| e.name == "alpha").unwrap();
         let kinds: Vec<&str> = entry.tabs[0].panes.iter().map(|p| p.kind.as_str()).collect();
-        assert_eq!(kinds, ["claude", "test"], "the summary already applied `reported`; the badge drops nothing");
-        assert!(s.update_global(vec![peer_with_tree("two")]), "with trees on, label edges repaint");
+        assert_eq!(kinds, ["claude", "test"], "the badge drops nothing from the summary's tree");
+        assert!(s.update_global(vec![peer_with_tree("two")]), "an expanded tree's label edges repaint");
+    }
+
+    #[test]
+    fn peers_start_collapsed_and_the_current_session_expanded() {
+        let mut s = Sessions::default();
+        s.set_show_trees(true);
+        s.set_own(own("work"));
+        s.update_global(vec![peer_with_tree("one")]);
+        let folds: Vec<(String, bool)> = s.badge().into_iter().map(|e| (e.name, e.collapsed)).collect();
+        assert_eq!(folds, [("alpha".to_string(), true), ("work".to_string(), false)]);
+        assert!(s.badge()[0].tabs.is_empty(), "a collapsed peer carries no tree");
+        assert!(!s.update_global(vec![peer_with_tree("two")]), "a collapsed tree's edges must not repaint");
+
+        assert!(s.set_expanded("work", false, 1), "the current session folds its cards");
+        assert!(s.badge()[1].collapsed);
+        assert!(!s.set_expanded("work", false, 2), "the same state again is no change");
+        assert!(s.set_expanded("alpha", true, 3));
+        assert!(!s.badge()[0].collapsed && !s.badge()[0].tabs.is_empty());
+    }
+
+    #[test]
+    fn a_late_older_fold_cannot_undo_a_newer_one() {
+        let mut s = Sessions::default();
+        s.set_show_trees(true);
+        s.update_global(vec![peer_with_tree("one")]);
+        // A double click: expand at 10, collapse at 20; the broadcasts land reversed.
+        assert!(!s.set_expanded("alpha", false, 20), "already collapsed");
+        assert!(!s.set_expanded("alpha", true, 10), "the older expand is dropped");
+        assert!(s.badge()[0].collapsed, "the last click wins");
+        assert!(s.set_expanded("alpha", true, 20), "a fold as new as the last applies");
+    }
+
+    #[test]
+    fn nothing_is_collapsed_with_trees_off() {
+        let mut s = Sessions::default();
+        s.set_own(own("work"));
+        s.update_global(vec![peer_with_tree("one")]);
+        assert!(!s.set_expanded("work", false, 1), "with trees off a fold changes nothing on screen");
+        assert!(s.badge().iter().all(|e| !e.collapsed && e.tabs.is_empty()));
+    }
+
+    #[test]
+    fn a_vanished_session_forgets_its_fold() {
+        let mut s = Sessions::default();
+        s.set_show_trees(true);
+        s.update_global(vec![peer_with_tree("one")]);
+        s.set_expanded("alpha", true, 1);
+        s.update_global(vec![]);
+        s.update_global(vec![peer_with_tree("one")]);
+        assert!(s.badge()[0].collapsed, "a session that comes back starts collapsed again");
     }
 
     fn own(name: &str) -> SessionSummary {

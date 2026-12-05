@@ -144,6 +144,9 @@ the remote directory's name.
   limits apply to it: a session saved in mini mode does not resurrect, and a
   directional split can move the rails
   ([troubleshooting](troubleshooting.md#a-resurrected-session-has-no-rails-or-panes-mini-rail)).
+- **Click `▸` / `▾`** at the start of a session line, with
+  `session_tree true`, to expand or collapse that session
+  ([cross-session badge](#cross-session-badge)).
 - Right-click does nothing yet: Zellij does not deliver right-clicks to
   plugins ([zellij#5350](https://github.com/zellij-org/zellij/issues/5350)).
 
@@ -185,8 +188,20 @@ it sorts after.
   you if it has one.
 - **`session_tree true`** ([configuration](configuration.md#options)) expands
   the badge into a tree, in the same name order. Your session's line heads
-  your own tabs; each other session sits in its place with the tabs and panes it counts, plus its finished ones;
-  idle, muted, and running shell-command panes have no row. A tree lists at
+  your own tabs; each other session sits in its place. Every session line
+  starts with a fold button, `▸` (collapsed) or `▾` (expanded), in place of
+  the `•` marker; your own button stays in the accent color. Click the
+  button to expand or collapse that session; click the name to switch, as
+  before. Other sessions start collapsed and yours expanded. An expanded
+  session lists, by tab, every pane Zellij reports for it with its status:
+  agents, finished panes, failed and running shell commands, and the idle
+  panes Zellij remembers or watches. A pane with no status text shows its
+  title. Zellij does not report idle panes it never saw active, so a tab of
+  plain idle shells has no row. The counts on the line do not change.
+  Collapsing your own session hides your tab cards (and the `+N idle` line);
+  the header, the ledger, and the footer stay. The fold state is shared by
+  every rail of the session, so a tab switch shows the same state; it lives
+  in memory, and a tab opened later starts from the defaults. A tree lists at
   most 16 panes per tab and 64 tabs. Click
   a peer pane row to switch there and focus that pane; a peer tab row focuses
   its first listed pane. Peer rows only use the height left after your local

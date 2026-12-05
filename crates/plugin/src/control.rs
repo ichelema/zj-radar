@@ -1,15 +1,18 @@
 //! The `zj_radar.cmd.v1` imperative command vocabulary.
 //!
 //! Verbs arrive as bare strings on the command pipe (typically from a Zellij
-//! `MessagePlugin` keybind). Unknown verbs are `None` — the caller treats that
-//! as a silent no-op, matching the radar's "parsing never fails" stance.
+//! `MessagePlugin` keybind); the internal `session-expand`/`session-collapse`
+//! carry a click time and a session name after the verb. Unknown verbs are
+//! `None` — the caller treats that as a silent no-op, matching the radar's
+//! "parsing never fails" stance.
 
-/// The imperative-command pipe. Payload is a single bare verb string;
-/// breaking the verb vocabulary means a new name.
+/// The imperative-command pipe. Payload is a single bare verb string (plus a
+/// click time and a session name for the two fold verbs); breaking the verb
+/// vocabulary means a new name.
 pub(crate) const CMD_PIPE: &str = "zj_radar.cmd.v1";
 
 /// A parsed command verb.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) enum Verb {
     AttentionNext,
     AttentionPrev,
@@ -22,12 +25,38 @@ pub(crate) enum Verb {
     /// Internal: `GrantReady` from a tab opened in a session at rest; the
     /// mini asks with no wait.
     GrantReadyNow,
+    /// Internal: a `▸`/`▾` click on one rail sets a session's fold on every
+    /// rail of this session (`Effect::BroadcastSessionFold`). The payload is
+    /// `session-expand <at_ms> <name>` or `session-collapse <at_ms> <name>`:
+    /// the final state, never a flip, so a repeat or the clicked rail's own
+    /// echo is a no-op. `at_ms` is the click's wall-clock time: two quick
+    /// clicks spawn two `zellij pipe` runs that may land in either order, and
+    /// a rail drops a fold older than the one it applied last.
+    SessionFold {
+        name: String,
+        expanded: bool,
+        at_ms: u64,
+    },
+}
+
+impl Verb {
+    /// The `session-expand`/`session-collapse` payload for one fold.
+    pub(crate) fn session_fold(name: &str, expanded: bool, at_ms: u64) -> String {
+        format!("{} {at_ms} {name}", if expanded { "session-expand" } else { "session-collapse" })
+    }
 }
 
 /// Parse a bare verb string. Trims surrounding whitespace; case-sensitive
 /// lowercase verbs. Returns `None` for unknown/empty input.
 pub(crate) fn parse(s: &str) -> Option<Verb> {
-    match s.trim() {
+    let s = s.trim();
+    for (verb, expanded) in [("session-expand ", true), ("session-collapse ", false)] {
+        let Some(rest) = s.strip_prefix(verb) else { continue };
+        let (at_ms, name) = rest.split_once(' ')?;
+        let at_ms = at_ms.parse().ok()?;
+        return (!name.is_empty()).then(|| Verb::SessionFold { name: name.to_string(), expanded, at_ms });
+    }
+    match s {
         "attention-next" => Some(Verb::AttentionNext),
         "attention-prev" => Some(Verb::AttentionPrev),
         "session-next" => Some(Verb::SessionNext),
@@ -65,6 +94,19 @@ mod tests {
     #[test]
     fn sidebar_toggle_verb_parses() {
         assert_eq!(parse("sidebar-toggle"), Some(Verb::SidebarToggle));
+    }
+
+    #[test]
+    fn session_fold_verbs_carry_the_click_time_and_the_session_name() {
+        let fold = |name: &str, expanded, at_ms| Some(Verb::SessionFold { name: name.into(), expanded, at_ms });
+        assert_eq!(parse("session-expand 12 alpha"), fold("alpha", true, 12));
+        assert_eq!(parse("session-collapse 7 my work\n"), fold("my work", false, 7));
+        assert_eq!(parse(&Verb::session_fold("beta", true, 9)), fold("beta", true, 9), "the payload parses back");
+        assert_eq!(parse(&Verb::session_fold("beta", false, 9)), fold("beta", false, 9));
+        assert_eq!(parse("session-expand"), None, "a fold names its session");
+        assert_eq!(parse("session-expand 12"), None);
+        assert_eq!(parse("session-expand 12 "), None);
+        assert_eq!(parse("session-expand alpha"), None, "a fold carries its click time");
     }
 
     #[test]
