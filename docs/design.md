@@ -177,7 +177,8 @@ pane reads idle) into the rail's `Status`:
 - **Background tasks.** Child records with an `id` (except one that decided
   the status) become `BgTask`s, rendered as `┊` sub-lines under the pane
   line. They never feed the roll-up or the counts.
-- **Nothing to show.** An idle pane with no records has no observation.
+- **Nothing to show.** An idle pane with no records has no observation; it
+  still renders as an untracked idle line labelled by its title (§4.2).
 
 An unchanged status keeps its `last_change_tick`, so the spinner's ease and
 the rows memo hold across manifests. The pending wait tag and completion
@@ -199,14 +200,21 @@ pane → tab map. `rollup::roll_up` aggregates:
   then the most recent change wins.
 - **Focused pane:** `TabDisplay::focused_pane` is render-only. It paints the
   active tab's focused pane line on a brighter surface and feeds nothing else.
-- **Idle title fallback:** in a multi-pane tab (`rollup::is_multi_pane`, the
-  renderer's own rule), an Idle `Program` line with an empty message shows the
-  pane title, as a peer's tree does (§10). The title goes into the
+- **Every pane has a line (ICH-657):** a pane with no observation, or one
+  never active, becomes `PaneDisplay::Untracked`, drawn as an idle `Other`
+  line labelled by its title. The renderer draws one line per pane up to
+  `rollup::MAX_PANE_LINES`, then `+N more`; a tab's lone pane with a live
+  status and nothing to say is the one pane left without a line.
+- **Idle title fallback:** an Idle `Program` line with an empty message shows
+  the pane title, as a peer's tree does (§10). The title goes into the
   `PaneDisplay` only, never into the observation, so the ledger and the
-  primary detail never see it. A lone idle pane earns no line, so its title
-  stays out of the rows: Claude retitles its terminal often, and the rows-diff
-  render gate (§7) then sees no change and skips the repaint. Idle only, because a
-  working agent animates its title.
+  primary detail never see it. Idle only, because a working agent animates
+  its title.
+- **Titles past the cap:** Claude retitles its terminal often, and a title
+  in the rows makes the rows-diff render gate (§7) repaint. A pane past
+  `MAX_PANE_LINES` never draws, so `roll_up` keeps its title out of the rows
+  and its retitle repaints nothing. The gate does not know the layout, so a
+  pane of a tab folded into the `+N idle` strip still repaints on a retitle.
 
 A pane gone from the manifest loses its observation at once. If it showed a
 completion, the ledger files it under the tab it was last seen in (§9).
@@ -733,7 +741,8 @@ subscribes. `lib.rs` drops the current session and copies each peer into an
 - Items are the terminal panes with attention, with their tab id, tab name,
   pane title, and attention. Zellij lists every pane that is not idle, plus
   watched or remembered idle ones, without a cap. It never lists an idle pane
-  it never saw active, so a peer tab of plain idle shells has no row.
+  it never saw active, so the items alone miss a plain idle shell (the peer
+  preview below fills it in).
 - Zellij's own counts are dropped: they include running shell commands.
 
 **Counting rule.** `sessions::reported` decides for this session's row and
@@ -748,6 +757,8 @@ reports outward by nearly the same rule
 **Tree rule.** A peer's tree has a row for every item Zellij sent, counted or
 not: Idle panes and running shell commands included, each with its status.
 A row's label is the attention text, or the pane title when the text is empty.
+With a cached preview, every other terminal pane of the peer gets an idle row
+too (*Peer previews*, below).
 
 The rule reads the pane's status, and the two sides read it from different
 places. Peers carry Zellij's status only: `GlobalAttentionUpdate` has no OSC
@@ -784,8 +795,9 @@ above that heading; peers that sort after it follow the cards and the idle
 strip. Each peer's heading carries its tree. Peer rows are the lowest-priority lines on the rail:
 they get only the height left after the planned cards and the bottom region
 (footer, plus the ledger when present), so a large peer can never fold a local
-tab or push the ledger off. Under a cut, a peer tree drops the lines of its
-idle previewed tabs first, from the last, so a pane waiting on the user stays
+tab or push the ledger off. Under a cut, a peer tree drops its idle lines
+first, from the last: idle pane lines, then the lines of all-idle tabs, so a
+pane waiting on the user stays
 (`render_peer_children`).
 
 **Folds (`session_tree` on).** Every heading starts with a one-cell
@@ -824,9 +836,10 @@ list: `Effect::RequestSessionPreview` calls `get_session_preview`, which Zellij
 runs in a background job and answers with a `SessionPreview` event to the
 asking instance only (the event needs `ReadPaneContents`). The request names
 a tab index the peer has not, so the answer skips the ANSI dump of a pane
-(~25 KB measured) and still lists every tab with its pane ids, in Zellij's
-order (~1 ms measured on one machine). `PreviewTab::bounded` sanitizes the
-names and caps the tabs at `MAX_TABS`.
+(~25 KB measured) and still lists every tab with its panes (id, title, plugin
+or not), in Zellij's order (~1 ms measured on one machine).
+`PreviewTab::bounded` drops the plugin panes, sanitizes the tab names and the
+pane titles, and caps the tabs at `MAX_TABS`.
 
 `Sessions::preview_requests` decides when to ask, and nothing else asks
 (§1): the expand of a peer (its `▸` click, or a `session-expand` that changes
@@ -855,10 +868,15 @@ every previewed tab in Zellij's order, `position` its Zellij position. Items
 land in a tab by pane id (that tab takes the item's newer name), else by a
 tab name no other previewed tab shares; the rest of each item tab (a tab
 newer than the list) gets a tab of its own after the previewed ones, even
-past `MAX_TABS`, since item tabs are capped already. Rows and states stay the items': a tab with no
-item shows as one idle line, and a click on it focuses the tab's first
-previewed terminal pane (`SummaryTab::focus_pane`), so a tab moved since the
-preview still lands right. Counts never read the list. A failed answer (an error, a timeout,
+past `MAX_TABS`, since item tabs are capped already. A previewed tab lists
+its panes in the preview's order: a pane with an item keeps the item's row
+and state, and a pane with none gets an idle `Other` row labelled by its
+title (ICH-657); items placed by tab name follow. Over `MAX_PANES_PER_TAB`,
+these idle rows give way first, from the last. A click on a pane row
+switches to the peer and focuses that pane; a click on a tab line focuses the
+tab's first previewed terminal pane (`SummaryTab::focus_pane`), so a tab
+moved since the preview still lands right. The titles are as old as the
+cached list: a retitle sends no push, so it shows at the next request. Counts never read the list. A failed answer (an error, a timeout,
 or no tab) drops the cache, and the tree is the items' alone again; a
 collapse keeps it, so the next expand shows it at once and asks for a fresh
 one. A peer that leaves `GlobalAttentionUpdate` loses its cache, and a late
