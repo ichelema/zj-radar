@@ -28,5 +28,4 @@ Aggiornato il 2026-12-06. Questo file dice solo cosa fare nella prossima session
 
 ## Decisioni che servono all'utente
 
-- Togliere dai dotfiles chezmoi la riga `ledger false` di `~/.config/zellij/config.kdl`: il plugin ora la ignora.
 - La prossima issue.
