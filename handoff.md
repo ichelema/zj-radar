@@ -9,25 +9,29 @@ Aggiornato il 2026-12-06. Questo file dice solo cosa fare nella prossima session
   e di documentazione.
 - ICH-655, ICH-656 e ICH-657 sono Done e chiuse: nessun worktree di issue, nessun branch locale oltre `main`, nessuna
   PR aperta. Nessuna issue in corso.
+- Prossima issue scelta dall'utente: ICH-660 (Todo), rimozione del ledger `─ earlier ─` e dell'opzione `ledger`.
 - Ultima suite: la CI di `main` su `ad2a727` è verde (run `47603088487`). L'e2e di ICH-657 è 32/32 prima dei fix della
   review e non è stato rilanciato dopo; l'e2e di ICH-655 non è stato eseguito.
 - Produzione: la build release di `ce86231` sul PC e sulla VPS (2026-12-05). ICH-655, ICH-656 e ICH-657 non sono in
   produzione.
+- Hindsight: il retain `zj-radar-ich655-merge` è fallito (429 `credit_balance_exhausted` di OpenAI). I fatti di
+  ICH-655 sono in `memory/` (commit `7913991`, `b28f2c7`) e nel commento Linear della issue.
 
 ## Prossimo passo
 
 1. Se non li hai già fatti, esegui i passi 1–5 di «Come riprendere il lavoro» in [CLAUDE.md](CLAUDE.md).
-2. Scegli con l'utente la prossima issue ([memory/piano.md](memory/piano.md), «Ordine dei lavori»): cerca in Linear le
-   issue Todo e Backlog del progetto «Zj-radar» che non sono in Blocked, e i seguiti di
-   [memory/punti-aperti.md](memory/punti-aperti.md). Poi fai il recall sulla issue e proponi:
+2. Se il credito OpenAI è tornato, rifai il retain di ICH-655 con `document_id` `zj-radar-ich655-merge`: ricava il
+   `content` da PR #31, dal commento Linear di ICH-655 e dalle voci ICH-655 di `memory/`. Se il retain fallisce
+   ancora, dillo all'utente in una riga e prosegui.
+3. Fai il recall in Hindsight su ICH-660 (ledger, `ledger.rs`, `minute_tag`, `desired_cadence`, bottom region,
+   `rail-reference.md`), poi proponi all'utente il comando e fermati:
 
    ```text
-   /trinity:workflow:1_create-worktree main <ID>
+   /trinity:workflow:1_create-worktree main ICH-660
    ```
 
 ## Decisioni che servono all'utente
 
-- La prossima issue: la coda è vuota.
 - La messa in produzione del wasm e della CLI di `main` (ICH-655, ICH-656, ICH-657).
 - Se eseguire l'e2e su `main`: dopo i fix della review di ICH-657 non è stato rilanciato, e per ICH-655 non è mai
-  stato eseguito.
+  stato eseguito. ICH-660 chiede `just test-e2e` verde: il suo e2e coprirà anche `main`.
