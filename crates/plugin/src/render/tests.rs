@@ -2368,12 +2368,7 @@ fn snapshot_cards_two_idle_agents_show_their_titles() {
         pending_epoch_s: None,
         tasks: Default::default(),
     };
-    let pane = |id, title: &str| crate::rollup::TerminalPane {
-        id,
-        title: title.to_string(),
-        focused_in_tab: false,
-        floating: false,
-    };
+    let pane = |id, title: &str| crate::rollup::TerminalPane { title: title.into(), ..crate::test_fixtures::pane(id) };
     let panes = [pane(1, "Claude Code"), pane(2, "✳ Fix the rail")];
     let display = crate::rollup::roll_up(&panes, |_| Some(&idle_claude));
     let rows = vec![tab(1, "Trinity", display)];
