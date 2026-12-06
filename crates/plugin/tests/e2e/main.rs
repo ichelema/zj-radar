@@ -648,7 +648,7 @@ fn rendered_sidebar_paints_focused_card_with_text_and_tint() {
 /// working turn: Zellij reads the focused pane's completion as seen at once,
 /// so the card's pane line goes Idle (`○`, still carrying the message) — and
 /// no other row in the rail repeats it.
-fn assert_seen_completion_leaves_no_row(session_tag: &str, final_state: &str, final_msg: &str) {
+fn assert_seen_completion_leaves_no_other_row(session_tag: &str, final_state: &str, final_msg: &str) {
     let wasm = plugin_wasm_path();
     assert!(wasm.exists(), "Plugin wasm not found at {:?}", wasm);
 
@@ -667,13 +667,9 @@ fn assert_seen_completion_leaves_no_row(session_tag: &str, final_state: &str, fi
     // It finishes while the pane is still focused: the card's pane line
     // settles Idle with the message, and that is the only line carrying it.
     session.emit_program_status(&osc(final_state, final_msg));
-    let msg_lines = |s: &ZellijSession| {
-        let sidebar = sidebar_region(&s.screen(), 32);
-        sidebar.lines().filter(|l| l.contains(final_msg)).map(str::to_string).collect::<Vec<_>>()
-    };
     let only_the_idle_card_line = |s: &ZellijSession| {
-        let lines = msg_lines(s);
         let sidebar = sidebar_region(&s.screen(), 32);
+        let lines: Vec<&str> = sidebar.lines().filter(|l| l.contains(final_msg)).collect();
         lines.len() == 1 && lines[0].contains('○') && !sidebar.contains("turn in progress")
     };
     let settled = session.wait_until(Duration::from_secs(6), only_the_idle_card_line);
@@ -686,19 +682,19 @@ fn assert_seen_completion_leaves_no_row(session_tag: &str, final_state: &str, fi
     assert!(!repeated, "no other row may repeat the {final_state} message;\nsidebar:\n{sidebar}");
 }
 
-/// Behavior: a Done the user is WATCHING is seen at once and leaves no row.
+/// Behavior: a Done the user is WATCHING is seen at once and leaves no other row.
 #[test]
 #[ignore = "e2e: requires zellij + built wasm; run via `just test-e2e`"]
-fn focused_done_leaves_no_row() {
-    assert_seen_completion_leaves_no_row("zjr_recede", "done", "deployed");
+fn focused_done_leaves_no_other_row() {
+    assert_seen_completion_leaves_no_other_row("zjr_recede", "done", "deployed");
 }
 
 /// Behavior: an Error the user is watching is seen at once like a Done and
-/// leaves no row either.
+/// leaves no other row either.
 #[test]
 #[ignore = "e2e: requires zellij + built wasm; run via `just test-e2e`"]
-fn focused_error_leaves_no_row() {
-    assert_seen_completion_leaves_no_row("zjr_errstay", "error", "tests failed");
+fn focused_error_leaves_no_other_row() {
+    assert_seen_completion_leaves_no_other_row("zjr_errstay", "error", "tests failed");
 }
 
 /// THE headline interaction, end-to-end: a real mouse click on a tab's rail row
