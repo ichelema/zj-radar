@@ -5,6 +5,10 @@ si chiude, rimuovi la sua voce. Una issue nuova parte solo con la conferma dell'
 
 ## Seguiti delle issue
 
+- **ICH-660**: Slow si arma per l'età di un task anche dove non si vede (rail sotto 20 colonne, righe compatte o
+  ripiegate, task dietro `┊ +N more`): LOW lasciato aperto. Tag fermo a `59m` se l'ultimo lavoro Fast finisce
+  nel secondo prima di 1h (clausola di render di `timer`, vale anche per i tag di attesa). Le immagini in
+  `docs/media/` (`hero.gif`, screenshot) possono mostrare ancora `─ earlier ─`.
 - **ICH-655**: e2e non eseguito. I fold scelti in una sessione non passano alla sessione in cui il client entra
   (servirebbe stato condiviso fra sessioni o persistenza).
 - **ICH-657**: e2e non rilanciato dopo i fix della review. Un pane di un tab ripiegato in `+N idle` fa ancora repaint
@@ -46,3 +50,5 @@ si chiude, rimuovi la sua voce. Una issue nuova parte solo con la conferma dell'
 - PR upstream per il branch Zellij `fix/serialize-collapsed-pane-neighbors` (salvataggio in modalità mini): non
   aperta.
 - Keybind `sidebar-toggle` nei dotfiles dell'utente: solo su richiesta.
+- La riga `ledger false` in `~/.config/zellij/config.kdl` (chezmoi) va tolta dai dotfiles dopo il merge di ICH-660:
+  solo su richiesta (regola 3). Nel frattempo il plugin la ignora.

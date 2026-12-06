@@ -5,6 +5,10 @@ sono in [zellij.md](zellij.md).
 
 ## Codice del plugin
 
+- Cadenza Slow (ICH-660): la armano solo `pending_wait_unsaturated` e `running_task_unsaturated` (task Running con
+  `task_lines lines`, non sul mini). Un'età nuova a minuti disegnata su una riga che non anima ha bisogno di un suo
+  predicato in `desired_cadence`: prima il ledger teneva Slow armata per un'ora dopo ogni completion e nascondeva
+  la mancanza. Il fire Slow ridisegna sempre (`is_slow_fire` in `timer`).
 - Righe che crescono (ICH-657): aggiungere righe idle a una card o a un albero rompe ogni punto che taglia righe dal
   fondo (limite di 6, compressione di una card urgente, budget condiviso fra peer). Quando le righe idle crescono,
   controlla che a cedere siano loro.
@@ -42,6 +46,11 @@ sono in [zellij.md](zellij.md).
 
 ## Test ed e2e
 
+- Un bordo dello stato (Done → Idle visto) si prova solo consegnando i due stati: una fixture che consegna solo lo
+  stato finale passa anche sul codice vecchio (ICH-660, review). Il Done visto reale è attention Idle con source
+  `Other` e record root `Done` conservato: una fixture senza record dà osservazione `None`, non una riga Idle.
+- Per confrontare test su una copia di `main` nello scratchpad usa un `CARGO_TARGET_DIR` separato: con il target
+  condiviso cargo riusa il binario dell'altra copia (fingerprint indipendente dal path).
 - Un test e2e che digita un `printf` per record non riproduce il ritardo dei record figli: il comando cambia il titolo
   e il titolo manda già `PaneUpdate`. Riproduci con un solo processo che emette root, sleep, figlio, sleep, clear.
 - Nei test e2e cerca le righe per glifo (per esempio `✓`), non per testo intero: Zellij tronca il testo di attention.
@@ -116,6 +125,10 @@ sono in [zellij.md](zellij.md).
 - ICH-655: opzione `autocompact` (default `true`); con `false` ogni sessione senza fold esplicito parte espansa. Un
   valore non valido nel pipe `config.v1` lascia il valore attuale. I fold non passano da una sessione all'altra (fuori
   perimetro: servirebbe stato condiviso o persistenza).
+- ICH-660: niente ledger `─ earlier ─` né opzione `ledger` (una config vecchia la ignora); la bottom region è
+  righe vuote più footer; zero tab senza peer tree porta all'onboarding. Slow resta anche per l'età dei task Running
+  sotto una riga idle (scelta dell'utente dopo la review). Il tag a `59m` al confine di 1h con un fire Fast in volo è
+  un limite accettato, comune ai tag di attesa.
 - ICH-656 e ICH-657: ogni pane terminale ha una riga, sempre attiva (niente opzione `all_panes`); un pane senza stato è
   una riga idle `○ ⦿ <titolo>` di tipo `Other`; la striscia `+N idle` resta invariata; i plugin sono esclusi.
 - Lingua di Linear, PR e commit: regola 2 di [regole.md](regole.md).
