@@ -139,9 +139,6 @@ pub struct Config {
     pub jump_hint: JumpHint,
     /// How background tasks show under an agent's pane row.
     pub task_lines: TaskLines,
-    /// Whether the `─ earlier ─` completion ledger renders. Display-only: the
-    /// ring is recorded either way.
-    pub ledger: bool,
     /// Expand the cross-session badge into a session tree: each peer's tabs
     /// and agent rows under its heading (`render::render_peer_children`).
     /// Opt-in: off keeps the compact one-line-per-session badge.
@@ -180,7 +177,6 @@ impl Default for Config {
             density: Density::default(),
             jump_hint: JumpHint::default(),
             task_lines: TaskLines::default(),
-            ledger: true,
             session_tree: false,
             autocompact: true,
             show_mode: false,
@@ -263,7 +259,6 @@ config_fields! {
     task_lines: "task_lines" => TaskLines::from_config,
     border:     "border"     => Border::from_config,
     header:              "header"              => parse_bool,
-    ledger:              "ledger"              => parse_bool,
     session_tree:        "session_tree"        => parse_bool,
     autocompact:         "autocompact"         => parse_bool,
     show_mode:           "show_mode"           => parse_bool,
@@ -537,17 +532,16 @@ mod tests {
         assert_eq!(via_from_map, via_apply);
     }
 
+    /// The removed `ledger` option: an old config that still sets it loads
+    /// and changes nothing, like any unknown key.
     #[test]
-    fn ledger_parses_on_off_and_defaults_on() {
-        assert!(Config::default().ledger);
-        for (v, want) in [("on", true), ("off", false), ("false", false), ("OFF", false)] {
-            assert_eq!(Config::from_map(&map(&[("ledger", v)])).ledger, want, "{v}");
+    fn retired_ledger_key_is_ignored() {
+        for v in ["false", "true"] {
+            assert_eq!(Config::from_map(&map(&[("ledger", v)])), Config::default(), "{v}");
+            let mut c = Config::default();
+            c.apply_overrides(&map(&[("ledger", v)]));
+            assert_eq!(c, Config::default(), "{v}");
         }
-        assert!(Config::from_map(&map(&[("ledger", "nope")])).ledger);
-        // a typo on a live override keeps the current setting
-        let mut c = Config::from_map(&map(&[("ledger", "off")]));
-        c.apply_overrides(&map(&[("ledger", "nope")]));
-        assert!(!c.ledger);
     }
 
     #[test]

@@ -118,8 +118,7 @@ impl Status {
         matches!(self, Status::Pending | Status::Error)
     }
 
-    /// A finished outcome (`Done` or `Error`) — the states that hand off to
-    /// the ledger when they leave the card. Distinct from `needs_attention`
+    /// A finished outcome (`Done` or `Error`). Distinct from `needs_attention`
     /// (which adds the still-waiting `Pending`): this is "the story ended",
     /// not "the user should look".
     pub fn is_completion(self) -> bool {
@@ -320,7 +319,7 @@ mod tests {
 
     #[test]
     fn is_completion_is_done_or_error_only() {
-        // The ledger's hand-off predicate: exactly the finished outcomes.
+        // Exactly the finished outcomes.
         assert!(Status::Done.is_completion());
         assert!(Status::Error.is_completion());
         assert!(!Status::Pending.is_completion());

@@ -23,7 +23,6 @@ mod clock;
 mod config;
 mod control;
 mod kind;
-mod ledger;
 mod mode;
 mod observation;
 mod payload;
@@ -383,11 +382,6 @@ fn native_attention(a: PaneAttention) -> attention::PaneAttention {
         app: a.detail.app,
         exit_code: a.detail.exit_code,
         since_ms: a.since_ms,
-        remembered: a.remembered.map(|r| attention::Remembered {
-            status: native_status(r.status),
-            text: r.text,
-            since_ms: r.since_ms,
-        }),
     }
 }
 
@@ -405,7 +399,7 @@ impl ZellijPlugin for State {
             // that want attention: the cross-session badge's peers.
             EventType::GlobalAttentionUpdate,
             // One pane's attention moved; unlike `PaneUpdate` it reaches the
-            // instances of hidden tabs too (ledger edges, counts).
+            // instances of hidden tabs too (counts).
             EventType::PaneAttentionChanged,
             // The git remote reads behind tab names (`Effect::ResolveRepo`).
             EventType::RunCommandResult,

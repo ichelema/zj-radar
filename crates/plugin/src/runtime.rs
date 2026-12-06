@@ -47,7 +47,7 @@ use crate::config::{Border, Density};
 use crate::control::Verb;
 use crate::radar_state::{Direction, PaneUpdate, RadarChange, RadarState, RadarTab, TabId};
 use crate::render::{self, RenderedRail};
-use crate::rollup::{LedgerLine, TabRow};
+use crate::rollup::TabRow;
 use crate::sessions::SessionSummary;
 use crate::sessions::{BadgeEntry, CommitTarget, PreviewTab, PreviewTrigger, Sessions};
 use crate::status::Status;
@@ -57,7 +57,7 @@ use crate::theme;
 /// How urgently the one-shot timer should re-fire. `Fast` is the 1 Hz tick
 /// that drives animation and debounce/TTL bookkeeping; `Slow` backs off to a
 /// once-a-minute heartbeat when nothing needs per-second resolution but a
-/// ledger age is still changing. `Frame(fps)` is `Fast` subdivided for the
+/// pending row's `· Nm` wait tag is still changing. `Frame(fps)` is `Fast` subdivided for the
 /// spinner: armed only while this rail is visible and something spins at
 /// full speed, it fires `fps` times a second, and `timer` still runs the
 /// full tick only once per real second — the in-between fires just advance
@@ -436,7 +436,7 @@ pub(crate) struct PluginRuntime {
     /// which alters the counts' identity without touching radar state).
     summary_gen: Option<u64>,
     /// Everything content-derived the last actual `render()` drew: rows,
-    /// ledger lines, badge, theme, hues, shown mode. Stamped by `render`, consulted by
+    /// badge, theme, hues, shown mode. Stamped by `render`, consulted by
     /// `project`'s render gate — a change whose re-derived key equals what is
     /// already on screen requests no repaint (`RadarChange::force_render`
     /// bypasses, for tick-driven frames). Zellij delivers every broadcast
@@ -613,7 +613,6 @@ pub(crate) struct Pair {
 /// `show_mode` is off, so mode changes never move the key then.
 type RenderKey = (
     std::rc::Rc<Vec<TabRow>>,
-    std::rc::Rc<Vec<LedgerLine>>,
     Vec<BadgeEntry>,
     theme::DerivedColors,
     std::rc::Rc<theme::Hues>,
@@ -893,8 +892,8 @@ impl PluginRuntime {
         let awaiting_permission = self.permission.is_requesting();
         let render = awaiting_permission
             || self.timer_should_continue()
-            // A Slow fire exists to repaint ledger ages — even when nothing
-            // else changed, `format_age` output may have moved.
+            // A Slow fire exists to repaint wait tags — even when nothing
+            // else changed, a `· Nm` tag may have moved.
             // Keyed on the fire that actually landed, not `desired_cadence`:
             // the desire can have moved on (in either direction) between the
             // arm and the fire.
@@ -1543,29 +1542,12 @@ impl PluginRuntime {
         self.project(effects, change, crate::clock::now_epoch_s())
     }
 
-    /// The ledger the rail draws: empty when `ledger false`. The ring is still
-    /// recorded, so flipping it back on shows history.
-    fn shown_ledger(&self) -> std::rc::Rc<Vec<crate::rollup::LedgerLine>> {
-        if self.config.ledger {
-            self.radar.ledger_lines()
-        } else {
-            Default::default()
-        }
-    }
-
     /// The content-derived inputs a `render()` at this instant would draw
     /// from — everything except geometry and the wall-clock animation frame.
-    /// `rows()` and `ledger_lines()` are memoized on the radar generation, so
+    /// `rows()` is memoized on the radar generation, so
     /// consulting this per event costs a compare, not a rollup.
     fn current_render_key(&self) -> RenderKey {
-        (
-            self.radar.rows(self.tick),
-            self.shown_ledger(),
-            self.sessions.badge(),
-            self.theme.clone(),
-            self.hues.clone(),
-            self.shown_mode(),
-        )
+        (self.radar.rows(self.tick), self.sessions.badge(), self.theme.clone(), self.hues.clone(), self.shown_mode())
     }
 
     /// The `RenderOpts` a paint at `width`×`height` would use right now — the
@@ -1606,26 +1588,19 @@ impl PluginRuntime {
     pub(crate) fn render(&mut self, rows: usize, cols: usize) -> String {
         self.last_render_height = rows;
         let tabrows = self.build_rows();
-        let ledger = self.shown_ledger();
         let border = self.border(cols);
         let opts = self.render_opts(content_cols(cols, border), rows);
         // Stamp the render gate's baseline from the very values this pass
         // draws — the key IS what's on screen, by construction (`project`
         // compares `current_render_key` against it).
-        self.last_render_key = Some((
-            tabrows.clone(),
-            ledger.clone(),
-            opts.badge.clone(),
-            self.theme.clone(),
-            opts.hues.clone(),
-            opts.mode,
-        ));
+        self.last_render_key =
+            Some((tabrows.clone(), opts.badge.clone(), self.theme.clone(), opts.hues.clone(), opts.mode));
         let (rail, painted) = if !self.permission.granted() {
             (render::needs_permission(&opts), false)
-        } else if tabrows.is_empty() && ledger.is_empty() && !opts.shows_peer_tree() {
+        } else if tabrows.is_empty() && !opts.shows_peer_tree() {
             (render::onboarding(&opts), false)
         } else {
-            (render::render_rail(&tabrows, &ledger, &opts), opts.density == Density::Cards && !opts.mini)
+            (render::render_rail(&tabrows, &opts), opts.density == Density::Cards && !opts.mini)
         };
         let rail = rail.with_border(border, &opts, painted);
         let ansi = rail.ansi.clone();
@@ -1644,7 +1619,7 @@ impl PluginRuntime {
     pub(crate) fn natural_height(&self, cols: usize) -> usize {
         let tabrows = self.build_rows();
         let opts = self.render_opts(content_cols(cols, self.border(cols)), usize::MAX / 2);
-        render::body_line_count(&tabrows, &self.shown_ledger(), &opts)
+        render::body_line_count(&tabrows, &opts)
     }
 
     /// Test-only: force the in-flight `Requesting` state without a `load`.
@@ -1669,7 +1644,7 @@ impl PluginRuntime {
     }
 
     /// Spec §10 cadence function. Fast (1s) while anything tick-windowed is
-    /// live; Slow (60s) while ledger ages are still changing; None — the
+    /// live; Slow (60s) while wait tags are still changing; None — the
     /// battery property's full-disarm state — otherwise. A *denied* rail
     /// disarms unconditionally: without
     /// `ReadApplicationState` none of the events that clear domain work ever
@@ -1694,10 +1669,10 @@ impl PluginRuntime {
             || self.sessions.wants_fast_cadence()
         {
             Some(self.fast_cadence())
-        } else if self.radar.ledger_any_unsaturated(now_epoch_s) || self.radar.pending_wait_unsaturated(now_epoch_s) {
-            // Slow ticks advance minute-granular ages (ledger rows' relative
-            // ages, pending rows' `· Nm` wait tags — both freeze at 1h+
-            // saturation, which is what lets the timer disarm fully).
+        } else if self.radar.pending_wait_unsaturated(now_epoch_s) {
+            // Slow ticks advance pending rows' minute-granular `· Nm` wait
+            // tags — they freeze at 1h+ saturation, which is what lets the
+            // timer disarm fully.
             Some(Cadence::Slow)
         } else {
             None

@@ -30,9 +30,6 @@ pub struct TrackedObservation {
     /// and for commands that finish by returning to the shell prompt (no exit
     /// code is reported). Drives the `exit N` outcome tag on error rows.
     pub exit_code: Option<i32>,
-    /// Wall-clock second (Unix epoch) at which this observation first became
-    /// `Done`/`Error`. `None` while live/idle.
-    pub completed_epoch_s: Option<u64>,
     /// Wall-clock second at which this observation entered `Pending` — when
     /// the agent started waiting on the user. `None` for every other status.
     /// Drives the rail's `· 12m` wait tag.

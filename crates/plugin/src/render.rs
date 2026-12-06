@@ -11,15 +11,11 @@
 //!    targets): overflow folding, card spacing, per-row line budgets.
 //! 4. **Assembly & paint** — body assembly (header, cross-session badge,
 //!    cards), `paint_card_line`/`LineBg` tinting.
-//! 5. **Bottom region** — ledger lines, footer (rule + tally + hint), filler.
+//! 5. **Bottom region** — footer (rule + tally + hint), filler.
 
 use crate::config::{Border, Density};
 use crate::kind::Kind;
-// One minute band for every age display (its `1h+` freeze is load-bearing
-// for cadence disarm — see `desired_cadence`) — owned by the ledger, shared
-// by the wait/run tags.
-use crate::ledger::minute_tag;
-use crate::rollup::{ExitOutcome, LedgerLine, PaneDisplay, TabRow, MAX_PANE_LINES};
+use crate::rollup::{ExitOutcome, PaneDisplay, TabRow, MAX_PANE_LINES};
 use crate::sessions::BadgeEntry;
 pub use crate::status::GlyphSet;
 use crate::status::{Role, Status};
@@ -162,8 +158,8 @@ pub struct RenderOpts {
     /// role-colored token reads them here, never `Role::ansi` directly. An
     /// `Rc` because the runtime builds `RenderOpts` every frame.
     pub hues: Rc<Hues>,
-    /// Wall-clock epoch seconds "now", for ledger age formatting
-    /// (`ledger::format_age`). Distinct from `now_tick` (the per-instance
+    /// Wall-clock epoch seconds "now", for the wait and task-run tags
+    /// (`minute_tag`). Distinct from `now_tick` (the per-instance
     /// seconds clock) and `now_frame` (the spinner's animation clock) — ages
     /// are wall-clock, not tick-relative.
     pub now_epoch_s: u64,
@@ -654,7 +650,7 @@ fn spine_seg(active: bool, tab_status: Status, hues: &Hues) -> String {
 /// therefore share exactly one fact, stated here and re-checked by the
 /// `debug_assert_eq!` at the end of [`render_header`]: 0 lines when headerless,
 /// 1 in Cards, 2 otherwise. Headerless only when there's truly nothing to
-/// show — no rows AND no ledger history (`has_content` is false) — or when
+/// show — no rows and no peer tree (`has_content` is false) — or when
 /// `header` is false, which suppresses the identity block so rows start at
 /// line 0.
 ///
@@ -717,9 +713,31 @@ pub fn needs_permission(opts: &RenderOpts) -> RenderedRail {
     RenderedRail::from_ansi_without_targets(&out, opts.height)
 }
 
+/// Ages ≥ this render as the frozen "1h+" — the display never changes again,
+/// which is what lets the idle timer fully disarm (spec §4.4/§10).
+pub(crate) const SATURATE_S: u64 = 3600;
+
+/// THE minute band every age display shares — the wait and run tags
+/// (`wait_tag`, `run_tag`) and the task-run tag: `None` under a minute,
+/// whole minutes below the saturate window, frozen at `1h+` past it.
+/// `age` is in seconds — or Fast-cadence ticks, which advance at ~1 Hz (see
+/// `run_tag`).
+/// The freeze is load-bearing for cadence disarm — the rendered wait tag stops
+/// changing exactly when `RadarState::pending_wait_unsaturated` goes false and
+/// the Slow timer disarms — so the band must not exist twice.
+pub(crate) fn minute_tag(age: u64) -> Option<String> {
+    if age < 60 {
+        None
+    } else if age < SATURATE_S {
+        Some(format!("{}m", age / 60))
+    } else {
+        Some("1h+".to_string())
+    }
+}
+
 /// The `· 12m` wait tag for a pane blocked on the user: whole minutes since
 /// the waiting-on-you edge (`pending_epoch_s`), frozen at `1h+` once saturated
-/// — the same freeze the ledger uses, so the Slow cadence can disarm
+/// — the freeze that lets the Slow cadence disarm
 /// (see `desired_cadence`). `None`
 /// under a minute (a fresh ask needs no clock), for every non-Pending status,
 /// and for unstamped rows (pre-upgrade snapshots). Per ⟦D-timer⟧ this lives on
@@ -1303,7 +1321,7 @@ fn compose_activity(cmd: &str, outcome: Option<ExitOutcome>, avail: usize, cmd_c
 /// clamping happens here); `styled` receives the tail budget
 /// (`width - prefix_cols`) and returns the full styled line. Both omit the
 /// trailing newline; it is appended here so "exactly one `\n`" rides the same
-/// owner. Used by the pane, task, and ledger rows — a new fixed-prefix row
+/// owner. Used by the pane and task rows — a new fixed-prefix row
 /// type should route through this rather than re-deriving the guard.
 fn prefixed_line(
     width: usize,
@@ -1531,12 +1549,11 @@ fn target_for_row(row: &TabRow) -> RailTarget {
 }
 
 /// Produce the identity header lines as raw (unpainted) `Line` values.
-/// Returns 0 lines if `!opts.header` or `!has_content` (no rows AND no ledger
-/// history); 1 line (title only) in Cards density; 2 lines (title + `═` rule)
+/// Returns 0 lines if `!opts.header` or `!has_content` (no rows and no peer
+/// tree); 1 line (title only) in Cards density; 2 lines (title + `═` rule)
 /// in all other densities. `overflow` is computed by the caller and passed in.
 /// The `·N`/`N▲` count is always `rows.len()` — with zero tracked tabs and a
-/// non-empty ledger it reads `·0`, which is honest: the header counts tabs,
-/// not history.
+/// peer tree it reads `·0`, which is honest: the header counts local tabs.
 ///
 /// The right slot appends a needs-you badge (`{n}!`, `Role::Attention`, bold)
 /// whenever any row's `Status::needs_you()`, space-joined after the census —
@@ -1877,14 +1894,14 @@ fn render_strip(strip_folded: usize, opts: &RenderOpts) -> Vec<Line> {
 /// region's `leftover` can be measured against this body's real footprint,
 /// and so a test harness can ask "how tall is this session's content alone"
 /// (see `body_line_count`) without triggering the pinned-footer fill.
-fn render_body(rows: &[TabRow], ledger: &[LedgerLine], opts: &RenderOpts) -> Vec<Line> {
+fn render_body(rows: &[TabRow], opts: &RenderOpts) -> Vec<Line> {
     let width = opts.width;
     let cards = opts.density == Density::Cards;
     let rail = tc_bg(opts.theme.rail_bg);
-    // Zero tabs with a non-empty ledger still has something to show (spec §9's
-    // floor: header + bottom region, no cards) — the header must not vanish
-    // just because `rows` is empty.
-    let has_content = !rows.is_empty() || !ledger.is_empty() || opts.shows_peer_tree();
+    // Zero tabs with a peer tree still has something to show (header +
+    // badge + bottom region, no cards) — the header must not vanish just
+    // because `rows` is empty.
+    let has_content = !rows.is_empty() || opts.shows_peer_tree();
 
     // Built (and its line count reserved out of `body_budget`) BEFORE
     // `plan_layout` runs, exactly like `header_lines` above it — otherwise
@@ -1977,12 +1994,12 @@ fn render_body(rows: &[TabRow], ledger: &[LedgerLine], opts: &RenderOpts) -> Vec
         .saturating_sub(badge_heading_lines);
     let (plan, strip_folded, spacing) = plan_layout(&metas, body_budget, opts.density);
     // Peer children are the lowest-priority lines on the rail: they get only
-    // what the planned cards (+ gaps + idle strip) and the bottom region
-    // (footer, and the ledger when there is one) leave over, so a peer's tree
-    // can never fold a local tab or push the ledger/footer off the rail.
+    // what the planned cards (+ gaps + idle strip) and the footer leave
+    // over, so a peer's tree can never fold a local tab or push the footer
+    // off the rail.
     let cards_lines =
         plan.iter().map(|&(_, b)| b).sum::<usize>() + spacing.gap * plan.len() + usize::from(strip_folded > 0);
-    let mut child_budget = body_budget.saturating_sub(cards_lines + bottom_reserve(ledger, opts));
+    let mut child_budget = body_budget.saturating_sub(cards_lines + footer_len(opts));
     let overflow = plan.len() < card_rows.len();
     // Drives the header-rule heartbeat — a plain `any()`, not a
     // count, so it's a distinct question from `footer_tally`'s "how many are
@@ -2121,12 +2138,11 @@ fn render_body(rows: &[TabRow], ledger: &[LedgerLine], opts: &RenderOpts) -> Vec
 /// old "enough to fit" sentinel) would now land in the bottom region's
 /// unbounded-filler branch.
 #[cfg(test)]
-pub(crate) fn body_line_count(rows: &[TabRow], ledger: &[LedgerLine], opts: &RenderOpts) -> usize {
-    render_body(rows, ledger, opts).len()
+pub(crate) fn body_line_count(rows: &[TabRow], opts: &RenderOpts) -> usize {
+    render_body(rows, opts).len()
 }
 
-/// One filler line: blank, rail-based, click-inert. Shared by the bottom
-/// region's leading pad and (via the ledger branch) its interior pad.
+/// One filler line: blank, rail-based, click-inert: the bottom region's pad.
 fn bottom_filler() -> Line {
     Line::new("\n".to_string(), None, LineBg::Rail)
 }
@@ -2198,115 +2214,30 @@ fn footer_tally(rows: &[TabRow], opts: &RenderOpts) -> Line {
     Line::new(text, None, LineBg::Rail)
 }
 
-/// The ledger section's own rule: `─ earlier ` then `─` fill to width.
-fn ledger_rule(opts: &RenderOpts) -> Line {
-    let ghost = tc_fg(opts.theme.idle_text);
-    let prefix = "─ earlier ";
-    let prefix_w = UnicodeWidthStr::width(prefix);
-    let text = if opts.width <= prefix_w {
-        truncate(prefix, opts.width).into_owned()
-    } else {
-        format!("{}{}", prefix, "─".repeat(opts.width - prefix_w))
-    };
-    Line::new(format!("{}\n", Seg::new(&ghost, text)), None, LineBg::Rail)
-}
-
-/// Max columns a ledger row's tab name may take before truncating — the
-/// label absorbs whatever remains. rail-reference.md §AB documents the
-/// same 12 ("a tab name past 12 columns truncates with `…`").
-const LEDGER_NAME_COLS: usize = 12;
-
-/// One ledger row: `{age} {glyph} {tab_name} {label}`. Exact truncation rule
-/// (spec §9): the fixed 3-col `age space glyph space` prefix is reserved
-/// first, `tab_name` gets up to [`LEDGER_NAME_COLS`] cols of what's left, and
-/// `label` absorbs whatever remains — omitted (with its separating space)
-/// entirely when nothing remains. Click-inert once its tab has closed
-/// (`tab_position` is `None`).
-fn ledger_entry_line(line: &LedgerLine, opts: &RenderOpts) -> Line {
-    let width = opts.width;
-    let idle = tc_fg(opts.theme.idle_text);
-    let dim_strong = tc_fg(opts.theme.dim_strong);
-    let age = crate::ledger::format_age(line.at_epoch_s, opts.now_epoch_s);
-    let age_w = UnicodeWidthStr::width(age.as_str());
-    let (glyph, glyph_role) = if line.error { ("✗", Role::Error) } else { ("●", Role::Success) };
-    let prefix = age_w + 1 + 1 + 1; // age, space, glyph, space
-    let text = prefixed_line(
-        width,
-        prefix,
-        || format!("{age} {glyph} {} {}", line.tab_name, line.label),
-        |avail| {
-            let name_budget = LEDGER_NAME_COLS.min(avail);
-            let name = truncate(&line.tab_name, name_budget);
-            let name_w = UnicodeWidthStr::width(&*name);
-            let label_budget = avail.saturating_sub(name_w + 1);
-            let mut text = format!(
-                "{} {} {}",
-                Seg::new(&idle, age.as_str()),
-                Seg::new(opts.hues.sgr(glyph_role), glyph),
-                Seg::new(&dim_strong, name),
-            );
-            // Gate on the label too, not just budget: an empty command-origin
-            // label would otherwise emit a trailing space plus an SGR pair
-            // wrapped around nothing.
-            if label_budget > 0 && !line.label.is_empty() {
-                let label = truncate(&line.label, label_budget);
-                text.push(' ');
-                text.push_str(&Seg::new(&idle, label).to_string());
-            }
-            text
-        },
-    );
-    Line::new(
-        text,
-        line.tab_position.map(|p| RailTarget { tab_position: p, pane_id: None, session: None }),
-        LineBg::Rail,
-    )
-}
-
-/// Most `─ earlier` entries the rail ever shows, no matter how tall the pane
-/// is. The rail is a status surface, not a log: past this, spare height reads
-/// better as blank filler than as ever-deeper history (the sidebar should
-/// never be more history than not-history). Display-only — the storage ring
-/// keeps `ledger::LEDGER_CAP` (32) entries for cross-instance merge/dedup.
-const LEDGER_DISPLAY_CAP: usize = 10;
-
 /// The footer's height: rule + tally, plus the jump hint when enabled.
 /// `render_bottom` debug-asserts it against the footer it actually builds.
 fn footer_len(opts: &RenderOpts) -> usize {
     2 + usize::from(opts.jump_hint)
 }
 
-/// The height [`render_bottom`] needs to show everything it has: the footer,
-/// plus — when there is ledger history — the ledger rule, its entries (up to
-/// [`LEDGER_DISPLAY_CAP`]), and the spacer. `render_body` holds this back
-/// from peer tab trees, so a peer's tree never squeezes the ledger or footer.
-fn bottom_reserve(ledger: &[LedgerLine], opts: &RenderOpts) -> usize {
-    let entries = ledger.len().min(LEDGER_DISPLAY_CAP);
-    footer_len(opts) + if entries > 0 { 2 + entries } else { 0 }
-}
-
-/// The bottom region per the spec §9 budget table. `leftover` = height minus
-/// everything already in `flat` (i.e. `render_body`'s footprint). Returns
-/// lines ordered top→bottom (filler … ledger rule, entries newest-first,
-/// spacer … footer rule, tally, hint?). INVARIANT: when it returns any lines,
-/// `flat.len() + returned.len() == opts.height` exactly.
+/// The bottom region. `leftover` = height minus everything already in
+/// `flat` (i.e. `render_body`'s footprint). Returns lines ordered top→bottom
+/// (filler …, footer rule, tally, hint?). INVARIANT: when it returns any
+/// lines, `flat.len() + returned.len() == opts.height` exactly.
 ///
 /// The footer is `f` lines: rule + tally, plus the `alt-[n] jump` hint line
 /// only when `opts.jump_hint` claims the chord actually exists (f = 2 or 3).
-/// A shown ledger always ends with one blank spacer line before the footer
-/// rule — history gets air above the pinned floor instead of running into it.
 ///
 /// | leftover | region |
 /// |---|---|
 /// | 0–1 | nothing |
 /// | 2 | rule + tally (hint dropped even when configured) |
 /// | 3..=f | full footer(f) |
-/// | >f, ledger empty or too tight | (leftover−f) filler + footer(f) |
-/// | ≥f+3, ledger non-empty | filler + ledger rule + `min(len, leftover−f−2, LEDGER_DISPLAY_CAP)` entries + spacer + footer(f) |
-fn render_bottom(rows: &[TabRow], ledger: &[LedgerLine], leftover: usize, opts: &RenderOpts) -> Vec<Line> {
+/// | >f | (leftover−f) filler + footer(f) |
+fn render_bottom(rows: &[TabRow], leftover: usize, opts: &RenderOpts) -> Vec<Line> {
     // Build the footer once and derive `f` from what was actually built, so
     // the budget math and the emitted lines can never disagree on the
-    // footer's height — a future footer line re-budgets the filler/ledger
+    // footer's height — a future footer line re-budgets the filler
     // arithmetic automatically instead of underflowing it.
     let mut footer = vec![footer_rule(opts), footer_tally(rows, opts)];
     if opts.jump_hint {
@@ -2324,23 +2255,7 @@ fn render_bottom(rows: &[TabRow], ledger: &[LedgerLine], leftover: usize, opts: 
         }
         n => {
             let mut v = Vec::with_capacity(n);
-            // Ledger needs its rule, ≥1 entry, and the spacer to be worth
-            // showing; below that (saturating: n can be as small as f+1) the
-            // space reads better as blank filler.
-            let entries_n = ledger.len().min(n.saturating_sub(f + 2)).min(LEDGER_DISPLAY_CAP);
-            if entries_n == 0 {
-                for _ in 0..n - f {
-                    v.push(bottom_filler());
-                }
-            } else {
-                let filler_n = n - f - 2 - entries_n;
-                for _ in 0..filler_n {
-                    v.push(bottom_filler());
-                }
-                v.push(ledger_rule(opts));
-                for line in ledger.iter().take(entries_n) {
-                    v.push(ledger_entry_line(line, opts));
-                }
+            for _ in 0..n - f {
                 v.push(bottom_filler());
             }
             v.extend(footer);
@@ -2400,29 +2315,27 @@ fn render_mini(rows: &[TabRow], opts: &RenderOpts) -> RenderedRail {
     RenderedRail::from_lines(lines)
 }
 
-pub fn render_rail(rows: &[TabRow], ledger: &[LedgerLine], opts: &RenderOpts) -> RenderedRail {
+pub fn render_rail(rows: &[TabRow], opts: &RenderOpts) -> RenderedRail {
     if opts.mini {
         return render_mini(rows, opts);
     }
-    // Truly nothing to show only when there are no rows AND no ledger history
-    // — the caller routes that case to `onboarding` instead (spec §7/§9). Zero
-    // rows with a non-empty ledger still renders: header + bottom region, no
-    // cards.
-    if rows.is_empty() && ledger.is_empty() && !opts.shows_peer_tree() {
+    // Truly nothing to show only when there are no rows and no peer tree —
+    // the caller routes that case to `onboarding` instead (spec §7).
+    if rows.is_empty() && !opts.shows_peer_tree() {
         return RenderedRail::from_lines(vec![]);
     }
     let cards = opts.density == Density::Cards;
     let width = opts.width;
     let rail = tc_bg(opts.theme.rail_bg);
 
-    let mut flat = render_body(rows, ledger, opts);
+    let mut flat = render_body(rows, opts);
 
     // Bottom region (spec §9): whatever height `render_body` didn't use, up to
     // and including the pinned footer at the floor. The trailing gap line the
     // body already emits after the last card simply becomes part of the space
     // `leftover` measures — no special-casing needed.
     let leftover = opts.height.saturating_sub(flat.len());
-    for line in render_bottom(rows, ledger, leftover, opts) {
+    for line in render_bottom(rows, leftover, opts) {
         flat.push(paint_if_cards(line, cards, width, &rail));
     }
 
@@ -2439,7 +2352,7 @@ pub fn render_rail(rows: &[TabRow], ledger: &[LedgerLine], opts: &RenderOpts) ->
 
 #[cfg(test)]
 fn render(rows: &[TabRow], opts: &RenderOpts) -> String {
-    render_rail(rows, &[], opts).ansi
+    render_rail(rows, opts).ansi
 }
 
 #[cfg(test)]
