@@ -102,15 +102,9 @@ impl PaneDisplay {
     }
 
     /// Tracked only (an observation-backed row) — test vocabulary; production
-    /// code branches on `earns_pane_line`/`status()` instead.
+    /// code branches on `status()` instead.
     #[cfg(test)]
     pub(crate) fn is_tracked(&self) -> bool {
-        matches!(self, Self::Tracked { .. })
-    }
-
-    /// Whether this pane earns a line in the rail's pane roster: tracked
-    /// panes (they have an observation to show). Untracked panes render nothing.
-    pub(crate) fn earns_pane_line(&self) -> bool {
         matches!(self, Self::Tracked { .. })
     }
 
@@ -226,13 +220,11 @@ pub(crate) struct ProgressCounts {
     pub pending: usize,
 }
 
-/// A tab is "multi-pane" for tree purposes when it has more than one tracked pane.
-/// Single-pane tabs keep the chunk-1 line-2 behavior; multi-pane tabs use
-/// the line-per-pane design. `roll_up` gates the idle title fallback on this
-/// same rule, so the renderer and the fallback cannot disagree.
-pub(crate) fn is_multi_pane(panes: &[PaneDisplay]) -> bool {
-    panes.iter().filter(|p| p.earns_pane_line()).count() > 1
-}
+/// Most pane lines a tab renders before folding the remainder into a single
+/// `+N more` line — the ⟦D6⟧ cap (rail-reference.md: high on purpose, so the
+/// common case never folds). `roll_up` keeps the titles of the panes past it
+/// out of the rows, so their retitles repaint nothing.
+pub(crate) const MAX_PANE_LINES: usize = 6;
 
 /// Roll a tab's panes up into a single `TabDisplay`.
 ///
@@ -240,8 +232,9 @@ pub(crate) fn is_multi_pane(panes: &[PaneDisplay]) -> bool {
 /// only sees "is there an observation for this pane?".
 ///
 /// A pane with no observation — or one that has never been active — renders as an
-/// untracked pane and does not count toward `done/total`. `pending` is counted
-/// whenever an observation reports `Pending`, active or not.
+/// untracked pane, labelled by its title, and does not count toward
+/// `done/total`. `pending` is counted whenever an observation reports
+/// `Pending`, active or not.
 pub(crate) fn roll_up<'a>(
     panes: &[TerminalPane],
     resolve: impl Fn(u32) -> Option<&'a TrackedObservation>,
@@ -254,9 +247,11 @@ pub(crate) fn roll_up<'a>(
     let mut remote = false;
     let mut pane_displays = Vec::with_capacity(panes.len());
 
-    for pane in panes {
+    for (i, pane) in panes.iter().enumerate() {
+        // A pane past the cap never draws, so its title stays out of the rows.
+        let title = if i < MAX_PANE_LINES { pane.title.as_str() } else { "" };
         let Some(s) = resolve(pane.id) else {
-            pane_displays.push(PaneDisplay::untracked(pane.id, &pane.title));
+            pane_displays.push(PaneDisplay::untracked(pane.id, title));
             continue;
         };
 
@@ -283,7 +278,7 @@ pub(crate) fn roll_up<'a>(
                 tasks: s.tasks.clone(),
             });
         } else {
-            pane_displays.push(PaneDisplay::untracked(pane.id, &pane.title));
+            pane_displays.push(PaneDisplay::untracked(pane.id, title));
         }
         animating = animating || s.animating();
         remote = remote || (s.kind.is_remote() && s.status == Status::Running);
@@ -311,17 +306,13 @@ pub(crate) fn roll_up<'a>(
     }
 
     // An idle agent line with nothing to say borrows its pane's title, as the
-    // peer tree does (`PeerSession::summary`). Only in a multi-pane roster: a
-    // lone idle pane earns no line (`render.rs`), so its title stays out of
-    // the rows and a title change there repaints nothing. The observation
-    // keeps its empty msg, so the ledger never records the title.
-    if is_multi_pane(&pane_displays) {
-        for (display, pane) in pane_displays.iter_mut().zip(panes) {
-            if let PaneDisplay::Tracked { origin: ObservationOrigin::Program, status: Status::Idle, msg, .. } = display
-            {
-                if msg.is_empty() {
-                    msg.clone_from(&pane.title);
-                }
+    // peer tree does (`PeerSession::summary`). Past the cap the line never
+    // draws, so the title stays out of the rows there. The observation keeps
+    // its empty msg, so the ledger never records the title.
+    for (display, pane) in pane_displays.iter_mut().zip(panes).take(MAX_PANE_LINES) {
+        if let PaneDisplay::Tracked { origin: ObservationOrigin::Program, status: Status::Idle, msg, .. } = display {
+            if msg.is_empty() {
+                msg.clone_from(&pane.title);
             }
         }
     }

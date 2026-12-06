@@ -428,12 +428,32 @@ fn a_silent_idle_agent_in_a_roster_borrows_its_pane_title() {
 }
 
 #[test]
-fn a_lone_silent_idle_agent_keeps_the_title_out_of_the_rows() {
-    // A lone idle pane earns no line, so its title must not reach the rows:
-    // a title change would otherwise repaint a rail that shows nothing new.
+fn a_lone_idle_pane_is_labelled_by_its_title() {
+    // Every pane has a line now (ICH-657), a lone one included: a silent idle
+    // agent and a shell with no observation both show their pane title.
     let mut map = HashMap::new();
     map.insert(1, silent_agent(Status::Idle));
-    let display = roll_up(&[pane(1, "Claude Code"), pane(2, "zsh")], resolver(&map));
-    assert_eq!(display.panes[0].msg(), "");
-    assert_eq!(display, roll_up(&[pane(1, "✳ other"), pane(2, "zsh")], resolver(&map)));
+    let agent = roll_up(&[pane(1, "Claude Code")], resolver(&map));
+    assert_eq!(agent.panes[0].msg(), "Claude Code");
+    let shell = roll_up(&[pane(2, "/Dati/AI/Claude/Trinity")], resolver(&map));
+    assert_eq!(shell.panes, [PaneDisplay::untracked(2, "/Dati/AI/Claude/Trinity")]);
+    assert_eq!(shell.panes[0].kind(), Kind::Other);
+}
+
+#[test]
+fn titles_past_the_pane_line_cap_stay_out_of_the_rows() {
+    // Panes past `MAX_PANE_LINES` fold into `+N more` and never draw, so a
+    // retitle there must not change the rows (it would repaint the rail).
+    let mut map = HashMap::new();
+    let last = MAX_PANE_LINES as u32;
+    map.insert(last, silent_agent(Status::Idle));
+    let panes = |title: &str| -> Vec<TerminalPane> {
+        (0..=last).map(|id| pane(id, if id + 1 >= last { title } else { "zsh" })).collect()
+    };
+    let a = roll_up(&panes("✳ a"), resolver(&map));
+    assert_eq!(a.panes[MAX_PANE_LINES - 1].msg(), "✳ a", "the last drawn pane shows its title");
+    assert_eq!(a.panes[MAX_PANE_LINES].msg(), "", "a silent agent past the cap borrows no title");
+    let mut b = roll_up(&panes("✳ b"), resolver(&map));
+    b.panes[MAX_PANE_LINES - 1] = a.panes[MAX_PANE_LINES - 1].clone();
+    assert_eq!(a, b, "past the cap, a retitle changes nothing");
 }

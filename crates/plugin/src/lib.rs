@@ -551,12 +551,12 @@ impl ZellijPlugin for State {
                 self.handle_outcome(outcome)
             }
             Event::SessionPreview(preview) => {
-                let tabs = preview.error.is_none().then(|| {
-                    crate::sessions::PreviewTab::bounded(preview.tabs.into_iter().map(|tab| {
-                        let ids = tab.panes.iter().filter(|p| !p.is_plugin).map(|p| p.id).collect();
-                        (tab.name, ids)
-                    }))
-                });
+                let tabs =
+                    preview.error.is_none().then(|| {
+                        crate::sessions::PreviewTab::bounded(preview.tabs.into_iter().map(|tab| {
+                            (tab.name, tab.panes.into_iter().map(|p| (p.id, p.title, p.is_plugin)).collect())
+                        }))
+                    });
                 let outcome = self.runtime.session_preview(&preview.session_name, tabs);
                 self.handle_outcome(outcome)
             }
@@ -1008,19 +1008,18 @@ mod tests {
 
     #[test]
     fn multi_pane_active_tracked_and_untracked_children_clickable() {
-        // Only 1 tracked pane (pane 20 Running); pane 21 is untracked.
-        // is_multi_pane = false → single-pane path: header + detail line (2 lines total).
-        // The untracked pane has no rendered line; the detail line targets the
-        // tab's one tracked pane (20), same as the multi-pane tree rows — a
-        // click routes to `Effect::ShowPane`, not `SwitchTab`.
+        // Pane 20 is tracked (Running); pane 21 is untracked. Both get a
+        // line (ICH-657), each targeting its own pane — a click routes to
+        // `Effect::ShowPane`, not `SwitchTab`.
         let mut state = make_state_with_tabs(&[(0, "team", true)]);
         state.runtime.radar.set_tab_panes_for_position(0, vec![pane(20), pane(21)]);
         apply_payload(&mut state, 20, Status::Running, 1);
         state.runtime.last_render_height = 100;
 
         assert_eq!(state.target_at_line(2), Some((0, None)), "header");
-        assert_eq!(state.target_at_line(3), Some((0, Some(20))), "detail line targets the single tracked pane");
-        assert!(state.tab_position_at_line(4).is_none(), "tab ends after 2 lines");
+        assert_eq!(state.target_at_line(3), Some((0, Some(20))), "the tracked pane's line");
+        assert_eq!(state.target_at_line(4), Some((0, Some(21))), "the untracked pane's line focuses it");
+        assert!(state.tab_position_at_line(5).is_none(), "tab ends after 3 lines");
 
         let rows = state.build_rows();
         assert_eq!(rows[0].display.progress.total, 1, "untracked pane is not progress");

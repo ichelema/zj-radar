@@ -20,7 +20,8 @@ use crate::status::Status;
 pub(crate) const MAX_TABS: usize = 64;
 pub(crate) const MAX_PANES_PER_TAB: usize = 16;
 pub(crate) const MAX_LABEL_CHARS: usize = 96;
-/// Pane ids kept per previewed tab: the join key only, never drawn.
+/// Panes kept per previewed tab: the join key; at most `MAX_PANES_PER_TAB`
+/// of them draw.
 const MAX_PREVIEW_PANES_PER_TAB: usize = 256;
 /// How long an unanswered preview request blocks the next one for its peer.
 /// Zellij always answers (an error after its 1 s socket timeout), so only a
@@ -33,21 +34,41 @@ const PREVIEW_IN_FLIGHT_MS: u64 = 5_000;
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub(crate) struct PreviewTab {
     pub name: String,
-    /// Terminal pane ids (plugin panes dropped: items never name them).
-    pub pane_ids: Vec<u32>,
+    /// Terminal panes (plugin panes dropped: items never name them, and the
+    /// tree never draws them).
+    pub panes: Vec<PreviewPane>,
+}
+
+/// One terminal pane of a previewed tab: its id (the join key with the
+/// items) and its title, the label of its line when no item names it.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub(crate) struct PreviewPane {
+    pub id: u32,
+    pub title: String,
 }
 
 impl PreviewTab {
-    /// A peer's preview as the tree may hold it: names sanitized, at most
-    /// `MAX_TABS` tabs. The peer is another session, so this is a trust boundary.
-    pub(crate) fn bounded(tabs: impl IntoIterator<Item = (String, Vec<u32>)>) -> Vec<PreviewTab> {
+    /// A peer's preview as the tree may hold it: plugin panes dropped, names
+    /// and titles sanitized, at most `MAX_TABS` tabs. Each pane comes as
+    /// `(id, title, is_plugin)`. The peer is another session, so this is a
+    /// trust boundary.
+    pub(crate) fn bounded(tabs: impl IntoIterator<Item = (String, Vec<(u32, String, bool)>)>) -> Vec<PreviewTab> {
         tabs.into_iter()
             .take(MAX_TABS)
-            .map(|(name, mut pane_ids)| {
-                pane_ids.truncate(MAX_PREVIEW_PANES_PER_TAB);
-                PreviewTab { name: crate::payload::sanitize(&name, MAX_LABEL_CHARS), pane_ids }
+            .map(|(name, panes)| PreviewTab {
+                name: crate::payload::sanitize(&name, MAX_LABEL_CHARS),
+                panes: panes
+                    .into_iter()
+                    .filter(|&(_, _, is_plugin)| !is_plugin)
+                    .take(MAX_PREVIEW_PANES_PER_TAB)
+                    .map(|(id, title, _)| PreviewPane { id, title: crate::payload::sanitize(&title, MAX_LABEL_CHARS) })
+                    .collect(),
             })
             .collect()
+    }
+
+    fn has(&self, id: u32) -> bool {
+        self.panes.iter().any(|p| p.id == id)
     }
 }
 
@@ -89,18 +110,21 @@ fn incoherent(items: &[SummaryTab], preview: &[PreviewTab]) -> BTreeSet<(u32, St
     items
         .iter()
         .flat_map(|tab| tab.panes.iter().filter_map(move |pane| Some((pane.pane_id?, tab))))
-        .filter(|(id, tab)| !preview.iter().any(|t| t.name == tab.name && t.pane_ids.contains(id)))
+        .filter(|(id, tab)| !preview.iter().any(|t| t.name == tab.name && t.has(*id)))
         .map(|(id, tab)| (id, tab.name.clone()))
         .collect()
 }
 
 /// A peer's tree from its preview and its items: every previewed tab in
-/// Zellij's order, `position` its Zellij position, each holding the items of
-/// its panes (state from `GlobalAttentionUpdate`); a tab with none shows idle.
-/// An item lands by pane id, else by a tab name no other previewed tab
-/// shares; the rest of each item tab (a tab newer than the preview) goes to a
-/// tab of its own after the previewed ones. Item tabs are already capped at
-/// `MAX_TABS`, so this adds at most as many.
+/// Zellij's order, `position` its Zellij position, each listing every
+/// previewed pane in Zellij's order: the pane's item (state from
+/// `GlobalAttentionUpdate`) when there is one, else an idle `Other` line
+/// labelled by the pane title. An item lands by pane id, else by a tab name
+/// no other previewed tab shares (after the previewed panes); the rest of
+/// each item tab (a tab newer than the preview) goes to a tab of its own
+/// after the previewed ones. Item tabs are already capped at `MAX_TABS`, so
+/// this adds at most as many. Over `MAX_PANES_PER_TAB`, the idle lines only
+/// the preview lists give way first, from the last.
 fn merge(items: &[SummaryTab], preview: &[PreviewTab]) -> Vec<SummaryTab> {
     let mut tabs: Vec<SummaryTab> = preview
         .iter()
@@ -109,7 +133,7 @@ fn merge(items: &[SummaryTab], preview: &[PreviewTab]) -> Vec<SummaryTab> {
             position,
             name: t.name.clone(),
             panes: Vec::new(),
-            focus_pane: t.pane_ids.first().copied(),
+            focus_pane: t.panes.first().map(|p| p.id),
         })
         .collect();
     for tab in items {
@@ -120,7 +144,7 @@ fn merge(items: &[SummaryTab], preview: &[PreviewTab]) -> Vec<SummaryTab> {
         };
         let mut own_tab = None;
         for pane in &tab.panes {
-            let by_id = pane.pane_id.and_then(|id| preview.iter().position(|t| t.pane_ids.contains(&id)));
+            let by_id = pane.pane_id.and_then(|id| preview.iter().position(|t| t.has(id)));
             let slot = match by_id.or(by_name) {
                 Some(i) => {
                     if by_id.is_some() {
@@ -133,10 +157,43 @@ fn merge(items: &[SummaryTab], preview: &[PreviewTab]) -> Vec<SummaryTab> {
                     tabs.len() - 1
                 }),
             };
-            if tabs[slot].panes.len() < MAX_PANES_PER_TAB {
-                tabs[slot].panes.push(pane.clone());
+            tabs[slot].panes.push(pane.clone());
+        }
+    }
+    for (tab, previewed) in tabs.iter_mut().zip(preview) {
+        let mut placed = std::mem::take(&mut tab.panes);
+        // `(pane, from an item)`, in the preview's order.
+        let mut panes: Vec<(SummaryPane, bool)> = previewed
+            .panes
+            .iter()
+            .map(|p| match placed.iter().position(|item| item.pane_id == Some(p.id)) {
+                Some(i) => (placed.remove(i), true),
+                None => {
+                    let label = if p.title.trim().is_empty() { "terminal" } else { &p.title };
+                    let pane = SummaryPane {
+                        pane_id: Some(p.id),
+                        kind: crate::kind::Kind::Other.as_source().to_string(),
+                        status: Status::Idle.as_wire().to_string(),
+                        label: label.to_string(),
+                    };
+                    (pane, false)
+                }
+            })
+            .collect();
+        panes.extend(placed.into_iter().map(|item| (item, true)));
+        let mut excess = panes.len().saturating_sub(MAX_PANES_PER_TAB);
+        let mut i = panes.len();
+        while excess > 0 && i > 0 {
+            i -= 1;
+            if !panes[i].1 {
+                panes.remove(i);
+                excess -= 1;
             }
         }
+        tab.panes = panes.into_iter().map(|(pane, _)| pane).take(MAX_PANES_PER_TAB).collect();
+    }
+    for tab in tabs.iter_mut().skip(preview.len()) {
+        tab.panes.truncate(MAX_PANES_PER_TAB);
     }
     tabs
 }
@@ -764,8 +821,12 @@ mod tests {
 
     // -- Peer previews (ICH-649) ---------------------------------------------
 
+    /// A preview whose pane `id` is titled `p<id>`.
     fn preview(tabs: &[(&str, &[u32])]) -> Vec<PreviewTab> {
-        PreviewTab::bounded(tabs.iter().map(|&(name, ids)| (name.to_string(), ids.to_vec())))
+        PreviewTab::bounded(
+            tabs.iter()
+                .map(|&(name, ids)| (name.to_string(), ids.iter().map(|&id| (id, format!("p{id}"), false)).collect())),
+        )
     }
 
     /// `alpha` expanded, trees on, current session `work`: the shape every
@@ -796,11 +857,13 @@ mod tests {
         assert!(s.preview_arrived("alpha", Some(preview(&[("idle", &[1]), ("t", &[3, 4, 5]), ("logs", &[])]))));
         assert_eq!(
             tree(&s),
-            [(0, "idle".into(), vec![]), (1, "t".into(), vec![3, 4]), (2, "logs".into(), vec![])],
-            "idle tabs come in, at their Zellij position; only items are pane rows"
+            [(0, "idle".into(), vec![1]), (1, "t".into(), vec![3, 4, 5]), (2, "logs".into(), vec![])],
+            "idle tabs come in, at their Zellij position, with every previewed pane"
         );
         let entry = s.badge().into_iter().find(|e| e.name == "alpha").unwrap();
         assert_eq!(entry.tabs[1].panes[0].status, "running", "the state is still the item's");
+        let idle = SummaryPane { pane_id: Some(5), kind: "other".into(), status: "idle".into(), label: "p5".into() };
+        assert_eq!(entry.tabs[1].panes[2], idle, "a pane only the preview lists is an idle row with its title");
         let counts = |b: &[BadgeEntry]| b.iter().map(|e| (e.running, e.attention)).collect::<Vec<_>>();
         assert_eq!(counts(&s.badge()), counts(&before), "a preview never moves the counts");
     }
@@ -829,8 +892,8 @@ mod tests {
             merged.iter().map(|t| (t.position, t.name.as_str(), t.panes.len())).collect();
         assert_eq!(
             shape,
-            [(0, "renamed", 1), (1, "shell", 1), (2, "new", 1)],
-            "by id the push renames its tab; by name it joins one; else a tab of its own goes last"
+            [(0, "renamed", 1), (1, "shell", 2), (2, "new", 1)],
+            "by id the push renames its tab; by name it joins one, after its previewed pane; else a tab of its own goes last"
         );
     }
 
@@ -847,15 +910,15 @@ mod tests {
             merged.iter().map(|t| (t.name.as_str(), t.panes.iter().filter_map(|p| p.pane_id).collect())).collect();
         assert_eq!(
             shape,
-            [("repo", vec![]), ("repo", vec![]), ("repo", vec![5]), ("new", vec![8]), ("new", vec![9])],
+            [("repo", vec![1]), ("repo", vec![2]), ("repo", vec![5]), ("new", vec![8]), ("new", vec![9])],
             "an ambiguous name guesses no tab; two new tabs sharing a name stay two"
         );
     }
 
     #[test]
     fn items_past_a_full_preview_keep_their_rows() {
-        let tabs: Vec<(String, Vec<u32>)> = (0..MAX_TABS as u32 + 6).map(|i| (format!("t{i}"), vec![i])).collect();
-        let full = PreviewTab::bounded(tabs);
+        let full =
+            PreviewTab::bounded((0..MAX_TABS as u32 + 6).map(|i| (format!("t{i}"), vec![(i, String::new(), false)])));
         let late = SummaryTab {
             name: "t69".into(),
             panes: vec![SummaryPane { pane_id: Some(69), ..Default::default() }],
@@ -981,11 +1044,25 @@ mod tests {
 
     #[test]
     fn preview_tabs_are_bounded_and_sanitized() {
-        let many = (0..MAX_TABS + 5).map(|i| (format!("tab\u{1b}[31m{i}"), (0..300).collect::<Vec<u32>>()));
+        let many = (0..MAX_TABS + 5).map(|i| {
+            (format!("tab\u{1b}[31m{i}"), (0..300).map(|id| (id, "\u{1b}[31mzsh".to_string(), false)).collect())
+        });
         let tabs = PreviewTab::bounded(many);
         assert_eq!(tabs.len(), MAX_TABS);
-        assert_eq!(tabs[0].pane_ids.len(), MAX_PREVIEW_PANES_PER_TAB);
+        assert_eq!(tabs[0].panes.len(), MAX_PREVIEW_PANES_PER_TAB);
         assert!(!tabs[0].name.contains('\u{1b}'), "a peer's tab name never carries escapes");
+        assert!(!tabs[0].panes[0].title.contains('\u{1b}'), "nor does a pane title");
+    }
+
+    #[test]
+    fn a_previewed_plugin_pane_never_becomes_a_row() {
+        let panes =
+            vec![(0, "zj-radar".to_string(), true), (2, "zsh".to_string(), false), (3, "which-key".into(), true)];
+        let tabs = PreviewTab::bounded([("Trinity".to_string(), panes)]);
+        assert_eq!(tabs[0].panes, [PreviewPane { id: 2, title: "zsh".into() }], "only terminal panes are kept");
+        let merged = merge(&[], &tabs);
+        let labels: Vec<&str> = merged[0].panes.iter().map(|p| p.label.as_str()).collect();
+        assert_eq!(labels, ["zsh"]);
     }
 
     fn own(name: &str) -> SessionSummary {
