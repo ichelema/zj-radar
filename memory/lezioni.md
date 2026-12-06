@@ -74,9 +74,10 @@ sono in [zellij.md](zellij.md).
 ## Strumenti e sessione
 
 - `gh repo view` in questo clone risolve `marktoda/zj-radar`. Lo script `workflow-metrics` di `5_remove-worktree` usa
-  `gh repo view` e ignora `GH_REPO`: con la PR #29 ha registrato la PR di upstream con lo stesso numero. I record
-  delle PR #32 e #33 sono giusti; se un record nuovo ha un altro `repo`, esegui
-  `( cd <repo> && gh repo set-default ichelema/zj-radar )`, rilancia lo script, poi `gh repo set-default --unset`.
+  `gh repo view` e ignora `GH_REPO`: con le PR #29 e #31 ha registrato `repo: marktoda/zj-radar`. Prima del primo
+  lancio esegui `( cd <repo> && gh repo set-default ichelema/zj-radar )`, poi `gh repo set-default --unset`. Un
+  secondo lancio con il repo giusto aggiunge un record e non sostituisce quello sbagliato: rimuovi a mano la riga con
+  `marktoda/zj-radar` (PR #31).
 - In zsh una variabile con più parole non si divide: `L="python3 …/linear.py"; $L mutation …` dà «command not found»,
   `env $ENV cmd` passa una sola parola, `for id in $ids` non divide per righe (usa `while IFS= read -r`). Scrivi i
   comandi per intero o usa un array.
