@@ -8,7 +8,7 @@ Piani, commit e PR citano le regole per numero: non rinumerarle. Una regola nuov
 1. Le regole non negoziabili di [AGENTS.md](../AGENTS.md) valgono per ogni changeset: `just fmt`, push-driven con le
    sole quattro eccezioni scritte, rail lockstep, welded files (tabella in `CONTRIBUTING.md`). Una eccezione nuova
    alla regola push-driven richiede la scelta dell'utente e va scritta in `AGENTS.md`, `README.md`, `CONTRIBUTING.md`,
-   `docs/design.md` §1, §5 e §10 e `docs/smart-tabs-postmortem.md` (ICH-476, ICH-649).
+   `docs/design.md` §1, §5 e §9 e `docs/smart-tabs-postmortem.md` (ICH-476, ICH-649).
 2. Lingua (scelta dell'utente del 2026-11-30): issue, descrizioni e commenti su Linear in italiano (label di progetto
    `lang:it`); commit, titolo e corpo delle PR in inglese (`git:en`). `CLAUDE.md`, `handoff.md` e `memory/` restano in
    italiano; `AGENTS.md` e `docs/` restano in inglese.

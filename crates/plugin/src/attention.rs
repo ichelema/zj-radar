@@ -34,27 +34,6 @@ pub(crate) struct PaneAttention {
     pub app: Option<String>,
     pub exit_code: Option<i32>,
     pub since_ms: u64,
-    /// The program's deciding record, kept after the pane is seen: a focused
-    /// pane's Done is seen at once and never shows as the status.
-    pub remembered: Option<Remembered>,
-}
-
-/// `PaneAttention::remembered`.
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
-pub(crate) struct Remembered {
-    pub status: Status,
-    pub text: String,
-    pub since_ms: u64,
-}
-
-/// A completion's ledger label: Zellij's text without the head the ledger
-/// glyph already says (`done`, `failed`, `finished`, with an optional
-/// ` · 3s` duration). `exited 2` stays: the glyph doesn't carry the code.
-pub(crate) fn completion_label(text: &str) -> &str {
-    match text.split_once(": ") {
-        Some((head, rest)) if matches!(head.split(" · ").next(), Some("done" | "failed" | "finished")) => rest,
-        _ => text,
-    }
 }
 
 /// One `ProgramStatusRecord`: the root (`id == None`) or a child.
@@ -189,7 +168,6 @@ impl NativePane {
                 last_change_tick: prev.filter(|p| p.status == status).map_or(tick, |p| p.last_change_tick),
                 ever_active: true,
                 exit_code: if origin == ObservationOrigin::Command { a.exit_code } else { None },
-                completed_epoch_s: status.is_completion().then_some(since_s),
                 pending_epoch_s: (status == Status::Pending).then_some(since_s),
                 tasks: BgTasks { items },
             }
@@ -424,7 +402,6 @@ mod tests {
         let o = program(Status::Pending, "codex", "needs approval: approve Bash").observation(None, 1).unwrap();
         assert_eq!(o.kind, Kind::Codex);
         assert_eq!(o.pending_epoch_s, Some(5));
-        assert_eq!(o.completed_epoch_s, None);
     }
 
     #[test]
@@ -434,7 +411,6 @@ mod tests {
         assert_eq!(pane.observation(Some(&first), 9).unwrap().last_change_tick, 2);
         let done = program(Status::Done, "pi", "x").observation(Some(&first), 9).unwrap();
         assert_eq!(done.last_change_tick, 9);
-        assert_eq!(done.completed_epoch_s, Some(5));
     }
 
     #[test]
@@ -510,19 +486,6 @@ mod tests {
         let o = program(Status::Running, "x", "a\x1b[31mb\nc").observation(None, 1).unwrap();
         assert!(!o.msg.contains('\x1b') && !o.msg.contains('\n'), "{:?}", o.msg);
         assert_eq!(o.kind, Kind::Other);
-    }
-
-    #[test]
-    fn completion_labels_drop_the_status_head() {
-        assert_eq!(completion_label("done: Refactor complete"), "Refactor complete");
-        assert_eq!(completion_label("failed: exit 2"), "exit 2");
-        assert_eq!(completion_label("cargo test"), "cargo test");
-        // Zellij's command heads.
-        assert_eq!(completion_label("done · 3s: cargo test"), "cargo test");
-        assert_eq!(completion_label("finished: make"), "make");
-        assert_eq!(completion_label("exited 1 · 2s: cargo test"), "exited 1 · 2s: cargo test");
-        // Only the first head goes.
-        assert_eq!(completion_label("done: note: see log"), "note: see log");
     }
 
     #[test]

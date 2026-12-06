@@ -10,7 +10,7 @@ fn wait_tag_is_pending_only_minute_floored_and_frozen_at_saturation() {
     assert_eq!(wait_tag(Status::Pending, Some(1_000), 1_060).as_deref(), Some("1m"));
     assert_eq!(wait_tag(Status::Pending, Some(1_000), 1_000 + 12 * 60 + 30).as_deref(), Some("12m"));
     // Frozen at 1h+ — the display never changes again (lets the timer disarm).
-    assert_eq!(wait_tag(Status::Pending, Some(1_000), 1_000 + crate::ledger::SATURATE_S).as_deref(), Some("1h+"));
+    assert_eq!(wait_tag(Status::Pending, Some(1_000), 1_000 + crate::render::SATURATE_S).as_deref(), Some("1h+"));
     // Non-pending statuses and unstamped rows (pre-upgrade snapshots): no tag.
     assert_eq!(wait_tag(Status::Running, Some(1_000), 9_999), None);
     assert_eq!(wait_tag(Status::Pending, None, 9_999), None);
@@ -19,12 +19,21 @@ fn wait_tag_is_pending_only_minute_floored_and_frozen_at_saturation() {
 }
 
 #[test]
+fn minute_tag_bands() {
+    assert_eq!(minute_tag(0), None);
+    assert_eq!(minute_tag(59), None);
+    assert_eq!(minute_tag(60).as_deref(), Some("1m"));
+    assert_eq!(minute_tag(59 * 60 + 59).as_deref(), Some("59m"));
+    assert_eq!(minute_tag(crate::render::SATURATE_S).as_deref(), Some("1h+"));
+}
+
+#[test]
 fn run_tag_is_running_jobs_only_same_minute_band_as_wait_tag() {
     // Jobs wear the stopwatch; the band matches wait_tag (shared minute_tag).
     assert_eq!(run_tag(Status::Running, Kind::Build, Some(0), 59), None);
     assert_eq!(run_tag(Status::Running, Kind::Build, Some(0), 240).as_deref(), Some("4m"));
     assert_eq!(
-        run_tag(Status::Running, Kind::Command, Some(0), crate::ledger::SATURATE_S).as_deref(),
+        run_tag(Status::Running, Kind::Command, Some(0), crate::render::SATURATE_S).as_deref(),
         Some("1h+"),
         "frozen at 1h+ — the display never changes again"
     );
@@ -153,7 +162,7 @@ fn ro(width: usize, now_tick: u64) -> RenderOpts {
 /// so a generous sentinel height doesn't pull the footer into their
 /// expectations.
 fn tight(rows: &[TabRow], opts: RenderOpts) -> RenderOpts {
-    let height = body_line_count(rows, &[], &opts);
+    let height = body_line_count(rows, &opts);
     RenderOpts { height, ..opts }
 }
 
@@ -262,9 +271,9 @@ fn header_absent_for_empty_rows() {
 }
 
 #[test]
-fn header_present_for_empty_rows_with_ledger_history() {
-    // Zero tracked tabs but a non-empty ledger is still "has_content" — the
-    // header renders with an honest `·0` tab count (spec §9's floor).
+fn header_present_for_empty_rows_with_content() {
+    // Zero tracked tabs but a peer tree is still "has_content" — the header
+    // renders with an honest `·0` tab count.
     assert_eq!(header_lines(true, crate::config::Density::Compact, true), 2);
 }
 
@@ -301,7 +310,7 @@ fn rendered_rail_tracks_targets_for_each_emitted_line() {
         tab(2, "plain", display(Status::Idle, 0, 0, None)),
     ];
 
-    let rail = render_rail(&rows, &[], &ro(40, 0));
+    let rail = render_rail(&rows, &ro(40, 0));
     assert_eq!(rail.line_count(), rail.ansi.lines().count());
     assert_eq!(rail.target_at_line(-1), None);
     assert_eq!(rail.target_at_line(0), None);
@@ -2387,7 +2396,6 @@ fn snapshot_cards_two_idle_agents_show_their_titles() {
         last_change_tick: 0,
         ever_active: true,
         exit_code: None,
-        completed_epoch_s: None,
         pending_epoch_s: None,
         tasks: Default::default(),
     };
@@ -2610,7 +2618,7 @@ fn background_task_lines_fold_into_a_count_when_narrow_or_short() {
     let text = strip_sgr(&narrow);
     assert!(!text.contains(TASK_GUIDE), "{text}");
     // Short: the planner takes the compact form before squeezing the card.
-    let full_height = body_line_count(&rows, &[], &ro_full(32, 100, crate::config::Density::Compact, GlyphSet::Plain));
+    let full_height = body_line_count(&rows, &ro_full(32, 100, crate::config::Density::Compact, GlyphSet::Plain));
     let short = render(
         &rows,
         &RenderOpts {
@@ -2696,7 +2704,7 @@ fn task_lines_click_through_to_the_agent_pane() {
         now_epoch_s: 300,
         ..tight(&rows, ro_full(32, 100, crate::config::Density::Compact, GlyphSet::Plain))
     };
-    let rail = render_rail(&rows, &[], &opts);
+    let rail = render_rail(&rows, &opts);
     let task_line_targets: Vec<_> = rail
         .ansi
         .lines()
@@ -2782,7 +2790,7 @@ fn theme_hues_color_the_glyphs_without_moving_lines_targets_or_hotspots() {
     use vt100::Color::{Idx, Rgb};
     let rows = scenario_every_role();
     let opts = tight(&rows, ro(30, 0));
-    let base = render_rail(&rows, &[], &opts);
+    let base = render_rail(&rows, &opts);
     let indexed = ThemePalette {
         text_base: ThemeColor::Indexed(7),
         text_background: ThemeColor::Indexed(0),
@@ -2801,7 +2809,7 @@ fn theme_hues_color_the_glyphs_without_moving_lines_targets_or_hotspots() {
         (indexed, [Idx(5), Idx(3), Idx(208), Idx(2), Idx(1)]),
     ];
     for (palette, [accent, working, attention, success, error]) in cases {
-        let rail = render_rail(&rows, &[], &RenderOpts { hues: Rc::new(palette.hues()), ..opts.clone() });
+        let rail = render_rail(&rows, &RenderOpts { hues: Rc::new(palette.hues()), ..opts.clone() });
         assert_eq!(rail.line_count(), base.line_count());
         assert_eq!(rail.targets, base.targets, "{palette:?}");
         assert_eq!(rail.hotspots, base.hotspots, "{palette:?}");
@@ -2939,8 +2947,8 @@ fn budget_table_boundaries() {
             2 => assert_eq!(bottom.len(), 2, "leftover 2: rule + tally: {:?}", bottom),
             3 => assert_eq!(bottom.len(), 3, "leftover 3: rule + tally + hint: {:?}", bottom),
             n => {
-                // leftover 4, and every ≥5-with-empty-ledger row, share one
-                // shape: (n - 3) filler lines + the 3-line footer.
+                // every leftover ≥ 4 shares one shape: (n - 3) filler
+                // lines + the 3-line footer.
                 assert_eq!(bottom.len(), n, "leftover {n}: filler + footer fills exactly: {:?}", bottom);
                 assert!(
                     bottom[..n - 3].iter().all(|l| l.is_empty()),
@@ -2987,130 +2995,6 @@ fn tally_renders_zero_working_and_is_spinner_free() {
 }
 
 #[test]
-fn ledger_entries_render_newest_first_and_click_to_their_tab() {
-    let rows = vec![idle_row(1)];
-    // Newest first: `web` (age <1m) precedes `gone` (age 15m). `gone` carries
-    // no live tab_position — a closed tab's row is click-inert, not dropped.
-    let ledger = vec![
-        crate::rollup::LedgerLine {
-            at_epoch_s: 950,
-            error: false,
-            tab_name: "web".into(),
-            label: "deploying".into(),
-            tab_position: Some(0),
-        },
-        crate::rollup::LedgerLine {
-            at_epoch_s: 100,
-            error: true,
-            tab_name: "gone".into(),
-            label: "failed".into(),
-            tab_position: None,
-        },
-    ];
-    let content_height = tight(&rows, ro(30, 0)).height;
-    let opts = RenderOpts {
-        height: content_height + 7, // 0 filler + rule(1) + 2 entries + spacer(1) + footer(3)
-        now_epoch_s: 1000,
-        ..ro(30, 0)
-    };
-    let rail = render_rail(&rows, &ledger, &opts);
-    let entry1_line = content_height + 1;
-    let entry2_line = content_height + 2;
-
-    assert_eq!(
-        rail.target_at_line(entry1_line as isize),
-        Some(RailTarget { tab_position: 0, pane_id: None, session: None }),
-        "the newer, still-open entry is clickable to its tab"
-    );
-    assert_eq!(rail.target_at_line(entry2_line as isize), None, "a gone tab's ledger row is click-inert");
-
-    let ansi_lines: Vec<&str> = rail.ansi.lines().collect();
-    let l1 = strip_sgr(ansi_lines[entry1_line]);
-    let l2 = strip_sgr(ansi_lines[entry2_line]);
-    assert!(
-        l1.contains("<1m") && l1.contains('●') && l1.contains("web") && l1.contains("deploying"),
-        "newest entry first: {:?}",
-        l1
-    );
-    assert!(
-        l2.contains("15m") && l2.contains('✗') && l2.contains("gone") && l2.contains("failed"),
-        "older entry second: {:?}",
-        l2
-    );
-}
-
-#[test]
-fn ledger_display_caps_at_ten_entries_with_filler_above() {
-    // Spec §9: the rail is a status surface, not a log — no matter how tall
-    // the pane, at most LEDGER_DISPLAY_CAP (10) `─ earlier` rows render, and
-    // the reclaimed spare height stays blank filler ABOVE the rule. The ring
-    // may hold up to 32 (`ledger::LEDGER_CAP`); the cut is display-only.
-    let rows = vec![idle_row(1)];
-    let ledger: Vec<crate::rollup::LedgerLine> = (0..12)
-        .map(|i| crate::rollup::LedgerLine {
-            at_epoch_s: 1000 - i as u64, // newest first, like `Ledger::entries`
-            error: false,
-            tab_name: "web".into(),
-            label: format!("job{i}"),
-            tab_position: Some(0),
-        })
-        .collect();
-    let content_height = tight(&rows, ro(30, 0)).height;
-    let leftover = 20; // without the cap, leftover−4 = 16 entries would fit
-    let opts = RenderOpts { height: content_height + leftover, now_epoch_s: 1000, ..ro(30, 0) };
-    let s = render_rail(&rows, &ledger, &opts).ansi;
-    let lines: Vec<String> = s.lines().map(strip_sgr).collect();
-    assert_eq!(lines.len(), content_height + leftover, "exact-fill invariant holds under the cap: {lines:?}");
-    let rule_idx = lines.iter().position(|l| l.contains("─ earlier")).expect("earlier rule renders");
-    // filler_n = leftover − footer(3) − rule/spacer(2) − 10 = 5 blank lines
-    // between content and rule (one more line now sits BELOW the entries: the
-    // spacer that gives history air above the pinned footer).
-    assert_eq!(rule_idx, content_height + 5, "capped-out spare height becomes filler above the rule: {lines:?}");
-    assert!(
-        lines[content_height..rule_idx].iter().all(|l| l.is_empty()),
-        "the reclaimed lines are blank filler: {lines:?}"
-    );
-    let shown = lines.iter().filter(|l| l.contains("job")).count();
-    assert_eq!(shown, 10, "exactly LEDGER_DISPLAY_CAP entries: {lines:?}");
-    assert!(
-        lines.iter().any(|l| l.contains("job0 ") || l.ends_with("job0")),
-        "newest entry survives the cut: {lines:?}"
-    );
-    assert!(
-        !lines.iter().any(|l| l.contains("job10") || l.contains("job11")),
-        "the two oldest entries are cut, not the newest: {lines:?}"
-    );
-}
-
-#[test]
-fn ledger_entry_line_clamps_at_extreme_narrow_widths() {
-    // The fixed age+glyph prefix is 6 cols; below that the line must clamp,
-    // like every other fixed-prefix renderer in this file (see
-    // `emit_pane_line`'s narrow-width fallback and the `truncate(...)` guards
-    // on `footer_tally`/`ledger_rule`).
-    let line = crate::rollup::LedgerLine {
-        at_epoch_s: 0,
-        error: false,
-        tab_name: "web".into(),
-        label: "deploying".into(),
-        tab_position: Some(0),
-    };
-    for width in 1..=7 {
-        let opts = RenderOpts { now_epoch_s: 1000, ..ro(width, 0) };
-        let rendered = ledger_entry_line(&line, &opts);
-        for text_line in rendered.text.lines() {
-            assert!(
-                visible_width(text_line) <= width,
-                "width {}: line exceeds width: {:?} (visible {})",
-                width,
-                text_line,
-                visible_width(text_line)
-            );
-        }
-    }
-}
-
-#[test]
 fn cards_never_lose_budget_to_the_bottom_region() {
     // Many URGENT (never idle-foldable) rows, tight height → the overflow
     // compressor packs the plan to fill body_budget exactly, leaving no
@@ -3119,11 +3003,11 @@ fn cards_never_lose_budget_to_the_bottom_region() {
     // dropped rows.
     let rows: Vec<TabRow> = (1..=20).map(|n| tab(n, format!("t{}", n), display(Status::Pending, 0, 1, None))).collect();
     let opts = ro_cards(24, 10);
-    let leftover = opts.height.saturating_sub(body_line_count(&rows, &[], &opts));
+    let leftover = opts.height.saturating_sub(body_line_count(&rows, &opts));
     assert!(leftover <= 1, "sanity: this scenario must leave no headroom: {leftover}");
-    assert!(render_bottom(&rows, &[], leftover, &opts).is_empty());
+    assert!(render_bottom(&rows, leftover, &opts).is_empty());
 
-    let rail = render_rail(&rows, &[], &opts);
+    let rail = render_rail(&rows, &opts);
     assert_eq!(rail.line_count(), 10, "the overflow plan alone fills the pane");
     assert!(
         !rail.ansi.contains("alt-[n] jump"),
@@ -3330,35 +3214,9 @@ proptest! {
     }
 }
 
-prop_compose! {
-    /// An arbitrary ledger row: a real tab position about half the time
-    /// (`None` the other half, simulating a closed tab — still rendered,
-    /// just click-inert).
-    fn arb_ledger_line()(
-        at_epoch_s in 0u64..1_000_000,
-        error in any::<bool>(),
-        tab_name in "[a-zA-Z0-9_-]{0,15}",
-        label in "[a-zA-Z0-9_ -]{0,20}",
-        has_tab in any::<bool>(),
-        tab_position in 0usize..8,
-    ) -> crate::rollup::LedgerLine {
-        crate::rollup::LedgerLine {
-            at_epoch_s,
-            error,
-            tab_name,
-            label,
-            tab_position: if has_tab { Some(tab_position) } else { None },
-        }
-    }
-}
-
-fn arb_ledger() -> impl Strategy<Value = Vec<crate::rollup::LedgerLine>> {
-    proptest::collection::vec(arb_ledger_line(), 0..6)
-}
-
 proptest! {
     /// Lockstep: the emitted ANSI and the click-target map stay in exact
-    /// 1:1 line correspondence, at every width/height/ledger-size the rail
+    /// 1:1 line correspondence, at every width/height the rail
     /// can be drawn at. Also pins the bottom region's exact-height invariant
     /// (spec §9): whenever it renders any lines at all, the total footprint
     /// is exactly `height` — never short, never over (the final `truncate`
@@ -3369,7 +3227,6 @@ proptest! {
         rows in arb_rows(),
         width in 1usize..=120,
         height in 1usize..=60,
-        ledger in arb_ledger(),
         mini in any::<bool>(),
         sidebar_toggle in any::<bool>(),
     ) {
@@ -3378,7 +3235,7 @@ proptest! {
         opts.now_epoch_s = 500_000;
         opts.mini = mini;
         opts.sidebar_toggle = sidebar_toggle;
-        let rail = render_rail(&rows, &ledger, &opts);
+        let rail = render_rail(&rows, &opts);
         // 1:1 correspondence between physical lines and target slots.
         prop_assert_eq!(rail.line_count(), rail.ansi.lines().count());
         prop_assert!(rail.line_count() <= height);
@@ -3390,12 +3247,10 @@ proptest! {
         prop_assert_eq!(rail.target_at_line(rail.line_count() as isize), None);
 
         if !rows.is_empty() && !mini {
-            let leftover = height.saturating_sub(body_line_count(&rows, &ledger, &opts));
-            let bottom = render_bottom(&rows, &ledger, leftover, &opts);
-            // Every bottom-region line (rule/entries/footer) must clamp to the
-            // rail width, at any width down to 1 — including the ledger entries,
-            // which carry a fixed age+glyph prefix like every other fixed-prefix
-            // renderer in this file.
+            let leftover = height.saturating_sub(body_line_count(&rows, &opts));
+            let bottom = render_bottom(&rows, leftover, &opts);
+            // Every bottom-region line (filler/footer) must clamp to the rail
+            // width, at any width down to 1.
             for line in &bottom {
                 prop_assert!(
                     visible_width(&line.text) <= width,
@@ -3448,7 +3303,7 @@ proptest! {
         ],
     ) {
         let opts = RenderOpts { width, height, density, ..ro(width, 0) };
-        let rr = render_rail(&rows, &[], &opts);
+        let rr = render_rail(&rows, &opts);
         let ansi_lines = if rr.ansi.is_empty() { 0 } else { rr.ansi.split('\n').count() };
         prop_assert_eq!(ansi_lines, rr.line_count());
     }
@@ -3457,7 +3312,7 @@ proptest! {
 #[test]
 fn render_rail_empty_has_zero_lines_and_no_targets() {
     let opts = ro(24, 0);
-    let rail = render_rail(&[], &[], &opts);
+    let rail = render_rail(&[], &opts);
     assert_eq!(rail.line_count(), 0);
     assert_eq!(rail.ansi, "");
     assert_eq!(rail.target_at_line(0), None);
@@ -3544,7 +3399,7 @@ fn hotspot_metadata_survives_cards_finalize_and_excludes_overflow_lines() {
     panes.extend((11..=17).map(|id| pe(id, Kind::Claude, Status::Running, "working")));
     let row = tab(1, "team", display_multi(panes));
     let opts = RenderOpts { density: Density::Cards, ..ro(30, 0) };
-    let rail = render_rail(&[row], &[], &opts);
+    let rail = render_rail(&[row], &opts);
 
     let header = rail.ansi.lines().position(|l| l.contains("team")).unwrap() as isize;
     let pane = rail.ansi.lines().position(|l| l.contains("approve?")).unwrap() as isize;
@@ -3568,7 +3423,7 @@ fn hotspot_metadata_survives_cards_finalize_and_excludes_overflow_lines() {
 #[test]
 fn narrow_pending_rows_drop_the_glyph_and_its_hotspot_together() {
     let row = tab(1, "a", display(Status::Pending, 0, 1, Some(pd("ask", Status::Pending))));
-    let rail = render_rail(&[row], &[], &ro(5, 0));
+    let rail = render_rail(&[row], &ro(5, 0));
     assert!(!rail.ansi.contains('✓'));
     for line in 0..rail.line_count() {
         assert_eq!(rail.hotspot_at_line(line as isize), None, "narrow line {line} must not retain metadata");
@@ -3579,7 +3434,7 @@ fn narrow_pending_rows_drop_the_glyph_and_its_hotspot_together() {
 fn pending_hotspot_does_not_hide_an_independent_bell() {
     let mut row = tab(1, "team", display(Status::Pending, 0, 1, Some(pd("approve", Status::Pending))));
     row.has_bell = true;
-    let rail = render_rail(&[row], &[], &ro(30, 0));
+    let rail = render_rail(&[row], &ro(30, 0));
     let header = rail.ansi.lines().find(|line| line.contains("team")).unwrap();
     assert!(header.contains('⚑'), "bell from another pane remains visible: {header:?}");
     assert!(header.contains('✓'), "pending action remains visible: {header:?}");
@@ -4082,13 +3937,13 @@ fn an_earlier_peer_idle_lines_never_hide_a_later_peer_waiting_pane() {
     let badge = vec![badge_entry("work", true, 0, 0, None, false), alpha, beta];
     let rows = [tab(1, "local", display(Status::Idle, 0, 0, None))];
     let opts = RenderOpts { height: 20, badge, session_tree: true, ..ro(32, 0) };
-    let text = super::test_util::grid(&render_rail(&rows, &[], &opts).ansi, 32);
+    let text = super::test_util::grid(&render_rail(&rows, &opts).ansi, 32);
     assert!(text.contains("approve-me"), "beta's waiting pane stays on screen:\n{text}");
     assert!(text.contains("a0.0"), "alpha keeps what the room still allows:\n{text}");
 }
 
 #[test]
-fn peer_tree_never_squeezes_local_tabs_ledger_or_footer() {
+fn peer_tree_never_squeezes_local_tabs_or_footer() {
     // The review repro: 40-line rail, a peer with 10 tabs × 3 agents (40 tree
     // lines). The peer tree must only take what the local cards and the
     // bottom region leave over.
@@ -4097,22 +3952,15 @@ fn peer_tree_never_squeezes_local_tabs_ledger_or_footer() {
             tab(n, format!("local{n}"), display(Status::Running, 0, 1, Some(pd(format!("job{n}"), Status::Running))))
         })
         .collect();
-    let ledger = vec![crate::rollup::LedgerLine {
-        at_epoch_s: 0,
-        error: false,
-        tab_name: "gone".into(),
-        label: "needs-you-entry".into(),
-        tab_position: None,
-    }];
     // Every density (Cards: 1-line header; Compact/Comfortable: 2) and both
     // footer heights (`jump_hint`: 2 or 3 lines) — the budget arithmetic
-    // (`header_lines`, `footer_len`, `bottom_reserve`) differs across all of them.
+    // (`header_lines`, `footer_len`) differs across all of them.
     use crate::config::Density;
     for density in [Density::Cards, Density::Comfortable, Density::Compact] {
         for jump_hint in [false, true] {
             let badge = vec![badge_entry("work", true, 4, 0, None, false), peer_with_tree("peer", 10, 3)];
             let opts = RenderOpts { height: 40, density, jump_hint, badge, session_tree: true, ..ro(32, 0) };
-            let rail = render_rail(&rows, &ledger, &opts);
+            let rail = render_rail(&rows, &opts);
             let text = super::test_util::grid(&rail.ansi, 32);
             let case = format!("{density:?} jump_hint={jump_hint}");
 
@@ -4120,7 +3968,6 @@ fn peer_tree_never_squeezes_local_tabs_ledger_or_footer() {
                 assert!(text.contains(&format!("job{n}")), "{case}: local tab {n} must keep its card:\n{text}");
             }
             assert!(!text.contains("idle ▾"), "{case}: no local tab may fold into the idle strip:\n{text}");
-            assert!(text.contains("needs-you-entry"), "{case}: the ledger must survive:\n{text}");
             assert!(text.contains("working"), "{case}: the footer tally must survive:\n{text}");
             assert_eq!(text.contains("jump"), jump_hint, "{case}: the hint line follows jump_hint:\n{text}");
             assert!(text.contains("peer"), "{case}: the peer heading always renders:\n{text}");
@@ -4140,7 +3987,7 @@ fn peers_never_head_the_local_cards_before_the_own_session_is_known() {
     let badge = vec![peer_with_tree("alpha", 1, 1), peer_with_tree("beta", 1, 1)];
     let opts =
         RenderOpts { height: 40, density: crate::config::Density::Cards, badge, session_tree: true, ..ro(32, 0) };
-    let text = super::test_util::grid(&render_rail(&rows, &[], &opts).ansi, 32);
+    let text = super::test_util::grid(&render_rail(&rows, &opts).ansi, 32);
     let at = |needle: &str| text.find(needle).unwrap_or_else(|| panic!("{needle} missing:\n{text}"));
     assert!(at("localjob") < at("alpha"), "a peer must not head the local cards:\n{text}");
     assert!(at("alpha") < at("a0.0"), "alpha's tree stays under its own heading:\n{text}");
@@ -4157,7 +4004,7 @@ fn session_tree_keeps_the_name_order_around_the_local_cards() {
         vec![peer_with_tree("alpha", 1, 1), badge_entry("work", true, 1, 0, None, false), peer_with_tree("zeta", 1, 1)];
     let opts =
         RenderOpts { height: 20, density: crate::config::Density::Cards, badge, session_tree: true, ..ro(32, 0) };
-    let rail = render_rail(&rows, &[], &opts);
+    let rail = render_rail(&rows, &opts);
     let text = super::test_util::grid(&rail.ansi, 32);
     let at = |needle: &str| text.find(needle).unwrap_or_else(|| panic!("{needle} missing:\n{text}"));
     assert!(at("alpha") < at("work") && at("work") < at("localjob") && at("localjob") < at("zeta"), "{text}");
@@ -4201,7 +4048,7 @@ fn session_fold_buttons_fold_and_session_names_switch() {
     let badge = vec![alpha, badge_entry("work", true, 1, 0, None, false), peer_with_every_pane("zeta")];
     let opts =
         RenderOpts { height: 20, density: crate::config::Density::Comfortable, badge, session_tree: true, ..ro(32, 0) };
-    let rail = render_rail(&rows, &[], &opts);
+    let rail = render_rail(&rows, &opts);
     let text = super::test_util::grid(&rail.ansi, 32);
     insta::assert_snapshot!("session_tree_folds_grid", text);
 
@@ -4237,29 +4084,21 @@ fn a_folded_current_session_hides_only_its_cards() {
         tab(1, "local", display(Status::Running, 0, 1, Some(pd("localjob", Status::Running)))),
         tab(2, "quiet", display(Status::Idle, 0, 1, Some(pd("quietjob", Status::Idle)))),
     ];
-    let ledger = vec![crate::rollup::LedgerLine {
-        at_epoch_s: 0,
-        error: false,
-        tab_name: "gone".into(),
-        label: "needs-you-entry".into(),
-        tab_position: None,
-    }];
     let work = BadgeEntry { collapsed: true, ..badge_entry("work", true, 1, 0, None, false) };
     for density in [crate::config::Density::Cards, crate::config::Density::Comfortable] {
         let opts =
             |badge: Vec<BadgeEntry>, session_tree| RenderOpts { height: 16, density, badge, session_tree, ..ro(32, 0) };
         let folded = opts(vec![work.clone(), peer_with_tree("zeta", 1, 1)], true);
-        let rail = render_rail(&rows, &ledger, &folded);
+        let rail = render_rail(&rows, &folded);
         let text = super::test_util::grid(&rail.ansi, 32);
         assert!(text.contains("▸ work"), "{density:?}: the heading stays:\n{text}");
         assert!(!text.contains("localjob") && !text.contains("idle ▾"), "{density:?}: no cards:\n{text}");
-        assert!(text.contains("needs-you-entry"), "{density:?}: the ledger stays:\n{text}");
         assert!(text.contains("working"), "{density:?}: the footer stays:\n{text}");
         assert_eq!(rail.ansi.split('\n').count(), rail.line_count());
 
         // Alone, or with the tree off, there is no button to unfold: the cards show.
         for (badge, tree) in [(vec![work.clone()], true), (vec![work.clone(), peer_with_tree("zeta", 1, 1)], false)] {
-            let text = super::test_util::grid(&render_rail(&rows, &ledger, &opts(badge, tree)).ansi, 32);
+            let text = super::test_util::grid(&render_rail(&rows, &opts(badge, tree)).ansi, 32);
             assert!(text.contains("localjob"), "{density:?} tree={tree}: cards show:\n{text}");
         }
     }
@@ -4282,7 +4121,7 @@ fn peer_trees_above_the_current_session_never_squeeze_local_tabs() {
     ];
     let opts =
         RenderOpts { height: 30, density: crate::config::Density::Cards, badge, session_tree: true, ..ro(32, 0) };
-    let rail = render_rail(&rows, &[], &opts);
+    let rail = render_rail(&rows, &opts);
     let text = super::test_util::grid(&rail.ansi, 32);
     for n in 1..=4 {
         assert!(text.contains(&format!("job{n}")), "local tab {n} must keep its card:\n{text}");
@@ -4315,7 +4154,7 @@ fn the_current_line_survives_more_earlier_sessions_than_the_rail_has_rows() {
                     session_tree,
                     ..ro_full(32, 0, density, GlyphSet::Plain)
                 };
-                let rail = render_rail(&rows, &[], &opts);
+                let rail = render_rail(&rows, &opts);
                 let text = super::test_util::grid(&rail.ansi, 32);
                 let case = format!("{density:?} tree={session_tree} height={height}");
                 assert!(rail.line_count() <= height, "{case}:\n{text}");
@@ -4371,7 +4210,7 @@ fn a_pending_selection_among_hidden_headings_stays_on_the_rail_with_the_current_
                         session_tree,
                         ..ro_full(32, 0, density, GlyphSet::Plain)
                     };
-                    let rail = render_rail(&rows, &[], &opts);
+                    let rail = render_rail(&rows, &opts);
                     let text = super::test_util::grid(&rail.ansi, 32);
                     (rail, text)
                 };
@@ -4422,7 +4261,7 @@ fn idle_strip_sits_under_the_local_cards_not_the_peer_tree() {
     let badge = vec![badge_entry("work", true, 0, 0, None, false), peer_with_tree("peer", 1, 1)];
     let opts =
         RenderOpts { height: 16, density: crate::config::Density::Cards, badge, session_tree: true, ..ro(32, 0) };
-    let text = super::test_util::grid(&render_rail(&rows, &[], &opts).ansi, 32);
+    let text = super::test_util::grid(&render_rail(&rows, &opts).ansi, 32);
     let strip = text.find("idle ▾").unwrap_or_else(|| panic!("expected an idle strip:\n{text}"));
     let peer = text.find("peer").unwrap_or_else(|| panic!("peer heading missing:\n{text}"));
     assert!(strip < peer, "the strip summarizes local tabs, so it precedes the peer tree:\n{text}");
@@ -4436,7 +4275,7 @@ fn session_tree_off_keeps_the_compact_badge_above_the_cards() {
     // Badge order is by name ("peer" < "work"), the current line in its place.
     let badge = vec![peer_with_tree("peer", 2, 2), badge_entry("work", true, 1, 0, None, false)];
     let opts = RenderOpts { height: 40, density: crate::config::Density::Cards, badge, ..ro(32, 0) };
-    let text = super::test_util::grid(&render_rail(&rows, &[], &opts).ansi, 32);
+    let text = super::test_util::grid(&render_rail(&rows, &opts).ansi, 32);
     let at = |needle: &str| text.find(needle).unwrap_or_else(|| panic!("{needle} missing:\n{text}"));
     assert!(at("peer") < at("work") && at("work") < at("localjob"), "both headings precede the cards:\n{text}");
     assert!(!text.contains("t0") && !text.contains("a0.0"), "no peer children with the tree off:\n{text}");
@@ -4561,8 +4400,8 @@ fn mode_label_rides_the_need_you_tally_and_drops_in_the_narrow_fallback() {
 fn mode_label_keeps_the_footer_height_and_lockstep() {
     use crate::mode::Mode;
     let rows = vec![idle_row(1)];
-    let off = render_rail(&rows, &[], &RenderOpts { height: 20, ..ro(24, 0) });
-    let on = render_rail(&rows, &[], &RenderOpts { height: 20, mode: Some(Mode::Tmux), ..ro(24, 0) });
+    let off = render_rail(&rows, &RenderOpts { height: 20, ..ro(24, 0) });
+    let on = render_rail(&rows, &RenderOpts { height: 20, mode: Some(Mode::Tmux), ..ro(24, 0) });
     assert_eq!(on.ansi.lines().count(), off.ansi.lines().count());
     assert_eq!(on.targets, off.targets, "same click-target map, line for line");
 }
@@ -4639,7 +4478,7 @@ fn snapshot_mini_nerd_glyphs() {
 
 #[test]
 fn mini_zero_rows_is_only_the_toggle_line() {
-    let rail = render_rail(&[], &[], &mini_opts(10));
+    let rail = render_rail(&[], &mini_opts(10));
     assert_eq!(rail.line_count(), 1);
     assert_eq!(strip_sgr(&rail.ansi), " »");
 }
@@ -4648,7 +4487,7 @@ fn mini_zero_rows_is_only_the_toggle_line() {
 fn mini_toggle_hotspot_and_tab_targets() {
     let rows = rows_of(&[Status::Idle, Status::Running, Status::Idle, Status::Pending, Status::Idle]);
     // height 4 = `»` + 2 non-idle + `+3` (strip fits exactly).
-    let rail = render_rail(&rows, &[], &mini_opts(4));
+    let rail = render_rail(&rows, &mini_opts(4));
     assert_eq!(strip_sgr(&rail.ansi), " »\n 2 ⠋\n 4 ◆\n+3");
     assert_eq!(rail.hotspot_at(0, 1), Some(HotspotAction::ToggleSidebar));
     assert_eq!(rail.hotspot_at(0, 0), None);
@@ -4732,14 +4571,14 @@ fn snapshot_header_toggle_narrow_with_census_and_badge() {
 fn header_toggle_hotspot_is_the_last_cell_and_header_off_has_none() {
     let rows = scenario_canonical();
     for density in [Density::Compact, Density::Comfortable, Density::Cards] {
-        let rail = render_rail(&rows, &[], &toggle_opts(30, density));
+        let rail = render_rail(&rows, &toggle_opts(30, density));
         assert_eq!(rail.hotspot_at(0, 29), Some(HotspotAction::ToggleSidebar), "{density:?}");
         assert_eq!(rail.hotspot_at(0, 28), None, "{density:?}");
         assert_eq!(rail.target_at_line(0), None, "{density:?}");
         let title = strip_sgr(rail.ansi.lines().next().unwrap());
         assert!(title.ends_with(" «") && visible_width(&title) == 30, "{title:?}");
     }
-    let off = render_rail(&rows, &[], &RenderOpts { header: false, ..toggle_opts(30, Density::Compact) });
+    let off = render_rail(&rows, &RenderOpts { header: false, ..toggle_opts(30, Density::Compact) });
     assert!(!strip_sgr(&off.ansi).contains('«'));
     assert!(
         (0..off.line_count()).all(|l| off.hotspot_at(l as isize, 29).is_none_or(|a| a != HotspotAction::ToggleSidebar))
@@ -4752,7 +4591,7 @@ fn header_without_toggle_is_unchanged() {
     for density in [Density::Compact, Density::Comfortable, Density::Cards] {
         let off = RenderOpts { sidebar_toggle: false, ..toggle_opts(30, density) };
         let on = toggle_opts(30, density);
-        let (off, on) = (render_rail(&rows, &[], &off), render_rail(&rows, &[], &on));
+        let (off, on) = (render_rail(&rows, &off), render_rail(&rows, &on));
         assert!(!strip_sgr(&off.ansi).contains('«'));
         // Only the title line differs; everything below it is byte-identical.
         assert_eq!(off.ansi.split_once('\n').unwrap().1, on.ansi.split_once('\n').unwrap().1);

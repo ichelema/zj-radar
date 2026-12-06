@@ -19,8 +19,6 @@ and Zellij tracks shell commands on its own.
  ├ ◆ ✳ needs approval: Bash    ✓   ← pane row: status, kind mark, text
  └ ⠋ ❉ working: write tests        ← last pane in the tab
  ○ 3 notes                         ← plain terminal, nothing tracked
-─ earlier ──────────────────────   ← recent completions, newest first
-2m ● pinky cargo test
                                    ← spacer
 ────────────────────────────────
 2 working · 1 need you             ← footer tally
@@ -47,8 +45,7 @@ already shows its glyph. A tab shows at most six pane lines; the rest fold
 into `+N more`.
 
 **Focused panes.** Zellij marks a pane that finishes while focused as seen at
-once, so its row goes straight to idle. The finish still lands in
-`─ earlier ─`.
+once, so its row goes straight to idle.
 
 **Background tasks.** Work an agent reports separately from its own turn (a
 subagent, a backgrounded test run) gets its own lines under the agent's pane
@@ -108,12 +105,6 @@ count gains `▲`. A card squeezed further drops its idle pane rows first.
 bottom: `N working`, plus `· M need you` when M is nonzero. With
 [`show_mode true`](configuration.md#options) the tally line also carries the
 current Zellij mode (`NORMAL`, `LOCKED`, …) flush right.
-
-**Earlier.** Above the footer, an `─ earlier ─` section lists recent
-completions (newest first, up to ten) with a relative age. Click one to jump
-to its tab if the tab still exists. The list lives in the memory of each
-tab's rail, so a new tab starts with an empty list. Set `ledger false` to
-hide the section; history is still recorded.
 
 **Densities.** `cards` (the default) paints each tab as a tinted band using
 your theme's colors; `comfortable` separates tabs with a blank line;
@@ -217,13 +208,13 @@ it sorts after.
   switch, when no agent or command in it changes state. The counts on the
   line do not change.
   Collapsing your own session hides your tab cards (and the `+N idle` line);
-  the header, the ledger, and the footer stay. The fold state is shared by
+  the header and the footer stay. The fold state is shared by
   every rail of the session, so a tab switch shows the same state; it lives
   in memory, and a tab opened later starts from the defaults. A tree lists at
   most 16 panes per tab and 64 tabs. Click
   a peer pane row to switch there and focus that pane; a peer tab row focuses
   its first listed pane, or the tab's first pane when it lists none. Peer
-  rows only use the height left after your local tabs, the ledger, and the
+  rows only use the height left after your local tabs and the
   footer, so a short rail shows fewer of them (or none), dropping idle tab
   lines first; session lines take priority over them. `session_tree` controls
   whether *your* rail draws peers' trees.

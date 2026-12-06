@@ -14,7 +14,6 @@ fn obs(origin: ObservationOrigin, status: Status, tick: u64) -> TrackedObservati
         last_change_tick: tick,
         ever_active: true,
         exit_code: None,
-        completed_epoch_s: None,
         pending_epoch_s: None,
         tasks: Default::default(),
     }
@@ -225,7 +224,6 @@ fn build(specs: &[Spec]) -> (Vec<TerminalPane>, HashMap<u32, TrackedObservation>
                     last_change_tick: tick,
                     ever_active,
                     exit_code,
-                    completed_epoch_s: None,
                     pending_epoch_s: None,
                     tasks: Default::default(),
                 },
@@ -438,7 +436,7 @@ fn a_silent_idle_agent_in_a_roster_borrows_its_pane_title() {
         "title for a silent idle agent; its own text wins; an empty title reads `terminal`, \
          as an untracked pane's does; commands and non-idle rows keep their text"
     );
-    assert_eq!(map[&1].msg, "", "the observation (the ledger's source) never takes the title");
+    assert_eq!(map[&1].msg, "", "the observation never takes the title");
 }
 
 #[test]

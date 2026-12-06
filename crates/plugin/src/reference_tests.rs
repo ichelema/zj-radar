@@ -103,15 +103,14 @@ fn parse_cases(doc: &str) -> Vec<Case> {
 
 // ── DSL builder ─────────────────────────────────────────────────────────────
 
-// A fixed "now" for the `ledger` directive's age math and the `waiting` trailer,
-// so a scenario's round numbers produce deterministic, doc-readable text
-// (e.g. 90 → "1m").
-const LEDGER_NOW_EPOCH_S: u64 = 1_000_000;
+// A fixed "now" for the `waiting` trailer's age math, so a scenario's round
+// numbers produce deterministic, doc-readable text.
+const NOW_EPOCH_S: u64 = 1_000_000;
 
 /// The native attention for one DSL pane: a shell-command row for `command`,
 /// an OSC 7501 program record (root `id`-less record, so an idle pane stays
 /// tracked) for everything else. `waiting_m` backdates `since` against
-/// `LEDGER_NOW_EPOCH_S`.
+/// `NOW_EPOCH_S`.
 fn native_pane(
     kind: crate::kind::Kind,
     status: Status,
@@ -120,7 +119,7 @@ fn native_pane(
     waiting_m: u64,
 ) -> NativePane {
     use crate::kind::Kind;
-    let since_ms = LEDGER_NOW_EPOCH_S.saturating_sub(waiting_m * 60) * 1000;
+    let since_ms = NOW_EPOCH_S.saturating_sub(waiting_m * 60) * 1000;
     let app = match kind {
         Kind::Claude => "claude-code",
         Kind::Remote => "zellij",
@@ -139,10 +138,7 @@ fn native_pane(
         };
         (Source::Program, Some(app.into()), vec![root])
     };
-    NativePane {
-        attention: PaneAttention { status, source, text: msg.into(), app, exit_code, since_ms, remembered: None },
-        records,
-    }
+    NativePane { attention: PaneAttention { status, source, text: msg.into(), app, exit_code, since_ms }, records }
 }
 
 /// Parse a `rail-input` DSL block into `(Vec<TabRow>, RenderOpts)` by routing
@@ -163,7 +159,7 @@ fn native_pane(
 /// (scenario J).
 ///
 /// Panics on unknown `kind` or `status` tokens with a descriptive message.
-fn build(input: &str) -> (Vec<TabRow>, Vec<crate::rollup::LedgerLine>, RenderOpts) {
+fn build(input: &str) -> (Vec<TabRow>, RenderOpts) {
     use crate::kind::Kind;
 
     let mut width: usize = 32;
@@ -176,11 +172,10 @@ fn build(input: &str) -> (Vec<TabRow>, Vec<crate::rollup::LedgerLine>, RenderOpt
     let mut sidebar_toggle = false;
     let mut mode: Option<crate::mode::Mode> = None;
     let mut now_tick: u64 = 0;
-    let mut ledger_lines: Vec<crate::rollup::LedgerLine> = Vec::new();
 
     /// Split a leading `"quoted"` token off `s`, returning (contents, rest).
     /// THE quote splitter for every DSL site that reads a quoted string —
-    /// the `ledger` directive, tab names, pane msgs, and untracked titles.
+    /// tab names, pane msgs, and untracked titles.
     /// Lenient on malformed input: an unquoted token
     /// yields the whole (trim-started) remainder, an unterminated quote
     /// everything after the opening `"` — both with an empty rest.
@@ -299,37 +294,6 @@ fn build(input: &str) -> (Vec<TabRow>, Vec<crate::rollup::LedgerLine>, RenderOpt
             if let Ok(n) = rest.trim().parse::<u64>() {
                 now_tick = n;
             }
-            continue;
-        }
-
-        // Completion-ledger row (spec §9 bottom region): `ledger <age_secs>
-        // done|error "<tab_name>" "<label>"`. `tab_position` is always `None`
-        // here — the DSL has no live `RadarState` recede path to seed a real
-        // one through, and it makes no visual difference (only click targets,
-        // which this doc doesn't assert).
-        if let Some(rest) = line.strip_prefix("ledger ") {
-            let rest = rest.trim();
-            let mut parts = rest.splitn(3, ' ');
-            let age_str = parts.next().unwrap_or("0");
-            let outcome_str = parts.next().unwrap_or("done");
-            let remainder = parts.next().unwrap_or("");
-            let age_secs: u64 = age_str.parse().unwrap_or_else(|_| {
-                panic!("reference DSL: bad ledger age '{}' — must be an integer number of seconds", age_str)
-            });
-            let error = match outcome_str {
-                "done" => false,
-                "error" => true,
-                other => panic!("reference DSL: unknown ledger outcome '{}' — must be 'done' or 'error'", other),
-            };
-            let (tab_name, after) = take_quoted(remainder);
-            let (label, _) = take_quoted(after);
-            ledger_lines.push(crate::rollup::LedgerLine {
-                at_epoch_s: LEDGER_NOW_EPOCH_S.saturating_sub(age_secs),
-                error,
-                tab_name: tab_name.to_string(),
-                label: label.to_string(),
-                tab_position: None,
-            });
             continue;
         }
 
@@ -520,7 +484,7 @@ fn build(input: &str) -> (Vec<TabRow>, Vec<crate::rollup::LedgerLine>, RenderOpt
         density,
         theme,
         hues: Default::default(),
-        now_epoch_s: LEDGER_NOW_EPOCH_S,
+        now_epoch_s: NOW_EPOCH_S,
         jump_hint,
         // The reference doc's scenarios are all single-session — the badge
         // stays invisible (`render_session_badge`'s `len() <= 1` gate), same
@@ -540,12 +504,12 @@ fn build(input: &str) -> (Vec<TabRow>, Vec<crate::rollup::LedgerLine>, RenderOpt
     // Recompute that default as the session's exact natural content height
     // (leftover 0 ⇒ no bottom region), so every pre-existing scenario keeps
     // rendering exactly what it always did; only a scenario that opts into an
-    // explicit `height` can exercise the footer/ledger region.
+    // explicit `height` can exercise the footer region.
     if !explicit_height {
-        opts.height = crate::render::body_line_count(&rows, &ledger_lines, &opts);
+        opts.height = crate::render::body_line_count(&rows, &opts);
     }
 
-    ((*rows).clone(), ledger_lines, opts)
+    ((*rows).clone(), opts)
 }
 
 // ── vt100 grid helper ────────────────────────────────────────────────────────
@@ -588,8 +552,8 @@ fn rail_reference_matches() {
 
     let mut failures = Vec::new();
     for case in &cases {
-        let (rows, ledger, opts) = build(&case.input);
-        let rail = crate::render::render_rail(&rows, &ledger, &opts);
+        let (rows, opts) = build(&case.input);
+        let rail = crate::render::render_rail(&rows, &opts);
         let got = grid(&rail.ansi, opts.width as u16);
         if got.trim_end() == case.expect.trim_end() {
             eprintln!("PASS: {}", case.id);

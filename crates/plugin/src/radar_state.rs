@@ -3,10 +3,9 @@
 
 use crate::attention::NativePane;
 use crate::config;
-use crate::ledger::{Ledger, LedgerEntry, LedgerOutcome};
 use crate::observation::TrackedObservation;
 use crate::payload;
-use crate::rollup::{self, LedgerLine, TabDisplay, TabRow, TerminalPane};
+use crate::rollup::{self, TabDisplay, TabRow, TerminalPane};
 use crate::status::Status;
 use crate::tab_namer::{PaneFacts, TabFacts, TabNamer, TabRename};
 use crate::theme;
@@ -193,14 +192,6 @@ pub(crate) struct RadarState {
     /// The raw native attention `native` derives from: the latest manifest,
     /// with `PaneAttentionChanged` patching a pane's attention in between.
     native_raw: HashMap<u32, NativePane>,
-    /// Native completions whose pane no known tab holds yet — a hidden rail
-    /// hears `PaneAttentionChanged` before any manifest. Filed once a
-    /// manifest and the tabs seat the pane (`file_unfiled`).
-    unfiled: Vec<(u32, Status, String, u64)>,
-    /// The last `remembered` completion filed per pane: Zellij re-sends it on
-    /// every event until the pane is seen, and the ledger ring alone forgets
-    /// it once 32 newer entries push it out. Keyed by status, stamp and text.
-    remembered_filed: HashMap<u32, (Status, u64, String)>,
     tabs: Vec<RadarTab>,
     tab_panes: HashMap<usize, Vec<TerminalPane>>,
     pane_cwd: HashMap<u32, String>,
@@ -223,10 +214,6 @@ pub(crate) struct RadarState {
     /// Tracks *attempts*, not successes, so a pane that has no cwd yet is never
     /// re-polled; pruned with `pane_cwd` so a recycled id can bootstrap again.
     cwd_bootstrap_attempted: HashSet<u32>,
-    /// Completions that have left the rail — every edge that removes a
-    /// Done/Error from a card (seen, replaced or gone from the manifest) files
-    /// an entry here. Memory only.
-    ledger: Ledger,
     /// Tab ids currently mid-flash, mapped to the tick their flash expires at
     /// (exclusive — `rows` reads `now_tick < expiry`). Set ONLY on a live
     /// not-Pending → Pending edge for one of the tab's panes
@@ -251,12 +238,6 @@ pub(crate) struct RadarState {
     /// render paths; the plugin is single-threaded by construction (one wasm
     /// instance per tab).
     rows_memo: std::cell::RefCell<Option<RowsMemo>>,
-    /// Memo for [`ledger_lines`](Self::ledger_lines), keyed on `generation`
-    /// alone: its inputs are the ledger (every push bumps the generation —
-    /// see `ledger_native`) and `tabs` (for the
-    /// live tab-position lookup). The render gate consults it on every
-    /// render-requesting event in every instance.
-    ledger_memo: std::cell::RefCell<Option<(u64, std::rc::Rc<Vec<LedgerLine>>)>>,
 }
 
 /// The [`RadarState::rows_memo`] entry: the generation and the count of
@@ -274,8 +255,7 @@ impl RadarState {
     /// that mutates something `rows()` reads must call this (the memo makes a
     /// missed call a *stale rail* bug, not just a slow one — keep the call
     /// sites audited against `rows`'s inputs: `tabs`, `tab_panes`,
-    /// `flash_until`, and `native` — plus the ledger, for the
-    /// [`ledger_lines`](Self::ledger_lines) memo).
+    /// `flash_until`, and `native`).
     fn touch(&mut self) {
         self.generation += 1;
     }
@@ -382,7 +362,6 @@ impl RadarState {
         // current set), so `applied` doesn't accrete gone tabs.
         let live: HashSet<TabId> = self.tabs.iter().map(|t| t.id).collect();
         self.namer.retain_tabs(&live);
-        self.file_unfiled();
         RadarChange { render: true, ..RadarChange::default() }
     }
 
@@ -422,28 +401,14 @@ impl RadarState {
         // render gate still suppresses the *repaint* when the re-derived rows
         // come out identical.)
         self.touch();
-        // Captured BEFORE `self.tab_panes` is overwritten below: a pane gone
-        // from the manifest ledgers under the tab it was last seen in.
-        let old_index = self.pane_tab_index();
         self.tab_panes = update.tab_panes;
-        // A live pane ledgers under its current tab, one gone from the
-        // manifest under the tab it was last seen in. (A hidden rail's first
-        // manifest is the one its reveal brings, so `old_index` can be empty.)
         self.native_raw = update.native;
-        let mut index = self.pane_tab_index();
-        for (id, tab) in &old_index {
-            index.entry(*id).or_insert_with(|| tab.clone());
-        }
         let mut ids: Vec<u32> = self.native.keys().chain(self.native_raw.keys()).copied().collect();
         ids.sort_unstable();
         ids.dedup();
         for id in ids {
-            self.native_changed(id, tick, &index);
+            self.native_changed(id, tick);
         }
-        self.file_unfiled();
-        // A pane this manifest lacks is gone: no tab will ever seat it.
-        self.unfiled.retain(|(id, ..)| update.live.contains(id));
-        self.remembered_filed.retain(|id, _| update.live.contains(id));
         self.pane_cwd.retain(|id, _| update.live.contains(id));
         self.cwd_bootstrap_attempted.retain(|id| update.live.contains(id));
 
@@ -468,8 +433,8 @@ impl RadarState {
     }
 
     /// `PaneAttentionChanged`: one pane's attention moved. Unlike the
-    /// manifest it reaches hidden tabs' instances too, so the ledger and
-    /// counts there stay current. Returns whether rows changed.
+    /// manifest it reaches hidden tabs' instances too, so the counts there
+    /// stay current. Returns whether rows changed.
     pub(crate) fn attention_changed(
         &mut self,
         pane_id: u32,
@@ -477,8 +442,7 @@ impl RadarState {
         tick: u64,
     ) -> bool {
         self.native_raw.entry(pane_id).or_default().attention = attention;
-        let index = self.pane_tab_index();
-        let changed = self.native_changed(pane_id, tick, &index);
+        let changed = self.native_changed(pane_id, tick);
         if changed {
             self.touch();
         }
@@ -486,10 +450,9 @@ impl RadarState {
     }
 
     /// Re-derive one pane's native observation from `native_raw` and act on
-    /// the edge: a Done/Error that changes status or disappears leaves the
-    /// card for the ledger (a seen Done reads Idle), and a flip to Pending
-    /// flashes the tab. Returns whether the observation changed.
-    fn native_changed(&mut self, pane_id: u32, tick: u64, index: &HashMap<u32, (TabId, String)>) -> bool {
+    /// the edge: a flip to Pending flashes the tab. Returns whether the
+    /// observation changed.
+    fn native_changed(&mut self, pane_id: u32, tick: u64) -> bool {
         let prev = self.native.remove(&pane_id);
         let obs = self.native_raw.get(&pane_id).and_then(|p| p.observation(prev.as_ref(), tick));
         let status = obs.as_ref().map(|o| o.status);
@@ -500,59 +463,7 @@ impl RadarState {
         if let Some(obs) = obs {
             self.native.insert(pane_id, obs);
         }
-        if let Some(prev) = prev.filter(|p| p.status.is_completion() && Some(p.status) != status) {
-            self.ledger_native(pane_id, prev.status, &prev.msg, prev.completed_epoch_s, index);
-        }
-        let remembered = self.native_raw.get(&pane_id).and_then(|p| p.attention.remembered.clone());
-        if let Some(r) = remembered.filter(|r| r.status.is_completion() && Some(r.status) != status) {
-            let key = (r.status, r.since_ms, r.text);
-            if self.remembered_filed.get(&pane_id) != Some(&key) {
-                self.ledger_native(pane_id, key.0, &key.2, Some(key.1 / 1000), index);
-                self.remembered_filed.insert(pane_id, key);
-            }
-        }
         changed
-    }
-
-    /// Retry the completions no tab could hold yet: on reveal a rail's
-    /// `PaneUpdate` can come before its first `TabUpdate`, so either may be
-    /// the one that seats the pane.
-    fn file_unfiled(&mut self) {
-        let index = self.pane_tab_index();
-        for (id, status, label, at) in std::mem::take(&mut self.unfiled) {
-            self.ledger_native(id, status, &label, Some(at), &index);
-        }
-    }
-
-    /// File one native completion under the pane's tab. Both edges in
-    /// `native_changed` can report the same completion; `Ledger::push`
-    /// merges them (same pane, outcome and label).
-    fn ledger_native(
-        &mut self,
-        pane_id: u32,
-        status: Status,
-        text: &str,
-        at_epoch_s: Option<u64>,
-        index: &HashMap<u32, (TabId, String)>,
-    ) {
-        let Some(at_epoch_s) = at_epoch_s else { return };
-        // Cap before dropping the head, as the observation's `msg` was: the
-        // two edges in `native_changed` must yield the same label to merge.
-        let text = crate::payload::sanitize(text, crate::payload::MAX_MSG_CHARS);
-        let label = crate::attention::completion_label(&text).to_string();
-        let Some((tab_id, tab_name)) = index.get(&pane_id) else {
-            // Both edges in `native_changed` can report one completion: queue it once.
-            let item = (pane_id, status, label, at_epoch_s);
-            if !self.unfiled.contains(&item) {
-                self.unfiled.push(item);
-            }
-            return;
-        };
-        let outcome = if status == Status::Error { LedgerOutcome::Error } else { LedgerOutcome::Done };
-        let entry = LedgerEntry { at_epoch_s, outcome, tab_id: *tab_id, tab_name: tab_name.clone(), label, pane_id };
-        if self.ledger.push(entry.sanitized()) {
-            self.touch();
-        }
     }
 
     pub(crate) fn cwd_changed(&mut self, pane_id: u32, path: String, naming: config::NamingMode) -> RadarChange {
@@ -608,9 +519,8 @@ impl RadarState {
     }
 
     /// The tab currently seating `pane_id`, by the `tabs × tab_panes` position
-    /// join — a single-tab lookup with no allocation, for edge paths;
-    /// `pane_tab_index` is the same join materialized for whole-topology
-    /// captures. `None` when the pane is in no tab (mid break-pane, or gone).
+    /// join — a single-tab lookup with no allocation, for edge paths.
+    /// `None` when the pane is in no tab (mid break-pane, or gone).
     fn tab_of_pane(&self, pane_id: u32) -> Option<TabId> {
         self.tabs.iter().find_map(|tab| {
             self.tab_panes
@@ -627,48 +537,26 @@ impl RadarState {
         self.native.get(&pane_id)
     }
 
-    /// Prepared ledger rows for rendering, newest first. Each row's tab
-    /// position is a *live* lookup of the stored `tab_id` against `self.tabs`
-    /// — `None` once that tab has closed, which the renderer reads as
-    /// click-inert (the ledger itself never forgets an entry just because its
-    /// tab went away). Memoized on the generation, like [`rows`](Self::rows).
-    pub(crate) fn ledger_lines(&self) -> std::rc::Rc<Vec<LedgerLine>> {
-        if let Some((generation, lines)) = self.ledger_memo.borrow().as_ref() {
-            if *generation == self.generation {
-                return lines.clone();
-            }
-        }
-        let lines: std::rc::Rc<Vec<LedgerLine>> = std::rc::Rc::new(
-            self.ledger
-                .entries()
-                .map(|e| LedgerLine {
-                    at_epoch_s: e.at_epoch_s,
-                    error: e.outcome == LedgerOutcome::Error,
-                    tab_name: e.tab_name.clone(),
-                    label: e.label.clone(),
-                    tab_position: self.tabs.iter().find(|t| t.id == e.tab_id).map(|t| t.position),
-                })
-                .collect(),
-        );
-        *self.ledger_memo.borrow_mut() = Some((self.generation, lines.clone()));
-        lines
-    }
-
-    /// Any ledger entry still younger than the saturate window — drives the
-    /// Slow cadence (spec §4.4/§10) so the timer stays armed only while a row's
-    /// displayed age can still change. Consumed by `PluginRuntime::desired_cadence`.
-    pub(crate) fn ledger_any_unsaturated(&self, now_epoch_s: u64) -> bool {
-        self.ledger.any_unsaturated(now_epoch_s)
-    }
-
     /// Any `Pending` row whose `· Nm` wait tag is still counting (age
-    /// under the ledger's saturate window)? The pending twin of
-    /// [`ledger_any_unsaturated`](Self::ledger_any_unsaturated): both feed the
-    /// Slow cadence, and both freeze at `1h+` so the timer can disarm.
+    /// under `render::SATURATE_S`)? Feeds the Slow cadence
+    /// (`PluginRuntime::desired_cadence`); the tag freezes at `1h+` so the
+    /// timer can disarm.
     pub(crate) fn pending_wait_unsaturated(&self, now_epoch_s: u64) -> bool {
         self.native.values().any(|o| {
             o.status == Status::Pending
-                && o.pending_epoch_s.is_some_and(|t| now_epoch_s.saturating_sub(t) < crate::ledger::SATURATE_S)
+                && o.pending_epoch_s.is_some_and(|t| now_epoch_s.saturating_sub(t) < crate::render::SATURATE_S)
+        })
+    }
+
+    /// Any running background task whose `· Nm` age is still counting (under
+    /// `render::SATURATE_S`)? The task twin of
+    /// [`pending_wait_unsaturated`](Self::pending_wait_unsaturated): under a
+    /// row that does not animate (Idle after a seen Done, an unseen Done) only
+    /// the Slow cadence repaints the age.
+    pub(crate) fn running_task_unsaturated(&self, now_epoch_s: u64) -> bool {
+        self.native.values().flat_map(|o| &o.tasks.items).any(|t| {
+            t.state == crate::task::TaskState::Running
+                && now_epoch_s.saturating_sub(t.started_epoch_s) < crate::render::SATURATE_S
         })
     }
 
@@ -679,23 +567,6 @@ impl RadarState {
         if let Some(tab_id) = self.tab_of_pane(pane_id) {
             self.flash_until.insert(tab_id, tick + FLASH_TICKS);
         }
-    }
-
-    /// Pane → (tab id, tab name) for every pane currently in `self.tab_panes`,
-    /// joined against `self.tabs` for the name. Callers that need the topology
-    /// as of *before* a mutation (`panes_changed`'s prune edges) must capture
-    /// this BEFORE applying that mutation — the index itself is always just a
-    /// snapshot of current `self` state.
-    fn pane_tab_index(&self) -> HashMap<u32, (TabId, String)> {
-        let mut index = HashMap::new();
-        for tab in &self.tabs {
-            if let Some(panes) = self.tab_panes.get(&tab.position) {
-                for pane in panes {
-                    index.insert(pane.id, (tab.id, tab.name.clone()));
-                }
-            }
-        }
-        index
     }
 
     /// Pane ids currently seated in tab `position`, in `self.tab_panes`'s
@@ -711,19 +582,6 @@ impl RadarState {
     /// acknowledge gesture reads it to find a `Pending` pane to mark seen.
     pub(crate) fn observation(&self, pane_id: u32) -> Option<&TrackedObservation> {
         self.resolve(pane_id)
-    }
-
-    #[cfg(test)]
-    pub(crate) fn ledger(&self) -> &Ledger {
-        &self.ledger
-    }
-
-    /// Test-only: build a ledger entry directly (bypassing the recede path) so
-    /// cadence tests can pin an exact `at_epoch_s` without driving a whole
-    /// pane lifecycle.
-    #[cfg(test)]
-    pub(crate) fn ledger_mut(&mut self) -> &mut Ledger {
-        &mut self.ledger
     }
 
     #[cfg(test)]

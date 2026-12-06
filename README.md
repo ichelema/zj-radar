@@ -125,7 +125,6 @@ plugins {
         naming "managed"        // off · managed · force
         spinner_fps 4              // working-spinner frames/s (1 = once a second)
         task_lines "lines"         // background tasks: lines · count · off
-        ledger true                // recent completions under ─ earlier ─
         session_tree false         // expand other sessions into tabs + panes
         show_mode false            // Zellij mode on the footer (status bar optional)
     }

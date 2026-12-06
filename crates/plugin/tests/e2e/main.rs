@@ -644,62 +644,57 @@ fn rendered_sidebar_paints_focused_card_with_text_and_tint() {
     eprintln!("[e2e] PASS: focused card rendered with correct text + a distinct surface tint");
 }
 
-/// Behavior: a completion the user is WATCHING is seen at once — Zellij reads
-/// the focused pane's `done` as seen, so the card does not stay lit — and the
-/// rail files it in the `─ earlier` ledger from the pane's remembered record.
-#[test]
-#[ignore = "e2e: requires zellij + built wasm; run via `just test-e2e`"]
-fn focused_done_enters_the_ledger() {
+/// A completion (`final_state` with `final_msg`) on the focused pane, after a
+/// working turn: Zellij reads the focused pane's completion as seen at once,
+/// so the card's pane line goes Idle (`○`, still carrying the message) — and
+/// no other row in the rail repeats it.
+fn assert_seen_completion_leaves_no_other_row(session_tag: &str, final_state: &str, final_msg: &str) {
     let wasm = plugin_wasm_path();
     assert!(wasm.exists(), "Plugin wasm not found at {:?}", wasm);
 
     let temp_home = pre_grant_permissions(&wasm);
-    let session_name = format!("zjr_recede_{}", std::process::id());
+    let session_name = format!("{session_tag}_{}", std::process::id());
     let layout = sidebar_layout(&wasm);
     let session = ZellijSession::start(&session_name, &layout, &wasm, temp_home);
 
-    session.emit_program_status(&osc("working", "deploying"));
+    session.emit_program_status(&osc("working", "turn in progress"));
     assert!(
-        session.wait_for_sidebar(32, "deploying", Duration::from_secs(5)),
+        session.wait_for_sidebar(32, "turn in progress", Duration::from_secs(5)),
         "precondition: the working agent's activity must render first;\nsidebar:\n{}",
         sidebar_region(&session.screen(), 32)
     );
 
-    // It finishes while the pane is still focused.
-    session.emit_program_status(&osc("done", "deployed"));
-    let filed = session.wait_until(Duration::from_secs(6), |s| {
-        sidebar_region(&s.screen(), 32).split_once("─ earlier").is_some_and(|(_, after)| after.contains("deployed"))
-    });
+    // It finishes while the pane is still focused: the card's pane line
+    // settles Idle with the message, and that is the only line carrying it.
+    session.emit_program_status(&osc(final_state, final_msg));
+    let only_the_idle_card_line = |s: &ZellijSession| {
+        let sidebar = sidebar_region(&s.screen(), 32);
+        let lines: Vec<&str> = sidebar.lines().filter(|l| l.contains(final_msg)).collect();
+        lines.len() == 1 && lines[0].contains('○') && !sidebar.contains("turn in progress")
+    };
+    let settled = session.wait_until(Duration::from_secs(6), only_the_idle_card_line);
     let sidebar = sidebar_region(&session.screen(), 32);
-    eprintln!("[e2e] post-done sidebar (32 cols):\n{sidebar}");
-    assert!(filed, "the finished turn should resurface as an `─ earlier` ledger row;\nsidebar:\n{sidebar}");
+    eprintln!("[e2e] post-{final_state} sidebar (32 cols):\n{sidebar}");
+    assert!(settled, "a seen {final_state} must leave only its Idle card line;\nsidebar:\n{sidebar}");
+    // And it stays that way: no later row repeats the message.
+    let repeated = session.wait_until(Duration::from_secs(3), |s| !only_the_idle_card_line(s));
+    let sidebar = sidebar_region(&session.screen(), 32);
+    assert!(!repeated, "no other row may repeat the {final_state} message;\nsidebar:\n{sidebar}");
 }
 
-/// Behavior: an error the user is watching is seen at once too — Zellij reads
-/// the focused pane's `error` as seen like a `done` — and lands in the
-/// `─ earlier` ledger. The sibling of `focused_done_enters_the_ledger`.
+/// Behavior: a Done the user is WATCHING is seen at once and leaves no other row.
 #[test]
 #[ignore = "e2e: requires zellij + built wasm; run via `just test-e2e`"]
-fn focused_error_enters_the_ledger() {
-    let wasm = plugin_wasm_path();
-    assert!(
-        wasm.exists(),
-        "Plugin wasm not found at {:?}. Build it first:\n  cargo build --release --target wasm32-wasip1",
-        wasm
-    );
+fn focused_done_leaves_no_other_row() {
+    assert_seen_completion_leaves_no_other_row("zjr_recede", "done", "deployed");
+}
 
-    let temp_home = pre_grant_permissions(&wasm);
-    let session_name = format!("zjr_errstay_{}", std::process::id());
-    let layout = sidebar_layout(&wasm);
-    let session = ZellijSession::start(&session_name, &layout, &wasm, temp_home);
-    // An error finishes on the focused pane.
-    session.emit_program_status(&osc("error", "tests failed"));
-    let filed = session.wait_until(Duration::from_secs(6), |s| {
-        sidebar_region(&s.screen(), 32).split_once("─ earlier").is_some_and(|(_, after)| after.contains("tests failed"))
-    });
-    let sidebar = sidebar_region(&session.screen(), 32);
-    eprintln!("[e2e] post-error sidebar (32 cols):\n{sidebar}");
-    assert!(filed, "the failed turn should resurface as an `─ earlier` ledger row;\nsidebar:\n{sidebar}");
+/// Behavior: an Error the user is watching is seen at once like a Done and
+/// leaves no other row either.
+#[test]
+#[ignore = "e2e: requires zellij + built wasm; run via `just test-e2e`"]
+fn focused_error_leaves_no_other_row() {
+    assert_seen_completion_leaves_no_other_row("zjr_errstay", "error", "tests failed");
 }
 
 /// THE headline interaction, end-to-end: a real mouse click on a tab's rail row

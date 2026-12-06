@@ -92,17 +92,16 @@ Presentation is `f(Status, class)`. The executable examples live in
 |---|---|---|---|
 | **Running** | `⠋` spinner + Zellij's text; non-agent rows add a `· 4m` run tag once ≥ 1 minute (whole minutes, frozen at `1h+`); the spinner eases to a slow blink for long runs | steady `▸` + text, **no spinner, no run tag, no fast cadence** | steady `▸`, same as `Service`; a right-aligned `⇄` also marks the tab line |
 | **Pending** | `◆` + Zellij's label (`needs approval: …`); a `· 12m` wait tag once ≥ 1 minute; a `✓` hotspot; the tab flashes on entry | same | same |
-| **Done** | `●` + text; stays until Zellij marks the pane seen, then the row goes Idle and the completion enters the `earlier` ledger | same | same; the `⇄` marker clears |
-| **Error** | `✗`; a command row adds `exit N` when Zellij reports the code; ledgered like Done | same | same; the `⇄` marker clears |
+| **Done** | `●` + text; stays until Zellij marks the pane seen, then the row goes Idle | same | same; the `⇄` marker clears |
+| **Error** | `✗`; a command row adds `exit N` when Zellij reports the code; clears like Done | same | same; the `⇄` marker clears |
 | **Idle** | muted `○` row; with no text, the row shows the pane title | same | same; the `⇄` marker clears (it tracks *connected*, not *was remote*) |
 
 The text is Zellij's attention text. It already carries the label and the
-progress: `working 40%: …`, `needs approval: …`, `done: …`. The ledger drops
-the `done: ` and `failed: ` heads, which its glyph already says.
+progress: `working 40%: …`, `needs approval: …`, `done: …`.
 
 An idle program row with no attention text and no OSC 7501 `msg` (an idle
 Claude Code) shows the pane title instead, as a peer's tree does. Command
-rows never take the title, and the ledger never records it.
+rows never take the title.
 
 Every terminal pane has a row, in a local card and in an expanded peer's
 tree. A pane Zellij reports no status for (an idle shell, a program that
@@ -113,10 +112,9 @@ panes never get a row. In a card, panes past the six-line cap fold into
 nothing. A tab's lone pane with a live status and nothing to say (an empty
 `Ok` completion) gets no row: the tab line already shows its glyph.
 
-Seen is Zellij's state. A focused pane's Done is seen almost at once; the
-plugin still ledgers it from the pane's remembered record. The `✓` gesture
-asks Zellij to mark the pane seen (`mark_session_pane_seen`) and changes no
-local state.
+Seen is Zellij's state. A focused pane's Done is seen almost at once. The
+`✓` gesture asks Zellij to mark the pane seen (`mark_session_pane_seen`)
+and changes no local state.
 
 **Background tasks** are the pane's OSC 7501 child records (`id`). They render
 as `┊` sub-lines under the pane line, in this matrix's vocabulary: a running or
@@ -146,8 +144,8 @@ Cadence rule per class: only *animating* work (`TrackedObservation::animating`
 = Running minus steady, so agent rows animate too) and a tab's Pending flash
 keep the 1 Hz timer armed. `Service` and `Remote` rows never pin the fast
 cadence: a dev server or a live ssh session left overnight costs zero ticks.
-The minute-granular ages (ledger, wait tags) run on the Slow heartbeat and
-freeze at `1h+`, so the timer can disarm. The long-run *easing* does not save
+The minute-granular wait tags and running task ages run on the Slow
+heartbeat and freeze at `1h+`, so the timer can disarm. The long-run *easing* does not save
 cadence (an eased spinner still repaints every 4th tick), so steady-row relief
 comes only from the steady mark plus the `animating` term.
 
@@ -244,7 +242,7 @@ badge with the same status vocabulary (`attention::PeerSession`).
 ## 6. Known limits
 
 - Opencode sends no `done` or `error` (anomalyco/opencode#60411): a finished
-  turn reads Idle and never reaches the ledger.
+  turn reads Idle.
 - A plain `ssh` session with no remote Zellij shows nothing: it is a command
   you type into.
 - A command that succeeds in under `done_threshold_secs` leaves no Done.

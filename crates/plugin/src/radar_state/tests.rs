@@ -21,16 +21,38 @@ fn own_tab(radar: &mut RadarState, position: usize) {
 fn pending_wait_drives_the_slow_cadence_until_saturation() {
     // The `· Nm` wait tag advances at minute granularity, so an unsaturated
     // pending row must keep the Slow heartbeat armed — and release it once
-    // the tag freezes at 1h+ (same window the ledger uses).
+    // the tag freezes at 1h+.
     let mut radar = RadarState::default();
     // `set_status` stamps the wait edge at 100 s.
     set_status(&mut radar, 7, Status::Pending, "pinky", 1);
     assert!(radar.pending_wait_unsaturated(100));
-    assert!(radar.pending_wait_unsaturated(100 + crate::ledger::SATURATE_S - 1));
-    assert!(!radar.pending_wait_unsaturated(100 + crate::ledger::SATURATE_S));
+    assert!(radar.pending_wait_unsaturated(100 + crate::render::SATURATE_S - 1));
+    assert!(!radar.pending_wait_unsaturated(100 + crate::render::SATURATE_S));
     // Answering the question (running again) releases it immediately.
     set_status(&mut radar, 7, Status::Running, "pinky", 2);
     assert!(!radar.pending_wait_unsaturated(100));
+}
+
+#[test]
+fn running_task_drives_the_slow_cadence_until_saturation() {
+    // The task twin: a running task's `· Nm` age keeps Slow until 1h+; a
+    // finished task's duration is frozen and keeps nothing.
+    let mut radar = RadarState::default();
+    let mut pane = native_working("claude-code", "turn");
+    let task = crate::attention::Record {
+        id: Some("bg".into()),
+        status: Status::Running,
+        updated_ms: 100_000,
+        ..Default::default()
+    };
+    pane.records.push(task);
+    radar.panes_changed(native_update(vec![(7, pane.clone())]), 1, config::NamingMode::Off);
+    assert!(radar.running_task_unsaturated(100));
+    assert!(radar.running_task_unsaturated(100 + crate::render::SATURATE_S - 1));
+    assert!(!radar.running_task_unsaturated(100 + crate::render::SATURATE_S));
+    pane.records[1].status = Status::Done;
+    radar.panes_changed(native_update(vec![(7, pane)]), 2, config::NamingMode::Off);
+    assert!(!radar.running_task_unsaturated(100));
 }
 
 #[test]
@@ -740,62 +762,6 @@ fn from_raw_theme_is_none_without_color_reports() {
     assert!(PaneUpdate::from_raw(vec![raw_pane(1, 0)]).theme.is_none());
 }
 
-// ── Ledger recede edges ──
-
-/// A tab "work" holding pane 1, which then closes carrying `done`.
-fn radar_with_a_closed_done_pane() -> RadarState {
-    let mut radar = RadarState::default();
-    radar.tabs_changed(vec![tab(10, 0, "work", true)]);
-    radar.panes_changed(native_update(vec![(1, native_done("claude-code", "shipped"))]), 1, config::NamingMode::Off);
-    radar.panes_changed(native_update(vec![]), 2, config::NamingMode::Off);
-    radar
-}
-
-#[test]
-fn ledger_any_unsaturated_reflects_the_saturate_window() {
-    let mut radar = RadarState::default();
-    assert!(!radar.ledger_any_unsaturated(1_000_000), "an empty ledger has nothing left to age out");
-
-    radar = radar_with_a_closed_done_pane(); // ledgers at its completion epoch, 50
-    assert!(radar.ledger_any_unsaturated(50 + crate::ledger::SATURATE_S - 1));
-    assert!(!radar.ledger_any_unsaturated(50 + crate::ledger::SATURATE_S));
-}
-
-#[test]
-fn pending_and_running_never_ledger() {
-    let mut radar = RadarState::default();
-    radar.tabs_changed(vec![tab(10, 0, "work", true)]);
-    let mut pending = native_working("claude-code", "queued");
-    pending.attention.status = Status::Pending;
-    radar.panes_changed(
-        native_update(vec![(1, native_working("codex", "building")), (2, pending)]),
-        1,
-        config::NamingMode::Off,
-    );
-    assert_eq!(radar.rows(1)[0].display.progress.pending, 1);
-
-    // Both panes close.
-    radar.panes_changed(native_update(vec![]), 5, config::NamingMode::Off);
-
-    assert!(radar.ledger().is_empty(), "Running/Pending carry nothing to ledger — only Done/Error recede");
-}
-
-#[test]
-fn ledger_lines_resolve_live_tab_position_or_none() {
-    let mut radar = radar_with_a_closed_done_pane();
-
-    let lines = radar.ledger_lines();
-    assert_eq!(lines.len(), 1);
-    assert_eq!(lines[0].tab_position, Some(0), "tab 10 is still live at position 0");
-
-    // The tab closes; a later `tabs_changed` no longer carries it.
-    radar.tabs_changed(vec![]);
-
-    let lines = radar.ledger_lines();
-    assert_eq!(lines.len(), 1, "the ledger itself never forgets an entry");
-    assert_eq!(lines[0].tab_position, None, "a gone tab resolves to a click-inert row");
-}
-
 // ── Ping flash on flip-to-pending ──
 
 // ── Native attention (Zellij ≥ 0.46) ──
@@ -853,101 +819,6 @@ fn native_flip_to_pending_flashes_once() {
     assert!(!radar.rows(8)[0].flash);
 }
 
-fn native_done(app: &str, text: &str) -> crate::attention::NativePane {
-    let mut pane = native_working(app, text);
-    pane.attention.status = Status::Done;
-    pane.attention.since_ms = 50_000;
-    pane.records[0].status = Status::Done;
-    pane
-}
-
-#[test]
-fn a_seen_native_done_enters_the_ledger() {
-    let mut radar = RadarState::default();
-    radar.tabs_changed(vec![tab(10, 0, "api", true)]);
-    radar.panes_changed(
-        native_update(vec![(7, native_done("claude-code", "Turn finished"))]),
-        1,
-        config::NamingMode::Off,
-    );
-    assert!(radar.ledger().is_empty(), "a lit Done is still a card fact");
-    // Zellij marks the focused pane seen: same records, attention Idle.
-    let mut seen = native_done("claude-code", "");
-    seen.attention.status = Status::Idle;
-    seen.attention.source = crate::attention::Source::Other;
-    // Zellij also remembers it: the same completion, so still one ledger row.
-    seen.attention.remembered = Some(crate::attention::Remembered {
-        status: Status::Done,
-        text: "done: Turn finished".into(),
-        since_ms: 50_000,
-    });
-    assert!(radar.attention_changed(7, seen.attention.clone(), 2));
-    let lines = radar.ledger_lines();
-    assert_eq!(lines.len(), 1);
-    assert_eq!((lines[0].tab_name.as_str(), lines[0].label.as_str(), lines[0].error), ("api", "Turn finished", false));
-    assert_eq!(lines[0].at_epoch_s, 50);
-    // Re-reporting the Idle state is not a second edge.
-    radar.panes_changed(native_update(vec![(7, seen)]), 3, config::NamingMode::Off);
-    assert_eq!(radar.ledger_lines().len(), 1);
-}
-
-#[test]
-fn a_seen_long_native_done_files_one_ledger_row() {
-    // Longer than the 60-char cap: the lit card's `msg` and the remembered
-    // text must still yield the same label, or the two edges file twice.
-    let text = format!("done: {}", "Refactored the session index and updated every caller ".repeat(2));
-    let mut radar = RadarState::default();
-    radar.tabs_changed(vec![tab(10, 0, "api", true)]);
-    radar.panes_changed(native_update(vec![(7, native_done("claude-code", &text))]), 1, config::NamingMode::Off);
-    let mut seen = native_done("claude-code", "");
-    seen.attention.status = Status::Idle;
-    seen.attention.source = crate::attention::Source::Other;
-    seen.attention.remembered = Some(crate::attention::Remembered { status: Status::Done, text, since_ms: 50_000 });
-    assert!(radar.attention_changed(7, seen.attention, 2));
-    let lines = radar.ledger_lines();
-    assert_eq!(lines.len(), 1, "{:?}", lines.iter().map(|l| &l.label).collect::<Vec<_>>());
-    assert!(lines[0].label.starts_with("Refactored the session index"));
-}
-
-#[test]
-fn a_native_error_pane_that_closes_enters_the_ledger() {
-    let mut radar = RadarState::default();
-    radar.tabs_changed(vec![tab(10, 0, "api", true)]);
-    let mut failed = native_done("codex", "Crashed");
-    failed.attention.status = Status::Error;
-    radar.panes_changed(native_update(vec![(7, failed)]), 1, config::NamingMode::Off);
-    radar.panes_changed(native_update(vec![]), 2, config::NamingMode::Off);
-    let lines = radar.ledger_lines();
-    assert_eq!(lines.len(), 1);
-    assert!(lines[0].error);
-    assert_eq!(lines[0].tab_name, "api");
-}
-
-#[test]
-fn a_done_seen_at_once_enters_the_ledger_from_remembered() {
-    // A focused pane's Done is seen before any update shows it: Working →
-    // Idle, with the Done kept in `remembered`.
-    let mut radar = RadarState::default();
-    radar.tabs_changed(vec![tab(10, 0, "api", true)]);
-    radar.panes_changed(
-        native_update(vec![(7, native_working("claude-code", "Refactor"))]),
-        1,
-        config::NamingMode::Off,
-    );
-    let mut seen = native_done("claude-code", "");
-    seen.attention.status = Status::Idle;
-    seen.attention.remembered = Some(crate::attention::Remembered {
-        status: Status::Done,
-        text: "done: Refactor complete".into(),
-        since_ms: 60_000,
-    });
-    radar.panes_changed(native_update(vec![(7, seen.clone())]), 2, config::NamingMode::Off);
-    radar.panes_changed(native_update(vec![(7, seen)]), 3, config::NamingMode::Off);
-    let lines = radar.ledger_lines();
-    assert_eq!(lines.len(), 1, "one completion, however many updates repeat it");
-    assert_eq!((lines[0].label.as_str(), lines[0].at_epoch_s), ("Refactor complete", 60));
-}
-
 #[test]
 fn attention_changed_reaches_a_rail_without_a_manifest() {
     // A hidden tab's instance gets no `PaneUpdate`, only `PaneAttentionChanged`.
@@ -956,96 +827,4 @@ fn attention_changed_reaches_a_rail_without_a_manifest() {
     assert!(radar.attention_changed(7, working.attention.clone(), 1));
     assert!(radar.needs_fast_ticks());
     assert!(!radar.attention_changed(7, working.attention, 2), "an identical attention changes nothing");
-}
-
-#[test]
-fn a_hidden_rail_ledgers_on_the_manifest_its_reveal_brings() {
-    // Hidden: no tabs, no manifest, only `PaneAttentionChanged`; on reveal
-    // the manifest comes before the tabs.
-    let mut radar = RadarState::default();
-    let mut seen = native_done("claude-code", "");
-    seen.attention.status = Status::Idle;
-    seen.attention.remembered =
-        Some(crate::attention::Remembered { status: Status::Done, text: "done: Ship it".into(), since_ms: 70_000 });
-    radar.attention_changed(7, seen.attention.clone(), 1);
-    assert!(radar.ledger().is_empty(), "no topology yet: no tab to file it under");
-    // By the reveal Zellij has forgotten the remembered Done.
-    seen.attention.remembered = None;
-    radar.panes_changed(native_update(vec![(7, seen)]), 2, config::NamingMode::Off);
-    assert!(radar.ledger().is_empty());
-    radar.tabs_changed(vec![tab(10, 0, "api", false), tab(20, 1, "web", true)]);
-    let lines = radar.ledger_lines();
-    assert_eq!(lines.len(), 1);
-    assert_eq!((lines[0].tab_name.as_str(), lines[0].label.as_str()), ("api", "Ship it"));
-}
-
-#[test]
-fn a_remembered_done_is_filed_once_even_after_it_leaves_the_ring() {
-    // Zellij keeps `remembered` until the pane is seen and re-sends it on
-    // every event: once 32 newer completions push its entry out of the ring,
-    // it must not come back at the front with its old stamp.
-    let mut radar = RadarState::default();
-    radar.tabs_changed(vec![tab(10, 0, "api", true)]);
-    radar.panes_changed(
-        native_update(vec![(7, native_done("claude-code", "Turn finished"))]),
-        1,
-        config::NamingMode::Off,
-    );
-    let mut seen = native_done("claude-code", "");
-    seen.attention.status = Status::Idle;
-    seen.attention.source = crate::attention::Source::Other;
-    seen.attention.remembered = Some(crate::attention::Remembered {
-        status: Status::Done,
-        text: "done: Turn finished".into(),
-        since_ms: 50_000,
-    });
-    radar.attention_changed(7, seen.attention.clone(), 2);
-    assert_eq!(radar.ledger_lines().len(), 1);
-    for i in 0..crate::ledger::LEDGER_CAP as u32 {
-        radar.ledger.push(LedgerEntry {
-            at_epoch_s: 100 + u64::from(i),
-            outcome: LedgerOutcome::Done,
-            tab_id: TabId(10),
-            tab_name: "api".into(),
-            label: format!("job {i}"),
-            pane_id: 100 + i,
-        });
-    }
-    assert!(radar.ledger().entries().all(|e| e.pane_id != 7), "pushed out of the ring");
-    radar.attention_changed(7, seen.attention, 3);
-    assert!(radar.ledger().entries().all(|e| e.pane_id != 7), "an old remembered Done is not re-filed");
-}
-
-#[test]
-fn an_unfiled_completion_of_a_pane_the_manifest_lacks_is_dropped() {
-    // Hidden rail: the completion waits for a manifest and tabs to seat its
-    // pane. A manifest without the pane means no tab ever will.
-    let mut radar = RadarState::default();
-    let mut seen = native_done("claude-code", "");
-    seen.attention.status = Status::Idle;
-    seen.attention.remembered =
-        Some(crate::attention::Remembered { status: Status::Done, text: "done: Ship it".into(), since_ms: 70_000 });
-    radar.attention_changed(7, seen.attention, 1);
-    assert_eq!(radar.unfiled.len(), 1);
-    radar.panes_changed(native_update(vec![(8, native_working("pi", "Thinking"))]), 2, config::NamingMode::Off);
-    assert!(radar.unfiled.is_empty(), "pane 7 is gone: {:?}", radar.unfiled);
-}
-
-#[test]
-fn a_pane_files_each_new_remembered_completion() {
-    // Seen Done, a new turn, a second seen Done: two completions, two rows.
-    let mut radar = RadarState::default();
-    radar.tabs_changed(vec![tab(10, 0, "api", true)]);
-    let mut seen = native_done("claude-code", "");
-    seen.attention.status = Status::Idle;
-    seen.attention.source = crate::attention::Source::Other;
-    let done =
-        |text: &str, since_ms| Some(crate::attention::Remembered { status: Status::Done, text: text.into(), since_ms });
-    seen.attention.remembered = done("done: First", 50_000);
-    radar.panes_changed(native_update(vec![(7, seen.clone())]), 1, config::NamingMode::Off);
-    radar.panes_changed(native_update(vec![(7, native_working("claude-code", "Again"))]), 2, config::NamingMode::Off);
-    seen.attention.remembered = done("done: Second", 90_000);
-    radar.panes_changed(native_update(vec![(7, seen)]), 3, config::NamingMode::Off);
-    let labels: Vec<_> = radar.ledger_lines().iter().map(|l| l.label.clone()).collect();
-    assert_eq!(labels, ["Second", "First"]);
 }

@@ -107,14 +107,12 @@ tab 1 "shell"
 > a placeholder ("shell"/the layout name). ⟦D9: placeholder text⟧
 >
 > This is the *one-tab* placeholder case, not the *zero-tab* one — with no
-> tracked tabs at all (cold start, or every tab closed with no completion
-> history), `PluginRuntime::render` routes to a distinct `onboarding()` face
+> tracked tabs at all (cold start, or every tab closed) and no peer tree to
+> draw, `PluginRuntime::render` routes to a distinct `onboarding()` face
 > instead of `render_rail`: ` RADAR` + the `═` rule + a blank line + one muted
 > ` scanning… no agents yet`. That face bypasses `render_rail` entirely, so it
 > isn't a `rail-input`/`rail-expect` case here — see
-> `render::tests::zero_state_is_a_scanning_one_liner`. (Zero tabs WITH
-> completion history still goes through `render_rail`, header `·0` and all —
-> see §AB's ledger scenario.)
+> `render::tests::zero_state_is_a_scanning_one_liner`.
 
 ## B. Single plain tab (idle)
 
@@ -149,7 +147,7 @@ tab 1 "pinky"
 
 > **Action glyphs.** A status-origin pending tab header and
 > its pane identity line end in `✓`. The glyph is the final visible cell and the only left-click
-> action area; ordinary row cells navigate. `+N more`, card padding, ledger, and
+> action area; ordinary row cells navigate. `+N more`, card padding, and
 > headers never carry a hotspot.
 
 ## D. Single agent — needs you
@@ -708,7 +706,7 @@ tab 1 "review"
 
 ---
 
-## AB. The floor: footer + earlier-ledger
+## AB. The floor: footer
 
 **Render-derived.** The bottom region (spec §9): once a session's content
 leaves ≥2 spare lines, a footer pins to the floor of the pane — a `─` rule and
@@ -719,82 +717,32 @@ no in-tree config sets it: `run`
 bakes Alt-1..9 → GoToTab binds, yet Alt+digit is commonly claimed upstream of
 Zellij — WM workspace hotkeys, macOS Option typing `¡` — and the rail can't
 detect interception, so the hint is opt-in for setups that truly deliver the
-chord; see §AC). With enough
-spare and a non-empty completion ledger, an `─ earlier` section of receded
-completions (newest first, per the `ledger` directive below) fills the space
-between the content and the footer, always followed by ONE blank spacer line
-so history gets air above the pinned floor; a tab name past 12 columns
-truncates with `…`. The section shows at most **10** entries regardless of
-pane height (`LEDGER_DISPLAY_CAP`) — the rail is a status surface, not a log,
-so spare height past that stays blank filler above the rule rather than
-ever-deeper history (the ring still *stores* 32).
-
-```rail-input
-width 32
-height 9
-tab 1 "web"
-ledger 90 done "web" "deploying"
-ledger 300 error "workspace-ci-runner" "tests failed"
-```
-```rail-expect
- RADAR                        ·1
-════════════════════════════════
- ○ 1 web
-─ earlier ──────────────────────
-1m ● web deploying
-5m ✗ workspace-c… tests failed
-
-────────────────────────────────
-0 working
-```
-
-> `height 9` leaves 6 spare lines past the 3-line body: the `─ earlier` rule +
-> 2 ledger rows (newest first) + the spacer + the pinned 2-line footer
-> (rule/tally — no hint line: this scenario doesn't set `jump_hint`), with no
-> filler needed. The tally reads just `0 working` — nothing needs you, so no
-> segment says so. `ledger <age_secs> done|error "<tab>" "<label>"` seeds a
-> row directly (age is wall-clock via `now_epoch_s`, independent of
-> `now_tick`); a row's tab is looked up live in production, so a closed tab's
-> row just becomes click-inert rather than disappearing. ⟦bottom region /
-> spec §9⟧
-
----
-
-## AC. Zero tabs, non-empty ledger (history outlives the tab)
-
-**Render-derived.** Task 14: every tab can close while completion history
-remains — `render_rail` still renders (header + bottom region, no cards) as
-long as `opts.ledger` is non-empty, even with zero rows. The header's `·N`
-count is honest about what it counts: `·0` tabs, not 0 history.
+chord). The spare lines between the content and the footer stay blank filler.
 
 ```rail-input
 width 32
 height 8
 jump_hint
-ledger 90 done "web" "deploying"
+tab 1 "web"
 ```
 ```rail-expect
- RADAR                        ·0
+ RADAR                        ·1
 ════════════════════════════════
-─ earlier ──────────────────────
-1m ● web deploying
+ ○ 1 web
+
 
 ────────────────────────────────
 0 working
 alt-[n] jump
 ```
 
-> No `tab` line at all — zero rows. The header still renders (·0) because
-> `has_content` is `!rows.is_empty() || !ledger.is_empty()`. Only when BOTH are
-> empty does `render_rail` return nothing, and `PluginRuntime::render` routes
-> to the `onboarding()` scanning face instead (see §A's note above). This
-> scenario also opts into `jump_hint`, so the footer is the full 3 lines —
-> rule, tally, `alt-[n] jump` (column 0, aligned with the tally). No in-tree
-> config opts in (see §AB — interception upstream of Zellij makes the chord
-> machine-dependent); the directive keeps the mechanism pinned for users who
-> set `jump_hint "alt-n"` themselves. Without it the hint line simply doesn't
-> exist — the rail never advertises a chord that isn't bound. ⟦zero state +
-> jump_hint / spec §7,§9⟧
+> `height 8` leaves 5 spare lines past the 3-line body: 2 lines of blank
+> filler + the pinned 3-line footer — rule, tally, `alt-[n] jump` (column 0,
+> aligned with the tally). The tally reads just `0 working` — nothing needs
+> you, so no segment says so. This scenario opts into `jump_hint`; the
+> directive keeps the mechanism pinned for users who set `jump_hint "alt-n"`
+> themselves. Without it the hint line simply doesn't exist — the rail never
+> advertises a chord that isn't bound. ⟦bottom region + jump_hint / spec §9⟧
 
 ---
 
@@ -866,8 +814,8 @@ Zellij input mode flush right: `NORMAL` muted, every other mode (`LOCKED`,
 `PANE`, `TAB`, `RESIZE`, `MOVE`, `SCROLL`, `SEARCH`, `RENAME`, `SESSION`,
 `PROMPT`, `TMUX`) in the accent color. The tally keeps priority: the label
 shows only when it fits after the tally with at least one space between, and
-is otherwise omitted whole, never truncated. Same line, same click target,
-same footer height as §AB. The `mode <name>` directive sets the mode (default:
+is otherwise omitted whole, never truncated. Same line, same click target:
+the label adds no footer line. The `mode <name>` directive sets the mode (default:
 none, as with `show_mode` off).
 
 ```rail-input
@@ -891,7 +839,7 @@ tab 1 "web"
 sidebar: line 0 is the `»` toggle (column 1); then one line per tab — its
 number right-aligned in 2 columns, a space, the tab's status glyph (the same
 glyph and colors as the full rail). Each tab line clicks through to its tab.
-No header, ledger, pane lines, or footer. `height` is explicit: the face is
+No header, pane lines, or footer. `height` is explicit: the face is
 always as tall as the pane, never padded. This is the 4-column form, drawn
 when the mini pane sits at the screen's right edge; left of a terminal Zellij
 gives it 3 content columns, and what users see there is §AN.
@@ -1108,9 +1056,9 @@ const DOC: &str = include_str!("../../../docs/rail-reference.md");
 #[test]
 fn rail_reference_matches() {
     for case in parse_cases(DOC) {                 // (id, input_dsl, expect_grid)
-        let (rows, ledger, opts) = build_state(&case.input); // DSL → native attention per pane
+        let (rows, opts) = build_state(&case.input); // DSL → native attention per pane
                                                               //      → RadarState roll-up per tab → TabRow[]
-        let rail = render::render_rail(&rows, &ledger, &opts);
+        let rail = render::render_rail(&rows, &opts);
         let got = grid(&rail.ansi, opts.width);         // existing vt100 grid() helper
         assert_eq!(got.trim_end(), case.expect.trim_end(),
             "scenario {} mismatch:\n--- expected ---\n{}\n--- got ---\n{}",

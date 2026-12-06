@@ -6,7 +6,7 @@
 //! turns a tab's panes plus a per-pane observation lookup into the `TabDisplay`
 //! the rail renders. It owns the whole render-input vocabulary — `TabDisplay`,
 //! `PaneDisplay`, `PrimaryDetail`, `ProgressCounts`, `ExitOutcome`, plus the
-//! rail-row types `TabRow`/`LedgerLine` and the topology record
+//! rail-row type `TabRow` and the topology record
 //! `TerminalPane` — so the arrows run one way: `radar_state` builds these,
 //! `render` consumes them, and neither imports the other.
 //!
@@ -334,7 +334,7 @@ pub(crate) fn roll_up<'a>(
     // An idle agent line with nothing to say borrows its pane's title, as the
     // peer tree does (`PeerSession::summary`). A folded line never draws, so
     // the title stays out of the rows there. The observation keeps its empty
-    // msg, so the ledger never records the title.
+    // msg.
     for ((display, pane), _) in pane_displays.iter_mut().zip(panes).zip(&shown).filter(|(_, &s)| s) {
         if let PaneDisplay::Tracked { origin: ObservationOrigin::Program, status: Status::Idle, msg, .. } = display {
             if msg.is_empty() {
@@ -400,19 +400,6 @@ impl TabRow {
     pub(crate) fn tab_position(&self) -> usize {
         self.number.saturating_sub(1) as usize
     }
-}
-
-/// A ledger entry, resolved for rendering: the live tab position (or `None`
-/// once that tab is gone, making the row click-inert) looked up fresh on every
-/// call, rather than cached — the ledger itself only ever remembers the
-/// `TabId` it happened in.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub(crate) struct LedgerLine {
-    pub at_epoch_s: u64,
-    pub error: bool,
-    pub tab_name: String,
-    pub label: String,
-    pub tab_position: Option<usize>,
 }
 
 #[cfg(test)]

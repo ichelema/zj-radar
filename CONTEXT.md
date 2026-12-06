@@ -7,7 +7,7 @@ lives, and which seam it crosses. The mechanisms behind them are in
 ## Rail
 
 The rendered sidebar: a pinned left column listing every tab with per-tab
-agent status. The rail seam is `render_rail(rows, ledger, opts) ->
+agent status. The rail seam is `render_rail(rows, opts) ->
 RenderedRail` in `crates/plugin/src/render.rs`, with `onboarding(opts)` and
 `needs_permission(opts)` as sibling faces for the no-agents-yet and
 not-yet-granted states. Layout planning (overflow folding, card spacing, tree
@@ -44,9 +44,9 @@ it. There is no separate height predictor to drift.
 
 The plugin's session-state module (`crates/plugin/src/radar_state.rs`): the
 current view of tabs, live panes, and Zellij's native per-pane attention
-(`attention.rs`, from the manifest and `PaneAttentionChanged`), plus `TabNamer`
-and the memory-only ledger. `RadarState::resolve` is the one place a pane's
-observation is read; `tab_display` reads through it.
+(`attention.rs`, from the manifest and `PaneAttentionChanged`), plus
+`TabNamer`. `RadarState::resolve` is the one place a pane's observation is
+read; `tab_display` reads through it.
 
 Focus never drives rail state: a pane's status is whatever Zellij reports, so
 every tab's instance converges. Focus may shape paint, never state:
@@ -113,17 +113,6 @@ ticking). The first two rest on
 `RadarState::generation` and the `rows()` memo; the last on
 `Event::Visible`. A missed `touch()` on a new mutator is a stale-rail bug.
 Detail: design.md → *Render gate*.
-
-## Ledger
-
-The completion history: a fixed-cap ring (`LEDGER_CAP` = 32) rendered as the
-rail's trailing `─ earlier ─` region. `crates/plugin/src/ledger.rs` is pure
-data and policy; `RadarState` wires every edge that retires a card into it
-(`ledger_native`, from the manifest and `PaneAttentionChanged`) and prepares
-`LedgerLine`s; the renderer only consumes them. The ring lives in memory only.
-An observation enters when it stops being a card fact, never before. Entries
-stamp epoch seconds, and age saturates at `1h+` so the timer can disarm.
-Detail: design.md → *Ledger*.
 
 ## Tab naming
 

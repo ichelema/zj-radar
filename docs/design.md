@@ -31,7 +31,7 @@ session tree:
 - `Effect::RequestSessionPreview`: one async `get_session_preview` for an
   expanded peer, per expand, reveal, or push its cached tab list cannot
   explain; never from the timer or a hidden rail, one in flight per peer
-  (§10, *Peer previews*).
+  (§9, *Peer previews*).
 
 The predecessor polled every pane on every output event and melted a
 many-agent session; the postmortem has the numbers.
@@ -119,13 +119,13 @@ The repo is a two-crate workspace: `crates/plugin` (the wasm sidebar) and
 │  radar_state.rs / rollup.rs / tab_namer.rs: state + tab model          │
 │    native observations, roll_up(tab), TabNamer                         │
 │                                                                        │
-│  ledger.rs / sessions.rs: completion ring; cross-session peers         │
+│  sessions.rs: cross-session peers                                      │
 │  status.rs / kind.rs / observation.rs / task.rs / payload.rs:          │
 │    shared vocabulary and sanitizing                                    │
 │  control.rs / config.rs / theme.rs: cmd + config pipes, colors         │
 │                                                                        │
 │  render.rs: pure rail renderer                                         │
-│    render_rail(rows, ledger, opts) -> RenderedRail                     │
+│    render_rail(rows, opts) -> RenderedRail                             │
 │    (onboarding + needs_permission faces)                               │
 │    owns layout, overflow, ANSI, click-target + hotspot lockstep        │
 └────────────────────────────────────────────────────────────────────────┘
@@ -181,8 +181,8 @@ pane reads idle) into the rail's `Status`:
   still renders as an untracked idle line labelled by its title (§4.2).
 
 An unchanged status keeps its `last_change_tick`, so the spinner's ease and
-the rows memo hold across manifests. The pending wait tag and completion
-stamp come from Zellij's `since_ms`. Free text is sanitized before it reaches
+the rows memo hold across manifests. The pending wait tag comes from
+Zellij's `since_ms`. Free text is sanitized before it reaches
 the grid (`TrackedObservation::sanitized`).
 
 ### 4.2 Per-pane to per-tab aggregation
@@ -209,18 +209,16 @@ pane → tab map. `rollup::roll_up` aggregates:
   lone pane with a live status and nothing to say is the one pane left
   without a line.
 - **Idle title fallback:** an Idle `Program` line with an empty message shows
-  the pane title, as a peer's tree does (§10). The title goes into the
-  `PaneDisplay` only, never into the observation, so the ledger and the
-  primary detail never see it. Idle only, because a working agent animates
-  its title.
+  the pane title, as a peer's tree does (§9). The title goes into the
+  `PaneDisplay` only, never into the observation, so the primary detail
+  never sees it. Idle only, because a working agent animates its title.
 - **Titles past the cap:** Claude retitles its terminal often, and a title
   in the rows makes the rows-diff render gate (§7) repaint. A pane past
   `MAX_PANE_LINES` never draws, so `roll_up` keeps its title out of the rows
   and its retitle repaints nothing. The gate does not know the layout, so a
   pane of a tab folded into the `+N idle` strip still repaints on a retitle.
 
-A pane gone from the manifest loses its observation at once. If it showed a
-completion, the ledger files it under the tab it was last seen in (§9).
+A pane gone from the manifest loses its observation at once.
 
 ### 4.3 Focus never drives state
 
@@ -230,9 +228,7 @@ active tab's instances see it. A pane's status is whatever Zellij reports, and
 tabs converge.
 
 Zellij itself uses focus: it marks a focused pane's `Done` or `Error` seen
-almost at once, so that status never shows as the pane's. Zellij keeps the
-deciding record as `PaneAttention::remembered`, and the ledger files the
-completion from there.
+almost at once, so that status never shows as the pane's.
 
 **Acknowledge is a Zellij call.** The `✓` hotspot (on a tab header or pane
 line with a program-origin `Pending`) and a right-click on a pane or tab row
@@ -328,9 +324,9 @@ closes the tab exactly as before.
 - `TabUpdate`, `PaneUpdate`: tabs, the pane manifest, and each pane's
   `attention` and `program_status`.
 - `PaneAttentionChanged`: one pane's attention.
-- `GlobalAttentionUpdate`: every session on the server (§10).
+- `GlobalAttentionUpdate`: every session on the server (§9).
 - `SessionPreview`: the tab list of an expanded peer, the answer to
-  `Effect::RequestSessionPreview` (§10, *Peer previews*). Zellij delivers it
+  `Effect::RequestSessionPreview` (§9, *Peer previews*). Zellij delivers it
   only with `ReadPaneContents`.
 - `CwdChanged`, `RunCommandResult`: tab naming (§8).
 - `Timer`, `Mouse`, `PermissionRequestResult`, `Visible`.
@@ -338,7 +334,7 @@ closes the tab exactly as before.
   action costs every rail instance of that client one wasm `update` call that
   sets one field and requests no repaint. With 12 tabs that is about 0.4 ms
   of server CPU per key, and the cost grows with the tab count.
-- `ModeUpdate`: `ModeInfo.session_name` (the source §10 depends on),
+- `ModeUpdate`: `ModeInfo.session_name` (the source §9 depends on),
   `ModeInfo.mode` for the `show_mode` footer label, and the active theme
   (`ModeInfo.style.colors`). Zellij re-sends it to the newly active tab on
   every tab switch, so a revealed rail's label and colors are current.
@@ -378,7 +374,7 @@ unless a `blocked` or `error` child makes Zellij raise the pane, which
 subscribes to, only `PaneUpdate` carries `program_status`. `SessionUpdate`
 carries the same manifest to every instance, but Zellij does not send it on a
 record change, and the rail listens for it one event at a time, for its pair
-only (*The rail pair*, below; §10). Storing a record
+only (*The rail pair*, below; §9). Storing a record
 (`attention/tracker.rs::on_signal`, `ProgramStatus` arm) does not mark the
 pane changed: `PaneUpdate` follows a change in any pane's resolved attention
 or frame marker (`resolve`), a title change, or a focus, layout, or tab
@@ -390,7 +386,7 @@ the pane, so the resolved attention changes and both events follow at once.
 Claude Code 2.1.325 hits it on every subagent: it rewrites only the records
 whose text changed, and under a multiplexer its title does not animate. No
 plugin-side fix exists: reading `get_pane_info` on a tick is the polling the
-push-driven rule forbids. The fix belongs in Zellij (§13).
+push-driven rule forbids. The fix belongs in Zellij (§12).
 
 **Tab index footgun.** `TabInfo.position` is 0-indexed; `switch_tab_to` is
 1-indexed. `display_tab_number = position + 1` is used for both rendering and
@@ -597,7 +593,8 @@ speeds or not at all (`PluginRuntime::desired_cadence`):
   for the in-flight fire. Hidden rails, eased long-runners, and
   `spinner_fps 1` stay on plain Fast.
 - **Slow (once a minute)** once none of that holds but a minute-granular age
-  is still changing (an unsaturated ledger entry or pending wait tag).
+  is still changing (an unsaturated pending wait tag, or a running
+  background task's age under `task_lines lines`).
 - **Disarmed** in two shapes: idle (every age has saturated) and denied (a
   permission-denied rail disarms unconditionally, since no clearing event will
   ever arrive).
@@ -620,7 +617,7 @@ repaints proportional to change:
    that leaves the observation unchanged, a `CwdChanged` (naming rides the
    `RenameTab` effect's own `TabUpdate` echo).
 2. **Rows-diff gate.** `project` drops a requested render whose content key
-   (rows, ledger lines, badge, theme, status hues, shown mode) equals what
+   (rows, badge, theme, status hues, shown mode) equals what
    the last `render()` drew (`last_render_key`). Every `PaneUpdate` requests a render;
    this gate drops the identical ones. `force_render` bypasses it for timer
    frames and config overrides, which change the drawing without changing the
@@ -689,51 +686,7 @@ was sent (`in_flight`). Until that name changes (the echo, a manual rename),
 it does not send the same rename again: a duplicate sent before the echo could
 land after a manual rename and overwrite it.
 
-## 9. Ledger
-
-The completion history: a fixed-cap ring (`LEDGER_CAP` = 32, newest first)
-rendered as the rail's `─ earlier ─` region, at most ten entries shown.
-`ledger.rs` is pure data and policy; `RadarState::ledger_native` files
-entries; the renderer consumes prepared `LedgerLine`s.
-
-**Entry rule.** A completion enters when it leaves the card, never before
-(`RadarState::native_changed`):
-
-- a `Done` or `Error` observation whose status changes (including Zellij
-  marking it seen, which reads idle);
-- a pane that leaves the manifest while showing one, filed under the tab it
-  was last seen in;
-- a `remembered` completion that never showed as the status (a focused pane,
-  §4.3).
-
-`Pending` and `Running` never enter. The label is Zellij's text without its
-`done: ` / `failed: ` head. `Ledger::push` drops an entry equal to one
-already present (same pane, outcome, and label within `MERGE_WINDOW_S`, 4 s),
-which is what merges two edges reporting the same completion.
-
-**Unfiled completions.** A hidden rail can hear `PaneAttentionChanged`
-before it has any manifest, so it cannot name the pane's tab. Such entries
-wait in `RadarState::unfiled` and are filed once a manifest and the tabs seat
-the pane.
-
-**Memory only, per instance.** Nothing is persisted or shared. Every instance
-receives the same `PaneAttentionChanged` edges, so their ledgers converge in
-practice. A new tab's instance starts empty, apart from the completions
-Zellij still reports as `remembered`.
-
-**Timestamps.** Entries stamp the completion's epoch seconds from Zellij's
-`since_ms`, not ticks (ticks are per-instance). Rendered age is relative and
-freezes at `1h+`. That saturation is what lets the idle timer fully disarm
-instead of ticking once a minute forever to redraw an age that will never
-change. A line's tab position is a live lookup, so a closed tab's line is
-click-inert rather than forgotten.
-
-**Display toggle (`ledger`, display-only).** `ledger false` empties what
-`PluginRuntime::shown_ledger` hands the render key and `render_rail`;
-recording is untouched, so `true` brings the history back. Hidden history is
-not content: with no tabs either, the rail shows the onboarding face.
-
-## 10. Cross-session badge
+## 9. Cross-session badge
 
 One session's rail shows counts for every other session on the Zellij server,
 with click or cycle to switch. Peers are pushed by Zellij's
@@ -797,8 +750,8 @@ heading sits right above the local cards. Peers that sort before it render
 above that heading; peers that sort after it follow the cards and the idle
 strip. Each peer's heading carries its tree. Peer rows are the lowest-priority lines on the rail:
 they get only the height left after the planned cards and the bottom region
-(footer, plus the ledger when present), so a large peer can never fold a local
-tab or push the ledger off. The live lines of later peers are held back
+(the footer), so a large peer can never fold a local
+tab or push the footer off. The live lines of later peers are held back
 before an earlier peer takes its share (`peer_live_lines`). Under a cut, a
 peer tree drops its idle lines first, from the last: idle pane lines, then
 the lines of all-idle tabs, so a pane waiting on the user stays
@@ -929,7 +882,7 @@ last tap. The target is re-resolved by session name, never list position, so
 peers joining or leaving mid-cycle cannot retarget it; a selection whose
 session vanished is dropped. Landing back on the current session cancels.
 
-## 11. Setup analysis (CLI)
+## 10. Setup analysis (CLI)
 
 `zj-radar setup` learns the world through a pure
 `analyze_zellij(&ZellijEnv) -> ZellijFacts` in
@@ -949,7 +902,7 @@ how to remove an old adapter. The opt-in `shell [bash|zsh]` target
 133 prompt marks, so Zellij learns each command's exit code; the plugin needs
 no code for it.
 
-## 12. Build and packaging
+## 11. Build and packaging
 
 - Rust, `zellij-tile` pinned at `=0.46.0` from crates.io, target
   `wasm32-wasip1`. A text-pin test in `lib.rs` keeps `MIN_SUPPORTED_ZELLIJ`
@@ -982,9 +935,9 @@ no code for it.
   forward only: refreshing the wasm to an older pin while the binary stays
   put would recreate the split.
 
-## 13. Non-goals and follow-ups
+## 12. Non-goals and follow-ups
 
-- **Floating dashboard overlay.** The inline badge (§10) is a few rail lines,
+- **Floating dashboard overlay.** The inline badge (§9) is a few rail lines,
   not a panel; the floating dashboard stays a non-goal.
 - **Launchable floating mode** (`LaunchOrFocusPlugin`). A different product:
   an on-demand peek, not an ambient column, and it would turn the passive

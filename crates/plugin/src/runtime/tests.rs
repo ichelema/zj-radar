@@ -1,5 +1,5 @@
 use super::*;
-use crate::attention::{PaneAttention, Source};
+use crate::attention::{NativePane, PaneAttention, Record, Source};
 use crate::config::{Density, NamingMode};
 use crate::radar_state::TabId;
 use crate::rollup::TerminalPane;
@@ -26,19 +26,14 @@ fn granted_runtime() -> PluginRuntime {
     PluginRuntime { permission: PermissionState::Resolved { granted: true }, config: config(), ..Default::default() }
 }
 
-/// Push the canonical Done ledger entry (tab 1 "work", "cargo test", pane 5) at
-/// `at_epoch_s`. The cadence tests differ only in that timestamp — a fresh
-/// `now` vs a saturated `0` — so a helper makes that the visible payload
-/// instead of burying it in a repeated eight-line literal.
-fn seed_done_ledger(rt: &mut PluginRuntime, at_epoch_s: u64) {
-    rt.radar.ledger_mut().push(crate::ledger::LedgerEntry {
-        at_epoch_s,
-        outcome: crate::ledger::LedgerOutcome::Done,
-        tab_id: TabId::new(1),
-        tab_name: "work".into(),
-        label: "cargo test".into(),
-        pane_id: 5,
-    });
+/// Seat a Pending pane 5 that started waiting at `at_epoch_s` — its `· Nm`
+/// wait tag wants the Slow heartbeat. The cadence
+/// tests differ only in that timestamp — a fresh `now` vs a saturated `0`.
+/// Straight into the radar, so nothing arms a timer until the test runs an
+/// event through `project`; pane 5 sits in no tab, so no flash arms either.
+fn seed_pending_wait(rt: &mut PluginRuntime, at_epoch_s: u64) {
+    let wait = PaneAttention { since_ms: at_epoch_s * 1000, ..program_attention(Status::Pending, "needs approval") };
+    rt.radar.attention_changed(5, wait, rt.tick);
 }
 
 impl PluginRuntime {
@@ -360,64 +355,92 @@ fn mouse_click_is_ignored_until_permission_granted() {
     assert_eq!(runtime.mouse_click(2, 0), Outcome::default());
 }
 
-#[test]
-fn no_tabs_with_history_renders_ledger_not_scanning() {
-    // Zero tracked tabs alone isn't the onboarding trigger — a
-    // session with completion history still has something to show. Seed a
-    // Done pane, let it recede into the ledger as its tab closes, then
-    // close every tab and confirm `render` picks `render_rail` (header +
-    // ledger + footer) over the minimal scanning face.
-    let mut runtime = PluginRuntime {
-        permission: PermissionState::Resolved { granted: true },
-        // `jump_hint` opted in: this test also pins the config → render
-        // plumbing for the footer's alt-[n] line (hidden by default —
-        // only run-owned configs, which bind the chord, may claim it).
-        config: config::Config { jump_hint: config::JumpHint::AltN, ..config() },
-        ..Default::default()
+/// A granted rail with one tab "web" holding pane 5, whose Claude turn
+/// finished `deployed` (stamped now) and which Zellij has then marked seen:
+/// attention Idle with the root record kept, the real shape
+/// (`attention::tests::seen_done_with_a_root_stays_idle`). `task_age_s` adds
+/// a background task record still running since then.
+fn seen_done_runtime(config: config::Config, task_age_s: Option<u64>) -> PluginRuntime {
+    let mut rt =
+        PluginRuntime { permission: PermissionState::Resolved { granted: true }, config, ..Default::default() };
+    rt.tabs_changed(vec![tab(0, "web", true)]);
+    let now = crate::clock::now_epoch_s();
+    let app = Some("claude-code".to_string());
+    let root =
+        Record { status: Status::Done, app, msg: Some("deployed".into()), updated_ms: now * 1000, ..Record::default() };
+    let task = |age: u64| Record {
+        id: Some("bg".into()),
+        status: Status::Running,
+        title: Some("Run the test suite".into()),
+        updated_ms: (now - age) * 1000,
+        ..Record::default()
     };
-    runtime.tabs_changed(vec![tab(0, "web", true)]);
-    runtime.radar.set_tab_panes_for_position(0, vec![pane(5)]);
-    set_status(&mut runtime.radar, 5, Status::Done, "working", 1);
-
-    // The pane closes with a still-lit Done: the manifest dropping it hands
-    // it to the ledger (spec §4.2).
-    runtime.panes_changed(PaneUpdate {
-        tab_panes: HashMap::new(),
-        live: HashSet::new(),
+    let records: Vec<Record> = std::iter::once(root).chain(task_age_s.map(task)).collect();
+    let manifest = |attention: PaneAttention| PaneUpdate {
+        tab_panes: HashMap::from([(0, vec![pane(5)])]),
+        live: HashSet::from([5]),
         theme: None,
-        native: HashMap::new(),
-    });
-    assert!(!runtime.radar.ledger().is_empty(), "setup: ledger must be seeded");
+        native: HashMap::from([(5, NativePane { attention, records: records.clone() })]),
+    };
+    // The Done shows first, then Zellij marks it seen: the transition the
+    // ledger used to file.
+    rt.panes_changed(manifest(PaneAttention { since_ms: now * 1000, ..program_attention(Status::Done, "deployed") }));
+    assert_eq!(rt.radar.observation(5).map(|o| o.status), Some(Status::Done), "setup: the Done shows first");
+    rt.panes_changed(manifest(PaneAttention {
+        source: Source::Other,
+        since_ms: now * 1000,
+        ..program_attention(Status::Idle, "")
+    }));
+    rt
+}
 
-    // The tab itself closes too — zero tabs, but history remains.
-    runtime.tabs_changed(vec![]);
-
-    let ansi = runtime.render(24, 40);
-    assert!(ansi.contains("earlier"), "ledger renders even with no tabs: {ansi:?}");
-    assert!(ansi.contains("alt-[n] jump"), "footer still pins to the floor: {ansi:?}");
-    assert!(!ansi.to_lowercase().contains("scanning"), "must not fall back to the onboarding scanning face: {ansi:?}");
+/// The seen-Done tests' config: default task lines, the jump hint on.
+fn seen_done_config() -> config::Config {
+    config::Config { jump_hint: config::JumpHint::AltN, ..config() }
 }
 
 #[test]
-fn ledger_false_hides_history_live_without_dropping_it() {
-    let mut rt = granted_runtime();
-    rt.tabs_changed(vec![tab(0, "web", true)]);
-    seed_done_ledger(&mut rt, crate::clock::now_epoch_s());
-    assert!(rt.render(24, 40).contains("earlier"), "setup: the ledger shows by default");
+fn seen_done_leaves_only_its_idle_card_line_above_the_footer() {
+    let mut rt = seen_done_runtime(seen_done_config(), None);
+    assert_eq!(rt.radar.observation(5).map(|o| o.status), Some(Status::Idle), "the card reads Idle");
+    let grid = crate::render::test_util::grid(&rt.render(24, 40), 40);
+    let lines: Vec<&str> = grid.lines().collect();
+    assert_eq!(rt.last_rendered.line_count(), 24, "filler pads the bottom region to the full height");
+    let msg: Vec<usize> = (0..lines.len()).filter(|&i| lines[i].contains("deployed")).collect();
+    assert!(msg.len() == 1 && lines[msg[0]].contains('○'), "the message stays only on the Idle card line:\n{grid}");
+    assert!(!grid.contains("earlier"), "no history section:\n{grid}");
+    let footer = lines.len() - 3;
+    assert!(lines[footer].contains('─') && lines[footer + 1].contains("0 working"), "footer:\n{grid}");
+    assert!(lines[footer + 2].contains("alt-[n] jump"), "config's jump_hint reaches the footer:\n{grid}");
+    assert!(
+        lines[msg[0] + 1..footer].iter().all(|l| l.chars().all(|c| c == ' ' || c == '│')),
+        "only blank filler between the card and the footer:\n{grid}"
+    );
+}
 
-    let off = rt.config_pipe(r#"{"ledger":"false"}"#);
-    assert!(off.render, "a ledger toggle repaints");
-    let ansi = rt.render(24, 40);
-    assert!(!ansi.contains("earlier"), "ledger false draws no section: {ansi:?}");
-    assert!(!rt.radar.ledger().is_empty(), "off only hides: the ring is still recorded");
+#[test]
+fn seen_done_does_not_keep_the_timer_armed() {
+    let rt = seen_done_runtime(seen_done_config(), None);
+    assert_eq!(rt.desired_cadence(crate::clock::now_epoch_s()), None, "nothing animated, nothing to tick for");
+    assert_eq!(rt.timer_chain.armed(), None);
+}
 
-    rt.config_pipe(r#"{"ledger":"true"}"#);
-    assert!(rt.render(24, 40).contains("earlier"), "flipping back on shows the history");
+#[test]
+fn a_running_task_under_a_seen_done_keeps_slow_until_its_age_saturates() {
+    // The task's `· Nm` age moves, but its Idle row never animates: only
+    // the Slow heartbeat repaints it.
+    let mut rt = seen_done_runtime(seen_done_config(), Some(300));
+    assert!(crate::render::test_util::grid(&rt.render(24, 40), 40).contains("Run the test suite · 5m"));
+    assert_eq!(rt.timer_chain.armed(), Some(Cadence::Slow), "a running task age arms Slow");
+    assert!(rt.timer_slow().render, "the Slow fire repaints the task age");
 
-    // Nothing left to draw with the ledger hidden and no tabs: onboarding, not an empty rail.
-    rt.config_pipe(r#"{"ledger":"false"}"#);
-    rt.tabs_changed(vec![]);
-    assert!(rt.render(24, 40).to_lowercase().contains("scanning"), "hidden history is not content");
+    let saturated = seen_done_runtime(seen_done_config(), Some(crate::render::SATURATE_S));
+    assert_eq!(saturated.timer_chain.armed(), None, "a 1h+ age never changes again");
+    let no_lines =
+        seen_done_runtime(config::Config { task_lines: config::TaskLines::Count, ..seen_done_config() }, Some(300));
+    assert_eq!(no_lines.timer_chain.armed(), None, "without task lines no age is drawn");
+    let mini = seen_done_runtime(config::Config { mini: true, ..seen_done_config() }, Some(300));
+    assert_eq!(mini.timer_chain.armed(), None, "a mini draws no task lines");
 }
 
 #[test]
@@ -796,7 +819,7 @@ fn empty_local_session_shows_the_peer_tree_only_with_session_tree_on() {
     let peer =
         r#"{"session_name":"peer","running":0,"attention":0,"tabs":[{"position":0,"name":"review","panes":[]}] }"#;
 
-    // Off (default): no local tabs and no ledger is still onboarding — the
+    // Off (default): no local tabs is still onboarding — the
     // compact badge alone never justified a rail.
     let mut rt = runtime_with_granted_permission();
     rt.global_attention_changed(vec![fresh(peer)]);
@@ -1548,8 +1571,8 @@ fn flash_keeps_fast_timer_until_cleared() {
 
     // With nothing running, the Fast loop has nothing left — but the
     // pending row's `· Nm` wait tag is still counting, so the timer
-    // settles to the Slow heartbeat (the same 1h-saturating cadence the
-    // ledger uses) rather than disarming outright.
+    // settles to the 1h-saturating Slow heartbeat rather than disarming
+    // outright.
     for _ in 0..3 {
         rt.timer_fast();
     }
@@ -1622,42 +1645,42 @@ fn remote_running_never_arms_fast_cadence() {
 }
 
 #[test]
-fn idle_with_fresh_history_arms_slow_and_repaints() {
+fn idle_with_fresh_wait_arms_slow_and_repaints() {
     let mut rt = granted_runtime();
     let now = crate::clock::now_epoch_s();
-    seed_done_ledger(&mut rt, now);
+    seed_pending_wait(&mut rt, now);
     assert!(rt.timer_chain.armed().is_none(), "setup: nothing has armed a timer yet");
 
     // Any event that runs `project` (here, a no-op topology update) must
-    // arm the Slow heartbeat — nothing is tick-windowed, but the ledger
-    // age is still changing.
+    // arm the Slow heartbeat — nothing is tick-windowed, but the wait tag
+    // is still changing.
     let outcome = rt.tabs_changed(vec![]);
     assert!(
         outcome.effects.contains(&Effect::SetTimeout(Cadence::Slow)),
-        "idle with unsaturated history must arm Slow, got {:?}",
+        "idle with an unsaturated wait must arm Slow, got {:?}",
         outcome.effects
     );
     assert_eq!(rt.timer_chain.armed(), Some(Cadence::Slow));
 
     // The slow fire itself must render — it exists precisely to repaint
-    // the ledger's ages. A genuine Slow fire (elapsed ~60s), because the
+    // the wait tag. A genuine Slow fire (elapsed ~60s), because the
     // repaint clause keys on the fire that landed, not on `desired_cadence`.
     let tick = rt.timer_slow();
-    assert!(tick.render, "a slow fire renders to repaint ledger ages");
+    assert!(tick.render, "a slow fire renders to repaint wait tags");
 }
 
 #[test]
-fn saturated_history_fully_disarms() {
+fn saturated_wait_fully_disarms() {
     // The battery property's full-disarm pin, pre-name (the sibling below
     // pins the same once the name is known).
     let mut rt = granted_runtime();
     // Any epoch older than SATURATE_S relative to the real wall clock —
     // 0 trivially qualifies.
-    seed_done_ledger(&mut rt, 0);
+    seed_pending_wait(&mut rt, 0);
     assert_eq!(
         rt.desired_cadence(crate::clock::now_epoch_s()),
         None,
-        "a saturated ledger has nothing left worth ticking for"
+        "a saturated wait tag has nothing left worth ticking for"
     );
 
     let outcome = rt.tabs_changed(vec![]);
@@ -1670,15 +1693,15 @@ fn saturated_history_fully_disarms() {
 }
 
 #[test]
-fn saturated_history_with_known_name_fully_disarms() {
-    // Sibling of `saturated_history_fully_disarms` with a learned own-session
+fn saturated_wait_with_known_name_fully_disarms() {
+    // Sibling of `saturated_wait_fully_disarms` with a learned own-session
     // name: the name no longer keeps a heartbeat chain alive (peers come from
     // `GlobalAttentionUpdate`, pushed), so a saturated idle rail disarms fully.
     let mut rt = granted_runtime();
-    seed_done_ledger(&mut rt, 0);
+    seed_pending_wait(&mut rt, 0);
     // Seed `last_now_epoch_s` with a real wall-clock capture first, so the
     // arm decision inside `session_name_changed`'s project pass evaluates at
-    // true "now" — where the 0-stamped ledger entry above reads as saturated.
+    // true "now" — where the 0-stamped wait above reads as saturated.
     rt.tabs_changed(vec![]);
 
     let named = rt.session_name_changed(Some("work".into()));
@@ -1795,9 +1818,9 @@ fn fast_to_frame_never_tops_up_a_second_sub_second_chain() {
 fn fast_work_arriving_during_slow_rearms_fast() {
     let mut rt = granted_runtime();
     let now = crate::clock::now_epoch_s();
-    seed_done_ledger(&mut rt, now);
+    seed_pending_wait(&mut rt, now);
     rt.tabs_changed(vec![]);
-    assert_eq!(rt.timer_chain.armed(), Some(Cadence::Slow), "setup: slow-armed on fresh history");
+    assert_eq!(rt.timer_chain.armed(), Some(Cadence::Slow), "setup: slow-armed on a fresh wait");
 
     // New fast-worthy work (a Running status) arrives while Slow-armed.
     // The earlier-scheduled slow fire is a harmless spurious tick, but a
@@ -1812,15 +1835,15 @@ fn fast_work_arriving_during_slow_rearms_fast() {
     assert_eq!(rt.timer_chain.armed(), Some(Cadence::Fast));
 }
 
-/// Shared setup for the stale-fire dedup tests: Slow-armed on fresh
-/// history (one fire in flight), then a Running broadcast tops up Fast
+/// Shared setup for the stale-fire dedup tests: Slow-armed on a fresh
+/// wait (one fire in flight), then a Running broadcast tops up Fast
 /// (a second, non-cancellable fire in flight).
 fn slow_armed_then_fast_topup() -> PluginRuntime {
     let mut rt = granted_runtime();
     let now = crate::clock::now_epoch_s();
-    seed_done_ledger(&mut rt, now);
+    seed_pending_wait(&mut rt, now);
     rt.tabs_changed(vec![]); // arms Slow: one fire in flight
-    assert_eq!(rt.timer_chain.armed(), Some(Cadence::Slow), "setup: slow-armed on fresh history");
+    assert_eq!(rt.timer_chain.armed(), Some(Cadence::Slow), "setup: slow-armed on a fresh wait");
     let outcome = rt.push(5, Status::Running);
     assert!(
         outcome.effects.contains(&Effect::SetTimeout(Cadence::Fast)),
@@ -1892,16 +1915,16 @@ fn stale_slow_fire_landing_first_is_swallowed() {
 #[test]
 fn lone_slow_fire_processes_as_the_live_chain() {
     // A slow fire with no other fire in flight IS the live chain — its
-    // 60s elapsed must not get it swallowed, or the ledger-age repaint it
+    // 60s elapsed must not get it swallowed, or the wait-tag repaint it
     // exists for would die.
     let mut rt = granted_runtime();
     let now = crate::clock::now_epoch_s();
-    seed_done_ledger(&mut rt, now);
+    seed_pending_wait(&mut rt, now);
     rt.tabs_changed(vec![]); // arms Slow: the only fire in flight
     assert_eq!(rt.timer_chain.armed(), Some(Cadence::Slow));
 
     let tick = rt.timer_now(60.0);
-    assert!(tick.render, "the lone slow fire processes and repaints ledger ages");
+    assert!(tick.render, "the lone slow fire processes and repaints wait tags");
     assert!(
         tick.effects.contains(&Effect::SetTimeout(Cadence::Slow)),
         "the lone slow chain re-arms itself, got {:?}",
