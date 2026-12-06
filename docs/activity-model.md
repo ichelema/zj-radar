@@ -67,7 +67,8 @@ needs-you and carry the `✓` gesture, and only command-origin rows carry an
 exit code.
 
 There is no class for interactive programs. Zellij never lists an editor,
-pager, or REPL as working, so it never reaches the rail (§4).
+pager, or REPL as working, so its pane shows only as a muted idle row with
+its title (§3), never with a spinner (§4).
 
 ## 3. The state × class presentation matrix
 
@@ -93,17 +94,24 @@ Presentation is `f(Status, class)`. The executable examples live in
 | **Pending** | `◆` + Zellij's label (`needs approval: …`); a `· 12m` wait tag once ≥ 1 minute; a `✓` hotspot; the tab flashes on entry | same | same |
 | **Done** | `●` + text; stays until Zellij marks the pane seen, then the row goes Idle and the completion enters the `earlier` ledger | same | same; the `⇄` marker clears |
 | **Error** | `✗`; a command row adds `exit N` when Zellij reports the code; ledgered like Done | same | same; the `⇄` marker clears |
-| **Idle** | muted `○` row while the pane still has an OSC 7501 record; with no text, the row shows the pane title; no row otherwise | same | same; the `⇄` marker clears (it tracks *connected*, not *was remote*) |
+| **Idle** | muted `○` row; with no text, the row shows the pane title | same | same; the `⇄` marker clears (it tracks *connected*, not *was remote*) |
 
 The text is Zellij's attention text. It already carries the label and the
 progress: `working 40%: …`, `needs approval: …`, `done: …`. The ledger drops
 the `done: ` and `failed: ` heads, which its glyph already says.
 
 An idle program row with no attention text and no OSC 7501 `msg` (an idle
-Claude Code) shows the pane title instead, as a peer's tree does. This holds
-in a tab with two or more tracked panes: a lone idle pane gets no row, so its
-title changes repaint nothing. Command rows never take the title, and the
-ledger never records it.
+Claude Code) shows the pane title instead, as a peer's tree does. Command
+rows never take the title, and the ledger never records it.
+
+Every terminal pane has a row, in a local card and in an expanded peer's
+tree. A pane Zellij reports no status for (an idle shell, a program that
+never sent OSC 7501) is *untracked*: a muted Idle `○` row with the `Other`
+mark `⦿` and the pane title. It never counts toward `done/total`. Plugin
+panes never get a row. In a card, panes past the six-line cap fold into
+`+N more`, and their titles stay out of the rows, so a retitle there repaints
+nothing. A tab's lone pane with a live status and nothing to say (an empty
+`Ok` completion) gets no row: the tab line already shows its glyph.
 
 Seen is Zellij's state. A focused pane's Done is seen almost at once; the
 plugin still ledgers it from the pane's remembered record. The `✓` gesture

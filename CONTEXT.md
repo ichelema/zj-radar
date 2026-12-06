@@ -27,8 +27,8 @@ the user sees is the rail clicks resolve on.
 ## RailTarget
 
 What a clickable line resolves to: a tab (`tab_position`), a pane (`pane_id`),
-or a peer session (`session`, carrying its attention tab). Pane targets cover a
-multi-pane tab's tree lines and a single-pane tab's pane line.
+or a peer session (`session`, carrying its attention tab). Pane targets cover
+every pane line of a tab, a pane with no status included.
 Header, gap, and idle-strip lines have none. The runtime turns a `RailTarget`
 into a `SwitchTab` / `ShowPane` / `SwitchSession` effect.
 

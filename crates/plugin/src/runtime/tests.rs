@@ -169,10 +169,10 @@ fn panes_changed_emits_resolve_cwd_effect_for_new_panes() {
 }
 
 #[test]
-fn a_title_change_repaints_only_a_roster_that_shows_the_idle_title() {
-    // Claude retitles its terminal often. A silent idle agent shows its title
-    // only in a multi-pane roster; a lone idle pane earns no line, so a
-    // title-only manifest there must not repaint.
+fn a_title_change_repaints_only_a_rail_that_draws_the_title() {
+    // Claude retitles its terminal often. Every pane has a line labelled by
+    // its title (ICH-657), a lone one included, so a retitle repaints; past
+    // the pane-line cap the pane folds into `+N more`, so it must not.
     use crate::attention::{NativePane, Record};
     let claude = |status| NativePane {
         attention: PaneAttention {
@@ -186,13 +186,20 @@ fn a_title_change_repaints_only_a_roster_that_shows_the_idle_title() {
     let update = |ids: &[u32], title: &str, status| PaneUpdate {
         tab_panes: HashMap::from([(
             0,
-            ids.iter().map(|&id| TerminalPane { title: title.into(), ..pane(id) }).collect(),
+            // Only the last pane takes `title`; the others keep theirs.
+            ids.iter()
+                .map(|&id| TerminalPane {
+                    title: if Some(&id) == ids.last() { title } else { "zsh" }.into(),
+                    ..pane(id)
+                })
+                .collect(),
         )]),
         live: ids.iter().copied().collect(),
         theme: None,
         native: ids.iter().map(|&id| (id, claude(status))).collect(),
     };
-    for (ids, repaints) in [(&[1][..], false), (&[1, 2][..], true)] {
+    let past_cap: Vec<u32> = (1..=crate::rollup::MAX_PANE_LINES as u32 + 1).collect();
+    for (ids, repaints) in [(&[1][..], true), (&[1, 2][..], true), (&past_cap[..], false)] {
         let mut rt = granted_runtime();
         rt.tabs_changed(vec![tab(0, "work", true)]);
         rt.panes_changed(update(ids, "✳ a", Status::Running));
@@ -966,7 +973,10 @@ fn preview_requests(outcome: &Outcome) -> Vec<String> {
 }
 
 fn zeta_preview(tabs: &[(&str, &[u32])]) -> Option<Vec<crate::sessions::PreviewTab>> {
-    Some(crate::sessions::PreviewTab::bounded(tabs.iter().map(|&(name, ids)| (name.to_string(), ids.to_vec()))))
+    Some(crate::sessions::PreviewTab::bounded(
+        tabs.iter()
+            .map(|&(name, ids)| (name.to_string(), ids.iter().map(|&id| (id, format!("p{id}"), false)).collect())),
+    ))
 }
 
 #[test]
@@ -982,15 +992,22 @@ fn an_expanded_peer_lists_its_idle_tabs_from_the_preview() {
     assert!(answer.render, "the answer repaints");
     let ansi = rt.render(100, 80);
     let at = |needle: &str| ansi.find(needle).unwrap_or_else(|| panic!("{needle:?} missing: {ansi:?}"));
-    assert!(at("shell-only") < at("api") && at("api") < at("review-pane"), "Zellij's order: {ansi:?}");
-    // Lines: 4 "zeta" heading, 5 the idle tab, 6 "api", 7 its pane, 8 the plugin-only tab.
+    assert!(at("shell-only") < at("p3") && at("p3") < at("api"), "a previewed pane shows by title: {ansi:?}");
+    assert!(at("api") < at("review-pane"), "Zellij's order: {ansi:?}");
+    // Lines: 4 "zeta" heading, 5 the idle tab, 6 its previewed pane, 7 "api",
+    // 8 its pane, 9 the plugin-only tab.
     assert_eq!(
         rt.mouse_click(5, 4).effects,
         vec![Effect::SwitchSession { name: "zeta".into(), tab_position: None, pane_id: Some(3) }],
         "an idle tab focuses its previewed first pane, so a moved tab still lands right"
     );
     assert_eq!(
-        rt.mouse_click(8, 4).effects,
+        rt.mouse_click(6, 6).effects,
+        vec![Effect::SwitchSession { name: "zeta".into(), tab_position: None, pane_id: Some(3) }],
+        "a pane with no item switches to the peer and focuses that pane"
+    );
+    assert_eq!(
+        rt.mouse_click(9, 4).effects,
         vec![Effect::SwitchSession { name: "zeta".into(), tab_position: Some(2), pane_id: None }],
         "a tab with no terminal pane falls back to its Zellij position"
     );

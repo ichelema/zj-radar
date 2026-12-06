@@ -1,0 +1,10 @@
+---
+source: crates/plugin/src/render/tests.rs
+expression: "grid(&render(&rows, &opts), 30)"
+---
+ RADAR                      ·2
+ ○ 1 work
+
+ ○ 2 Trinity
+ ├ ○ ✳ Claude Code
+ └ ○ ⦿ /Dati/AI/Claude/Trinity

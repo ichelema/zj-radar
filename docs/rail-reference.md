@@ -17,12 +17,13 @@
    a long-running bounded job (build/test/deploy/command, never an agent or a
    server) carries a `· Nm` run tag (AE). Under a minute, and for every other
    status, lines are identical to the tagless rail. ⟦D-timer⟧
-3. **One line per real pane — no collapsing.** Every *tracked* pane (an agent or
-   a real command) gets its own line regardless of status or tab focus. No
-   tally, no `+N verb` — those were hard to parse.
-4. **Prompt programs are not panes.** `starship`/`zsh`/`bash`/… never surface
-   as a pane line. A pane for which Zellij reports no attention is untracked
-   and gets no line. ⟦D4⟧
+3. **One line per real pane — no collapsing.** Every terminal pane gets its
+   own line regardless of status or tab focus. No tally, no `+N verb` — those
+   were hard to parse. A tab's lone pane with a live status and nothing to say
+   (an empty `Ok` completion) is the one exception: its header says it all.
+4. **Every terminal pane is listed.** A pane for which Zellij reports no
+   attention (an idle `zsh` prompt) is untracked: it gets a muted idle line
+   with the `Other` mark and its pane title. Plugin panes never show. ⟦D4⟧
 5. **Safety cap 6.** At most 6 pane lines per tab; beyond that, a final
    `+N more` line. (High on purpose — the common case never folds.) ⟦D6 ✓ = 6⟧
 6. **Position order.** Tabs and panes render in position order — no
@@ -209,7 +210,7 @@ tab 1 "web"
 
 ## H. Multi-pane — the `af` case (line per pane)
 
-**Codex working + a finished build. The idle shell prompt is excluded (D4).**
+**Codex working + a finished build: one line per pane (an idle shell would add its own line, see U).**
 
 ```rail-input
 width 32
@@ -226,7 +227,7 @@ tab 2 "af"
 ```
 
 > **Today** an unfocused `af` shows only `+1 working`. **Target:** both real
-> panes are visible as their own lines; the idle prompt simply isn't a pane.
+> panes are visible as their own lines.
 
 ## I. Multi-pane — needs-you + working
 
@@ -481,9 +482,9 @@ tab 1 "pinky" bell
  └ ⠋ ✳ running tests
 ```
 
-## T. Untracked-only tab (D4 prompt-exclusion)
+## T. Untracked-only tab (D4: every pane listed)
 
-**Author-from-intent.** A tab whose only pane is untracked (Zellij reports no attention for it → `PaneDisplay::Untracked`). The aggregator produces zero tracked panes → the tab renders as idle with no pane line, just like a plain tab.
+**Author-from-intent.** A tab whose only pane is untracked (Zellij reports no attention for it → `PaneDisplay::Untracked`). The tab is idle, and the pane still gets its line: idle glyph, `Other` mark, pane title.
 
 ```rail-input
 width 32
@@ -494,13 +495,14 @@ tab 1 "shell"
  RADAR                        ·1
 ════════════════════════════════
  ○ 1 shell
+ └ ○ ⦿ zsh
 ```
 
-> Untracked pane gets no line. Tab status = Idle (no tracked panes). ⟦D4 ✓⟧
+> Untracked pane gets an idle line with its title. Tab status = Idle (no tracked panes). ⟦D4 ✓⟧
 
 ## U. Mixed tracked + untracked (one tab)
 
-**Author-from-intent.** One tracked pane (claude running) + one untracked pane (zsh). Only the tracked pane appears; untracked is suppressed. Single-pane path (1 tracked): shows ` └ ⠋ ✳ exploring render` as the child line.
+**Author-from-intent.** One tracked pane (claude running) + one untracked pane (zsh). Both get a line in position order; the tracked line is the one it draws alone, under a `├` connector.
 
 ```rail-input
 width 32
@@ -512,10 +514,11 @@ tab 1 "af"
  RADAR                        ·1
 ◆═══════════════════════════════
  ⠋ 1 af
- └ ⠋ ✳ exploring render
+ ├ ⠋ ✳ exploring render
+ └ ○ ⦿ zsh
 ```
 
-> Only tracked panes produce pane lines. Untracked (prompt programs, idle shell) are invisible. ⟦D4 ✓⟧
+> Every terminal pane produces a line. The untracked shell is idle, labelled by its title. ⟦D4 ✓⟧
 
 ## V. Cards density — single working agent
 
@@ -1092,8 +1095,9 @@ tab <pos> "<name>" [active]
 - `waiting <N>m` backdates the pane's waiting-on-you edge by N minutes so the
   `· Nm` wait tag renders (pending panes only; without it the pane applied
   "now" and rule 2's under-a-minute case keeps the line tagless).
-- Omit a tab's panes for a plain/idle tab. Prompt-only panes are never listed
-  (they're untracked by rule 4).
+- Omit a tab's panes for a plain tab. `untracked "<title>"` adds a pane
+  Zellij reports no attention for (an idle prompt): it draws an idle line
+  labelled by its title (rule 4).
 
 ### Test sketch (`crates/plugin/src/reference_tests.rs`, `#[cfg(test)]`)
 

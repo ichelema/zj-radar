@@ -257,10 +257,24 @@ proptest! {
         let (panes, map) = build(&specs);
         let d = roll_up(&panes, |id| map.get(&id));
 
-        // Every input pane appears exactly once, in input order.
+        // Every input pane appears exactly once: the drawn ones (the first
+        // `MAX_PANE_LINES`) then the folded ones, each group in input order,
+        // and no live pane folds while an idle one draws.
         prop_assert_eq!(d.panes.len(), panes.len());
-        for (out, inp) in d.panes.iter().zip(&panes) {
-            prop_assert_eq!(out.pane_id(), inp.id);
+        let pos = |id: u32| panes.iter().position(|p| p.id == id).unwrap();
+        let live = |id: u32| map.get(&id).is_some_and(|o| o.ever_active && o.status != Status::Idle);
+        let (drawn, folded) = d.panes.split_at(panes.len().min(MAX_PANE_LINES));
+        for group in [drawn, folded] {
+            let order: Vec<usize> = group.iter().map(|p| pos(p.pane_id())).collect();
+            prop_assert!(order.windows(2).all(|w| w[0] < w[1]), "group out of input order: {:?}", order);
+        }
+        let mut ids: Vec<u32> = d.panes.iter().map(PaneDisplay::pane_id).collect();
+        ids.sort_unstable();
+        let mut want: Vec<u32> = panes.iter().map(|p| p.id).collect();
+        want.sort_unstable();
+        prop_assert_eq!(ids, want);
+        if folded.iter().any(|p| live(p.pane_id())) {
+            prop_assert!(drawn.iter().all(|p| live(p.pane_id())), "an idle pane drew over a live one");
         }
 
         // Count bounds: done ≤ total ≤ #panes, pending ≤ #panes.
@@ -420,20 +434,56 @@ fn a_silent_idle_agent_in_a_roster_borrows_its_pane_title() {
 
     assert_eq!(
         msgs,
-        ["Claude Code", "msg", "", "", ""],
-        "title for a silent idle agent; its own text wins; an empty title stays empty; \
-         commands and non-idle rows keep their text"
+        ["Claude Code", "msg", "terminal", "", ""],
+        "title for a silent idle agent; its own text wins; an empty title reads `terminal`, \
+         as an untracked pane's does; commands and non-idle rows keep their text"
     );
     assert_eq!(map[&1].msg, "", "the observation (the ledger's source) never takes the title");
 }
 
 #[test]
-fn a_lone_silent_idle_agent_keeps_the_title_out_of_the_rows() {
-    // A lone idle pane earns no line, so its title must not reach the rows:
-    // a title change would otherwise repaint a rail that shows nothing new.
+fn a_lone_idle_pane_is_labelled_by_its_title() {
+    // Every pane has a line now (ICH-657), a lone one included: a silent idle
+    // agent and a shell with no observation both show their pane title.
     let mut map = HashMap::new();
     map.insert(1, silent_agent(Status::Idle));
-    let display = roll_up(&[pane(1, "Claude Code"), pane(2, "zsh")], resolver(&map));
-    assert_eq!(display.panes[0].msg(), "");
-    assert_eq!(display, roll_up(&[pane(1, "✳ other"), pane(2, "zsh")], resolver(&map)));
+    let agent = roll_up(&[pane(1, "Claude Code")], resolver(&map));
+    assert_eq!(agent.panes[0].msg(), "Claude Code");
+    let shell = roll_up(&[pane(2, "/Dati/AI/Claude/Trinity")], resolver(&map));
+    assert_eq!(shell.panes, [PaneDisplay::untracked(2, "/Dati/AI/Claude/Trinity")]);
+    assert_eq!(shell.panes[0].kind(), Kind::Other);
+}
+
+#[test]
+fn past_the_cap_a_live_pane_draws_before_the_idle_ones() {
+    // Six idle shells, then an agent waiting on the user: the renderer draws
+    // the first `MAX_PANE_LINES` panes, so the waiting one must be among them.
+    let mut map = HashMap::new();
+    let last = MAX_PANE_LINES as u32;
+    map.insert(last, obs(ObservationOrigin::Program, Status::Pending, 1));
+    let panes: Vec<TerminalPane> = (0..=last).map(|id| pane(id, "zsh")).collect();
+    let display = roll_up(&panes, resolver(&map));
+    let order: Vec<u32> = display.panes.iter().map(PaneDisplay::pane_id).collect();
+    let mut expected: Vec<u32> = (0..last - 1).collect();
+    expected.extend([last, last - 1]);
+    assert_eq!(order, expected, "drawn panes first, in position order; the last idle shell folds");
+    assert_eq!(display.panes[MAX_PANE_LINES].msg(), "terminal", "the folded shell keeps no title");
+}
+
+#[test]
+fn titles_past_the_pane_line_cap_stay_out_of_the_rows() {
+    // Panes past `MAX_PANE_LINES` fold into `+N more` and never draw, so a
+    // retitle there must not change the rows (it would repaint the rail).
+    let mut map = HashMap::new();
+    let last = MAX_PANE_LINES as u32;
+    map.insert(last, silent_agent(Status::Idle));
+    let panes = |title: &str| -> Vec<TerminalPane> {
+        (0..=last).map(|id| pane(id, if id + 1 >= last { title } else { "zsh" })).collect()
+    };
+    let a = roll_up(&panes("✳ a"), resolver(&map));
+    assert_eq!(a.panes[MAX_PANE_LINES - 1].msg(), "✳ a", "the last drawn pane shows its title");
+    assert_eq!(a.panes[MAX_PANE_LINES].msg(), "", "a silent agent past the cap borrows no title");
+    let mut b = roll_up(&panes("✳ b"), resolver(&map));
+    b.panes[MAX_PANE_LINES - 1] = a.panes[MAX_PANE_LINES - 1].clone();
+    assert_eq!(a, b, "past the cap, a retitle changes nothing");
 }

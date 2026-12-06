@@ -34,12 +34,17 @@ bold. While anything is working, a `◆` marches along the rule once a second
 the tab's dominant status, most urgent first: `✗` error, `◆` needs you, `⠋`
 working, `●` done, `○` idle. Then the tab number and name.
 
-**Pane rows.** Every tracked pane in a tab gets a line under it, joined by
+**Pane rows.** Every terminal pane in a tab gets a line under it, joined by
 `├` / `└`. Each line is status glyph, kind mark, then the text Zellij shows
 for the pane: the program's state and message, with its progress when it
 reports one (`working 40%: …`). An idle program that shows no text, such as
-an idle Claude Code, falls back to the pane title, as in a peer's tree. A tab
-shows at most six pane lines; the rest fold into `+N more`.
+an idle Claude Code, falls back to the pane title, as in a peer's tree. A
+pane with no status at all, such as an idle shell, shows as idle with the
+`⦿` mark and its title (`○ ⦿ /home/me/project`). Plugin panes (the rail
+itself, which-key, …) never show. A tab's only pane gets no line when it has
+a status but nothing to say (a finished command with no text): the tab row
+already shows its glyph. A tab shows at most six pane lines; the rest fold
+into `+N more`.
 
 **Focused panes.** Zellij marks a pane that finishes while focused as seen at
 once, so its row goes straight to idle. The finish still lands in
@@ -95,8 +100,9 @@ needs you shows how long it has waited (`· 4m`), and a shell command or other
 non-agent program shows how long it has run. Both are whole minutes, from one
 minute up, frozen at `1h+`.
 
-**Overflow.** When tabs outnumber the lines available, trailing idle tabs fold
-into a `+N idle ▾` strip and the header count gains `▲`.
+**Overflow.** When the cards (tab rows plus their pane rows) need more lines
+than the rail has, the idle tabs fold into a `+N idle ▾` strip and the header
+count gains `▲`. A card squeezed further drops its idle pane rows first.
 
 **Footer.** With two or more spare lines the rail pins a rule and a tally to the
 bottom: `N working`, plus `· M need you` when M is nonzero. With
@@ -203,11 +209,13 @@ it sorts after.
   title. Zellij does not report idle panes it never saw active, so the rail
   also asks Zellij for that session's tab list when you expand it or the
   rail comes back on screen (or, for a session expanded by `autocompact
-  false`, when it first shows): every tab then shows in Zellij's order, and a
-  tab of plain idle shells shows as one idle line. A tab opened, closed or
-  renamed in that session can show late, at the next expand or tab switch,
-  when no agent or command in it changes state. The counts on the line do
-  not change.
+  false`, when it first shows): every tab then shows in Zellij's order with
+  every terminal pane in it, and a pane Zellij does not report (a plain idle
+  shell) shows as idle with its title. Click it to switch to that session
+  and focus the pane. A tab or pane opened, closed or renamed in that
+  session, or a pane retitled, can show late, at the next expand or tab
+  switch, when no agent or command in it changes state. The counts on the
+  line do not change.
   Collapsing your own session hides your tab cards (and the `+N idle` line);
   the header, the ledger, and the footer stay. The fold state is shared by
   every rail of the session, so a tab switch shows the same state; it lives

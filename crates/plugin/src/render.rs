@@ -19,7 +19,7 @@ use crate::kind::Kind;
 // for cadence disarm — see `desired_cadence`) — owned by the ledger, shared
 // by the wait/run tags.
 use crate::ledger::minute_tag;
-use crate::rollup::{is_multi_pane, ExitOutcome, LedgerLine, PaneDisplay, TabRow};
+use crate::rollup::{ExitOutcome, LedgerLine, PaneDisplay, TabRow, MAX_PANE_LINES};
 use crate::sessions::BadgeEntry;
 pub use crate::status::GlyphSet;
 use crate::status::{Role, Status};
@@ -47,11 +47,6 @@ const BOLD: &str = "\x1b[1m";
 /// long-runner's `since_tick` reflects when the work truly started, not the
 /// last time Zellij happened to re-report it.
 pub const EASE_AFTER_TICKS: u64 = 600;
-
-/// Most pane lines a multi-pane tab renders before folding the remainder into
-/// a single `+N more` line — the ⟦D6⟧ cap (rail-reference.md: high on
-/// purpose, so the common case never folds).
-const MAX_PANE_LINES: usize = 6;
 
 /// Columns of the shared tree prefix every child line starts with:
 /// spine-or-space (1) + connector `├`/`└` (1) + separating space (1) —
@@ -968,19 +963,11 @@ fn render_row_form(row: &TabRow, opts: &RenderOpts, compact: bool) -> (Vec<Line>
     let dim_strong = tc_fg(opts.theme.dim_strong);
     let idle_color = tc_fg(opts.theme.idle_text);
 
-    // Shared per-pane emission: the identity line (wait tag folded in) plus the
-    // task lines, all click-targeting the pane itself. The multi-pane roster
-    // and the single-pane branch below differ only in which panes earn lines
-    // and which Branch connector they carry.
+    // Per-pane emission: the identity line (wait tag folded in) plus the
+    // task lines, all click-targeting the pane itself.
     // The one surface class for everything under this row's header (pane
     // lines, `+N more`): agent surface when the tab is active,
     // card tint otherwise.
-    //
-    // `skip_silent` is the single-pane emptiness gate (see the single-pane
-    // branch below): when set, a pane that has nothing to say — idle, or an
-    // empty identity with no rendering outcome tag — earns no lines at all.
-    // It lives here, on the same `identity` that gets emitted, so the gate
-    // can never judge a different value than the one drawn.
     //
     // Returns the pane's lines plus how many of them are task lines.
     let child_bg = if row.active { LineBg::ActiveChild } else { LineBg::Card };
@@ -989,8 +976,9 @@ fn render_row_form(row: &TabRow, opts: &RenderOpts, compact: bool) -> (Vec<Line>
     // bright surface, so the pane you're typing into stands out from its
     // siblings. Single-pane tabs and inactive tabs never take it — there the
     // focused pane is either obvious or not where you are.
-    let highlight_focus = row.active && is_multi_pane(&row.display.panes);
-    let pane_lines = |pane: &PaneDisplay, branch: Branch, skip_silent: bool| -> (Vec<Line>, usize) {
+    let lone = row.display.panes.len() == 1;
+    let highlight_focus = row.active && !lone;
+    let pane_lines = |pane: &PaneDisplay, branch: Branch| -> (Vec<Line>, usize) {
         let child_bg = if highlight_focus && row.display.focused_pane == Some(pane.pane_id()) {
             LineBg::FocusedChild
         } else {
@@ -998,15 +986,17 @@ fn render_row_form(row: &TabRow, opts: &RenderOpts, compact: bool) -> (Vec<Line>
         };
         let pane_status = pane.render_status();
         let identity = pane.msg();
-        if skip_silent {
+        // A tab's lone pane with a live status and nothing to say — an empty
+        // identity with no rendering outcome tag (`Ok`'s tag is empty by
+        // design, see `ExitOutcome::renders_tag`) and no tasks — earns no
+        // line: the header already shows its glyph (and its `✓`). An idle or
+        // untracked pane always has a line, labelled by its title. The gate
+        // judges the very identity it would emit.
+        if lone && pane.status().is_some_and(|s| s != Status::Idle) {
             let says_something = !identity.trim().is_empty()
                 || pane.outcome().is_some_and(|o| o.renders_tag())
                 || shown_tasks(pane, opts.task_lines).is_some();
-            // `status()` (not `render_status()`) is the gate on purpose: an
-            // *observation* resting at Idle is silent, while an Interactive
-            // pane has no observation-status at all — its muted label IS its
-            // content (an open editor names the pane).
-            if pane.status() == Some(Status::Idle) || !says_something {
+            if !says_something {
                 return (Vec::new(), 0);
             }
         }
@@ -1062,64 +1052,40 @@ fn render_row_form(row: &TabRow, opts: &RenderOpts, compact: bool) -> (Vec<Line>
         (out, task_lines)
     };
 
-    // ── Multi-pane line-per-pane tree (new design) ────────────────────────────
-    // A tab with >1 tracked pane renders as: header (line 1, above) + one line
-    // per tracked pane (in position order), up to MAX_PANE_LINES, joined by tree
-    // connectors (`├` for every child that has a sibling/`+N more` below it, `└`
-    // for the last visible child); if more exist, a final `+N more` line is the
-    // `└`. No collapse — the tree is purely a visual affordance for "these panes
-    // belong to the tab above."
-    if is_multi_pane(&row.display.panes) {
-        let tracked_panes: Vec<&PaneDisplay> = row.display.panes.iter().filter(|p| p.earns_pane_line()).collect();
-        let total_tracked = tracked_panes.len();
-        let show = total_tracked.min(MAX_PANE_LINES);
-        let remaining = total_tracked - show;
+    // ── Line-per-pane tree ────────────────────────────────────────────────────
+    // Header (line 1, above) + one line per terminal pane (in position order),
+    // tracked or not, up to MAX_PANE_LINES, joined by tree connectors (`├` for
+    // every child that has a sibling/`+N more` below it, `└` for the last
+    // visible child); if more exist, a final `+N more` line is the `└`. A pane
+    // with no status shows Idle, kind Other, and its title. No collapse — the
+    // tree is purely a visual affordance for "these panes belong to the tab
+    // above." Every pane line targets its pane: a click routes straight to
+    // `Effect::ShowPane`.
+    let total = row.display.panes.len();
+    let show = total.min(MAX_PANE_LINES);
+    let remaining = total - show;
 
-        for (i, &pane) in tracked_panes.iter().take(show).enumerate() {
-            // The final pane line is the `└` only when no `+N more` line follows
-            // it; otherwise that trailing line carries the elbow.
-            let branch = if i + 1 == show && remaining == 0 { Branch::Elbow } else { Branch::Tee };
-            let (pane_out, task_lines) = pane_lines(pane, branch, false);
-            lines.extend(pane_out);
-            task_line_count += task_lines;
-        }
-
-        if remaining > 0 {
-            let more_text = format!("+{} more", remaining);
-            // The prefix is the TREE_PREFIX_COLS-wide tree prefix (spine/space +
-            // connector + space), so reserve those columns before clamping the
-            // text to avoid overflow.
-            let clamped = truncate(&more_text, opts.width.saturating_sub(TREE_PREFIX_COLS));
-            let text = format!(
-                "{}{}\n",
-                child_prefix(row.active, st, Branch::Elbow, &idle_color, &opts.hues),
-                Seg::new(&idle_color, clamped),
-            );
-            lines.push(Line::new(text, Some(tab_target), child_bg));
-        }
-        return (lines, task_line_count);
-    }
-
-    // ── Single-pane pane line (chunk 1) ──────────────────────────────────────
-    // The tab's one tracked pane renders through the SAME tree machinery as
-    // multi-pane children — `└` elbow, status glyph, identity mark, activity
-    // (wait tag included) — so single-
-    // and multi-pane tabs scan identically: same columns, same glyphs, same
-    // click semantics (the line targets the pane directly; a click routes
-    // straight to `Effect::ShowPane`) and the same subordinate surface band
-    // when the tab is active (`LineBg::ActiveChild`).
-    //
-    // Unlike the multi-pane roster (where every tracked pane earns a line),
-    // the single pane's line is emitted only when it says something: a
-    // non-empty identity OR an outcome tag that actually renders (`Ok`'s tag
-    // is empty by design — see `ExitOutcome::renders_tag` — so an empty-msg Ok
-    // completion earns no line at all). Idle stays header-only. The gate
-    // itself lives inside `pane_lines` (`skip_silent`), judged on the very
-    // identity it emits.
-    if let Some(pane) = row.display.panes.iter().find(|p| p.earns_pane_line()) {
-        let (pane_out, task_lines) = pane_lines(pane, Branch::Elbow, true);
+    for (i, pane) in row.display.panes.iter().take(show).enumerate() {
+        // The final pane line is the `└` only when no `+N more` line follows
+        // it; otherwise that trailing line carries the elbow.
+        let branch = if i + 1 == show && remaining == 0 { Branch::Elbow } else { Branch::Tee };
+        let (pane_out, task_lines) = pane_lines(pane, branch);
         lines.extend(pane_out);
         task_line_count += task_lines;
+    }
+
+    if remaining > 0 {
+        let more_text = format!("+{} more", remaining);
+        // The prefix is the TREE_PREFIX_COLS-wide tree prefix (spine/space +
+        // connector + space), so reserve those columns before clamping the
+        // text to avoid overflow.
+        let clamped = truncate(&more_text, opts.width.saturating_sub(TREE_PREFIX_COLS));
+        let text = format!(
+            "{}{}\n",
+            child_prefix(row.active, st, Branch::Elbow, &idle_color, &opts.hues),
+            Seg::new(&idle_color, clamped),
+        );
+        lines.push(Line::new(text, Some(tab_target), child_bg));
     }
     (lines, task_line_count)
 }
@@ -1789,8 +1755,20 @@ fn render_session_badge(entries: &[BadgeEntry], opts: &RenderOpts) -> Vec<Line> 
     lines
 }
 
-/// A peer session's read-only tab tree (from `GlobalAttentionUpdate`):
-/// one line per tab, then one per listed pane under it, at most `budget`
+/// The lines of a peer's tree that a cut keeps last (`render_peer_children`):
+/// each pane not Idle, plus the line of each tab holding one.
+fn peer_live_lines(entry: &BadgeEntry) -> usize {
+    entry
+        .tabs
+        .iter()
+        .map(|tab| tab.panes.iter().filter(|p| Status::from_wire(&p.status) != Status::Idle).count())
+        .map(|live| live + usize::from(live > 0))
+        .sum()
+}
+
+/// A peer session's read-only tab tree (from `GlobalAttentionUpdate` and the
+/// peer's preview, `sessions::merge`): one line per tab, then one per listed
+/// pane under it, at most `budget`
 /// lines in tree order. Every line targets the peer session at that tab.
 /// Local tabs never come through here — they render as full cards.
 ///
@@ -1808,15 +1786,25 @@ fn render_peer_children(entry: &BadgeEntry, budget: usize, opts: &RenderOpts) ->
         .enumerate()
         .flat_map(|(t, tab)| std::iter::once((t, None)).chain((0..tab.panes.len()).map(move |p| (t, Some(p)))))
         .collect();
-    // Under a cut, the idle lines of previewed tabs with no pane go first,
-    // from the last, so a pane waiting on the user stays on screen.
+    // Under a cut, idle lines go first, from the last, so a pane waiting on
+    // the user stays on screen: idle pane lines, then the lines of all-idle
+    // tabs, which by then have no pane line left under them.
+    let is_idle_wire = |status: &str| Status::from_wire(status) == Status::Idle;
     let mut excess = shown.len().saturating_sub(budget);
-    let mut i = shown.len();
-    while excess > 0 && i > 0 {
-        i -= 1;
-        if entry.tabs[shown[i].0].panes.is_empty() {
-            shown.remove(i);
-            excess -= 1;
+    for pane_lines in [true, false] {
+        let mut i = shown.len();
+        while excess > 0 && i > 0 {
+            i -= 1;
+            let (t, pane) = shown[i];
+            let tab = &entry.tabs[t];
+            let is_idle = match pane {
+                Some(p) => is_idle_wire(&tab.panes[p].status),
+                None => tab.panes.iter().all(|p| is_idle_wire(&p.status)),
+            };
+            if pane.is_some() == pane_lines && is_idle {
+                shown.remove(i);
+                excess -= 1;
+            }
         }
     }
     shown.truncate(budget);
@@ -2022,9 +2010,15 @@ fn render_body(rows: &[TabRow], ledger: &[LedgerLine], opts: &RenderOpts) -> Vec
 
     // Peer sessions (in badge order: by name), each heading followed by as
     // much of its tab tree as the leftover `child_budget` allows — earlier
-    // peers fill first, and every kept heading renders.
+    // peers fill first, and every kept heading renders. The live lines of
+    // the later peers are held back first, so an earlier peer's idle lines
+    // never take the room a later peer's waiting pane needs.
+    let mut later_live: usize = peers_above.iter().chain(&peer_headings).map(|&(_, e)| peer_live_lines(e)).sum();
     let mut peer_block = |(heading, entry): (Line, &BadgeEntry)| {
-        let children = render_peer_children(entry, child_budget, opts);
+        let own_live = peer_live_lines(entry);
+        later_live -= own_live;
+        let budget = child_budget.saturating_sub(later_live).max(own_live.min(child_budget));
+        let children = render_peer_children(entry, budget, opts);
         child_budget -= children.len();
         std::iter::once(heading)
             .chain(children)
@@ -2078,7 +2072,23 @@ fn render_body(rows: &[TabRow], ledger: &[LedgerLine], opts: &RenderOpts) -> Vec
         }
         // content (truncated to the planned budget == today's compression).
         // Each block is consumed exactly once — `plan` indexes are unique.
-        for line in std::mem::take(&mut blocks[i]).into_iter().take(budget) {
+        // A squeezed card sheds its idle pane lines first, from the last, so
+        // a pane that needs the user keeps its line; then it cuts from the end.
+        let mut block = std::mem::take(&mut blocks[i]);
+        let idle_pane_line = |line: &Line| {
+            let id = line.target.as_ref().and_then(|t| t.pane_id);
+            row.display.panes.iter().any(|p| Some(p.pane_id()) == id && p.render_status() == Status::Idle)
+        };
+        let mut excess = block.len().saturating_sub(budget);
+        let mut j = block.len();
+        while excess > 0 && j > 0 {
+            j -= 1;
+            if idle_pane_line(&block[j]) {
+                block.remove(j);
+                excess -= 1;
+            }
+        }
+        for line in block.into_iter().take(budget) {
             flat.push(finalize(line));
         }
 

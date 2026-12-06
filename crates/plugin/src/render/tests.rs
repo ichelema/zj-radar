@@ -1163,8 +1163,8 @@ fn multi_pane_inactive_fully_collapsed_uses_roster_count_copy() {
 
 #[test]
 fn multi_pane_untracked_only_summary_names_panes() {
-    // New design: 0 tracked panes → is_multi_pane = false → single-pane path.
-    // Idle status → 1 line only (no detail line).
+    // Panes with no status still get a line each (ICH-657): idle glyph, the
+    // Other mark, and the pane title.
     let row = tab(
         1,
         "shells",
@@ -1182,38 +1182,51 @@ fn multi_pane_untracked_only_summary_names_panes() {
     let s = render(&rows, &tight(&rows, ro(30, 0)));
     let body: Vec<&str> = s.lines().skip(2).collect();
 
-    // With 0 tracked panes: single-pane path, Idle → 1 line (header only).
-    assert_eq!(body.len(), 1, "only header line, no pane lines: {:?}", s);
-    // No "2 panes" summary (untracked panes don't get their own lines).
+    assert_eq!(body.len(), 3, "header + one line per pane: {:?}", s);
+    assert_eq!(strip_sgr(body[1]).trim(), "├ ○ ⦿ shell", "first pane by title");
+    assert_eq!(strip_sgr(body[2]).trim(), "└ ○ ⦿ logs", "last pane by title");
     assert!(!s.contains("2 panes"), "no untracked summary: {:?}", s);
 }
 
 #[test]
+fn a_squeezed_card_sheds_its_idle_pane_line_before_a_waiting_one() {
+    // Four tabs, each a shell then an agent waiting on the user: 12 card
+    // lines for 11 rows. The squeezed card must keep the waiting line.
+    let rows: Vec<TabRow> = (1..=4)
+        .map(|n| {
+            let panes = vec![PaneDisplay::untracked(1, "zsh"), pe(2, Kind::Claude, Status::Pending, "push")];
+            tab(n, format!("t{n}"), display_multi(panes))
+        })
+        .collect();
+    let s = strip_sgr(&render(&rows, &ro_full(40, 13, crate::config::Density::Compact, GlyphSet::Plain)));
+    assert_eq!(s.matches("push").count(), 4, "every waiting line stays: {s}");
+    assert_eq!(s.matches("zsh").count(), 3, "one idle shell line gives way: {s}");
+}
+
+#[test]
 fn multi_pane_mixed_untracked_summary_names_panes() {
-    let row = tab(
-        1,
-        "mixed",
-        TabDisplay {
-            status: Status::Running,
-            progress: ProgressCounts { done: 0, total: 1, pending: 0 },
-            detail: Some(PrimaryDetail { kind: Kind::Codex, ..pd("tests", Status::Running) }),
-            panes: vec![pe(1, Kind::Codex, Status::Running, "tests"), PaneDisplay::untracked(2, "shell")],
-            animating: true,
-            remote: false,
-            focused_pane: None,
-        },
-    );
-    let rows = [row];
+    let display = |panes| TabDisplay {
+        status: Status::Running,
+        progress: ProgressCounts { done: 0, total: 1, pending: 0 },
+        detail: Some(PrimaryDetail { kind: Kind::Codex, ..pd("tests", Status::Running) }),
+        panes,
+        animating: true,
+        remote: false,
+        focused_pane: None,
+    };
+    let tracked = pe(1, Kind::Codex, Status::Running, "tests");
+    let rows = [tab(1, "mixed", display(vec![tracked.clone(), PaneDisplay::untracked(2, "shell")]))];
     let s = render(&rows, &tight(&rows, ro(30, 0)));
     let body: Vec<&str> = s.lines().skip(2).collect();
+    let alone = [tab(1, "mixed", display(vec![tracked]))];
+    let alone = render(&alone, &tight(&alone, ro(30, 0)));
+    let alone: Vec<&str> = alone.lines().skip(2).collect();
 
-    // 1 tracked + 1 untracked → is_multi_pane = false → single-pane path.
-    // Running with msg "tests" → 2 lines (header + detail).
-    assert_eq!(body.len(), 2, "header + detail line: {:?}", s);
-    // Line 2 is the detail line with the Codex mark ❉ and msg.
-    assert!(body[1].contains('❉'), "detail shows Codex mark: {:?}", body[1]);
-    assert!(body[1].contains("tests"), "detail shows msg: {:?}", body[1]);
-    // No "2 panes" summary in the new design.
+    // A pane with a status and one without → two pane lines; the first is
+    // the line the tracked pane draws on its own, under a `├` connector.
+    assert_eq!(body.len(), 3, "header + 2 pane lines: {:?}", s);
+    assert_eq!(body[1], alone[1].replacen('└', "├", 1), "the tracked pane's line is unchanged");
+    assert_eq!(strip_sgr(body[2]).trim(), "└ ○ ⦿ shell", "the shell shows by title");
     assert!(!s.contains("2 panes"), "no summary: {:?}", s);
     assert!(!s.contains("2 working"), "no working count: {:?}", s);
 }
@@ -1269,7 +1282,6 @@ fn multi_pane_child_and_collapse_lines_never_exceed_width() {
 fn single_pane_tab_unchanged_no_tree() {
     // A single ever-active pane is NOT multi-pane → keeps chunk-1 line 2.
     let a = display_multi(vec![pe(1, Kind::Claude, Status::Pending, "approve?")]);
-    assert!(!is_multi_pane(&a.panes), "one pane is not multi-pane");
     let opts = ro(30, 0);
     let row_check = tab(1, "solo", a.clone());
     assert_eq!(render_row(&row_check, &opts).len(), 2, "single-pane pending+msg = 2 lines (chunk-1)");
@@ -2274,6 +2286,17 @@ fn snapshot_canonical_cards_grid() {
     insta::assert_snapshot!("canonical_cards_grid", grid(&raw, 30));
 }
 
+#[test]
+fn snapshot_trinity_lists_every_pane() {
+    // The ICH-657 report: a tab holding an idle Claude Code (its title
+    // borrowed by `roll_up`) and an idle zsh with no status.
+    let panes =
+        vec![pe(0, Kind::Claude, Status::Idle, "Claude Code"), PaneDisplay::untracked(2, "/Dati/AI/Claude/Trinity")];
+    let rows = vec![tab(1, "work", display(Status::Idle, 0, 0, None)), tab(2, "Trinity", display_multi(panes))];
+    let opts = tight(&rows, ro_full(30, 100, crate::config::Density::Cards, GlyphSet::Plain));
+    insta::assert_snapshot!("trinity_all_panes_grid", grid(&render(&rows, &opts), 30));
+}
+
 // NOTE: the byte-exact raw-ANSI snapshot was retired. Its information is
 // covered at higher signal by two siblings — `canonical_cards_grid` pins the
 // visible text (vt100-rendered) and `canonical_tint_map` pins the per-row
@@ -3203,11 +3226,10 @@ prop_compose! {
         total in 0usize..4,
         panes in proptest::collection::vec(arb_pane(), 0..=8),
     ) -> TabRow {
-        // With >1 tracked pane, render as a multi-pane row (line-per-pane +
-        // `+N more`); otherwise keep the single-/zero-pane chunk-1 shape so
-        // existing invariants stay exercised in their original form.
-        let tracked = panes.iter().filter(|p| p.is_tracked()).count();
-        let display = if tracked > 1 {
+        // A tab with panes renders one line per pane (tracked or not, ICH-657)
+        // up to `+N more`; a tab with none keeps the bare header shape, with
+        // or without a roll-up detail.
+        let display = if !panes.is_empty() {
             display_multi(panes)
         } else {
             let detail = if total > 0 {
@@ -4016,6 +4038,53 @@ fn a_cut_peer_tree_drops_idle_preview_tabs_before_a_waiting_pane() {
     assert!(text[0].contains("idle0") && text[1].contains("idle1"), "the first idle tabs keep their place: {text:?}");
     assert!(text[2].starts_with("  └ ") && text[2].contains("t0"), "{text:?}");
     assert!(text[3].contains("a0.0"), "the agent's pane stays on screen: {text:?}");
+}
+
+#[test]
+fn a_cut_peer_tree_drops_idle_pane_lines_first() {
+    use crate::sessions::{SummaryPane, SummaryTab};
+    let pane = |status: &str, label: &str| SummaryPane {
+        kind: "other".into(),
+        status: status.into(),
+        label: label.into(),
+        ..Default::default()
+    };
+    let mut peer = peer_with_tree("p", 0, 0);
+    peer.tabs = vec![
+        SummaryTab {
+            name: "Trinity".into(),
+            panes: vec![pane("idle", "zsh"), pane("idle", "logs")],
+            ..Default::default()
+        },
+        SummaryTab { position: 1, name: "api".into(), panes: vec![pane("pending", "approve?")], ..Default::default() },
+    ];
+    let text = |budget| -> Vec<String> {
+        render_peer_children(&peer, budget, &ro(36, 0)).iter().map(|l| super::test_util::grid(&l.text, 36)).collect()
+    };
+    let cut = text(4);
+    assert_eq!(cut.len(), 4, "{cut:?}");
+    assert!(cut[0].contains("Trinity") && cut[1].contains("zsh"), "earlier idle lines keep their place: {cut:?}");
+    assert!(!cut.iter().any(|l| l.contains("logs")), "the last idle pane line goes first: {cut:?}");
+    assert!(cut[3].contains("approve?"), "the waiting pane stays on screen: {cut:?}");
+    let tight = text(2);
+    assert!(tight[0].contains("api") && tight[1].contains("approve?"), "then the all-idle tab line goes: {tight:?}");
+}
+
+#[test]
+fn an_earlier_peer_idle_lines_never_hide_a_later_peer_waiting_pane() {
+    // `alpha` sorts first with 3 tabs × 4 idle shells; `beta` has one pane
+    // waiting on the user. The shared peer budget must keep beta's line.
+    let mut alpha = peer_with_tree("alpha", 3, 4);
+    alpha.tabs.iter_mut().flat_map(|t| &mut t.panes).for_each(|p| p.status = "idle".into());
+    let mut beta = peer_with_tree("beta", 1, 1);
+    beta.tabs[0].panes[0].status = "pending".into();
+    beta.tabs[0].panes[0].label = "approve-me".into();
+    let badge = vec![badge_entry("work", true, 0, 0, None, false), alpha, beta];
+    let rows = [tab(1, "local", display(Status::Idle, 0, 0, None))];
+    let opts = RenderOpts { height: 20, badge, session_tree: true, ..ro(32, 0) };
+    let text = super::test_util::grid(&render_rail(&rows, &[], &opts).ansi, 32);
+    assert!(text.contains("approve-me"), "beta's waiting pane stays on screen:\n{text}");
+    assert!(text.contains("a0.0"), "alpha keeps what the room still allows:\n{text}");
 }
 
 #[test]
