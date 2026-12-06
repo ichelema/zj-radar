@@ -171,12 +171,11 @@ fn merge(items: &[SummaryTab], preview: &[PreviewTab]) -> Vec<SummaryTab> {
                 Some(i) => panes.push(items.remove(i)),
                 None if room > 0 => {
                     room -= 1;
-                    let label = if p.title.trim().is_empty() { "terminal" } else { &p.title };
                     panes.push(SummaryPane {
                         pane_id: Some(p.id),
                         kind: crate::kind::Kind::Other.as_source().to_string(),
                         status: Status::Idle.as_wire().to_string(),
-                        label: label.to_string(),
+                        label: crate::rollup::title_label(&p.title).to_string(),
                     });
                 }
                 None => {}

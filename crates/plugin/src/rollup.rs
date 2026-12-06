@@ -95,10 +95,19 @@ pub(crate) enum PaneDisplay {
     },
 }
 
+/// The label of a pane line with no status text: the pane title, or
+/// `terminal` for a blank one. Local cards and peer trees share it.
+pub(crate) fn title_label(title: &str) -> &str {
+    if title.trim().is_empty() {
+        "terminal"
+    } else {
+        title
+    }
+}
+
 impl PaneDisplay {
     pub(crate) fn untracked(pane_id: u32, title: &str) -> Self {
-        let title = if title.trim().is_empty() { "terminal".to_string() } else { title.to_string() };
-        Self::Untracked { pane_id, title }
+        Self::Untracked { pane_id, title: title_label(title).to_string() }
     }
 
     /// Tracked only (an observation-backed row) — test vocabulary; production
