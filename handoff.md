@@ -14,16 +14,11 @@ Aggiornato il 2026-12-06. Questo file dice solo cosa fare nella prossima session
   review e non è stato rilanciato dopo; l'e2e di ICH-655 non è stato eseguito.
 - Produzione: la build release di `ce86231` sul PC e sulla VPS (2026-12-05). ICH-655, ICH-656 e ICH-657 non sono in
   produzione.
-- Hindsight: il retain `zj-radar-ich655-merge` è fallito (429 `credit_balance_exhausted` di OpenAI). I fatti di
-  ICH-655 sono in `memory/` (commit `7913991`, `b28f2c7`) e nel commento Linear della issue.
 
 ## Prossimo passo
 
 1. Se non li hai già fatti, esegui i passi 1–5 di «Come riprendere il lavoro» in [CLAUDE.md](CLAUDE.md).
-2. Se il credito OpenAI è tornato, rifai il retain di ICH-655 con `document_id` `zj-radar-ich655-merge`: ricava il
-   `content` da PR #31, dal commento Linear di ICH-655 e dalle voci ICH-655 di `memory/`. Se il retain fallisce
-   ancora, dillo all'utente in una riga e prosegui.
-3. Fai il recall in Hindsight su ICH-660 (ledger, `ledger.rs`, `minute_tag`, `desired_cadence`, bottom region,
+2. Fai il recall in Hindsight su ICH-660 (ledger, `ledger.rs`, `minute_tag`, `desired_cadence`, bottom region,
    `rail-reference.md`), poi proponi all'utente il comando e fermati:
 
    ```text
