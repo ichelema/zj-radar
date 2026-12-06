@@ -6,7 +6,9 @@ Todo, una alla volta, con il workflow di [CLAUDE.md](../CLAUDE.md).
 
 ## Ordine dei lavori
 
-Coda vuota.
+| Ordine | Issue | Cosa |
+| --- | --- | --- |
+| 1 | ICH-664 | Pannello float con l'overview di agenti e sessioni, aperto da keybind; cambia un non-goal di `docs/design.md` §12, serve un ADR (scelta dell'utente del 2026-12-06) |
 
 Dopo la coda, cerca con l'utente fra le issue Todo e Backlog del progetto che non sono in Blocked. I seguiti possibili
 non aperti come issue sono in [punti-aperti.md](punti-aperti.md).
