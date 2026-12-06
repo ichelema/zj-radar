@@ -37,8 +37,9 @@ working, `●` done, `○` idle. Then the tab number and name.
 **Pane rows.** Every tracked pane in a tab gets a line under it, joined by
 `├` / `└`. Each line is status glyph, kind mark, then the text Zellij shows
 for the pane: the program's state and message, with its progress when it
-reports one (`working 40%: …`). A tab shows at most six pane lines; the rest
-fold into `+N more`.
+reports one (`working 40%: …`). An idle program that shows no text, such as
+an idle Claude Code, falls back to the pane title, as in a peer's tree. A tab
+shows at most six pane lines; the rest fold into `+N more`.
 
 **Focused panes.** Zellij marks a pane that finishes while focused as seen at
 once, so its row goes straight to idle. The finish still lands in

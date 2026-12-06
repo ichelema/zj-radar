@@ -399,3 +399,41 @@ fn remote_field_set_only_while_a_remote_pane_is_running() {
     let display = roll_up(&panes, resolver(&map));
     assert!(!display.remote, "a disconnected session clears the tab marker");
 }
+
+/// A tracked agent observation resting at `status` with no text of its own.
+fn silent_agent(status: Status) -> TrackedObservation {
+    TrackedObservation { msg: String::new(), ..obs(ObservationOrigin::Program, status, 1) }
+}
+
+#[test]
+fn a_silent_idle_agent_in_a_roster_borrows_its_pane_title() {
+    let mut map = HashMap::new();
+    map.insert(1, silent_agent(Status::Idle));
+    map.insert(2, obs(ObservationOrigin::Program, Status::Idle, 1));
+    map.insert(3, silent_agent(Status::Idle));
+    map.insert(4, TrackedObservation { msg: String::new(), ..command_obs(Status::Idle, None) });
+    map.insert(5, silent_agent(Status::Running));
+    let panes = [pane(1, "Claude Code"), pane(2, "titled"), pane(3, ""), pane(4, "zsh"), pane(5, "✳ busy")];
+
+    let display = roll_up(&panes, resolver(&map));
+    let msgs: Vec<&str> = display.panes.iter().map(PaneDisplay::msg).collect();
+
+    assert_eq!(
+        msgs,
+        ["Claude Code", "msg", "", "", ""],
+        "title for a silent idle agent; its own text wins; an empty title stays empty; \
+         commands and non-idle rows keep their text"
+    );
+    assert_eq!(map[&1].msg, "", "the observation (the ledger's source) never takes the title");
+}
+
+#[test]
+fn a_lone_silent_idle_agent_keeps_the_title_out_of_the_rows() {
+    // A lone idle pane earns no line, so its title must not reach the rows:
+    // a title change would otherwise repaint a rail that shows nothing new.
+    let mut map = HashMap::new();
+    map.insert(1, silent_agent(Status::Idle));
+    let display = roll_up(&[pane(1, "Claude Code"), pane(2, "zsh")], resolver(&map));
+    assert_eq!(display.panes[0].msg(), "");
+    assert_eq!(display, roll_up(&[pane(1, "✳ other"), pane(2, "zsh")], resolver(&map)));
+}

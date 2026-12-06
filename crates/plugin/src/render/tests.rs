@@ -2351,6 +2351,36 @@ fn snapshot_cards_multi_pane() {
     insta::assert_snapshot!("cards_multi_pane_tint", tint_map(&raw));
 }
 
+/// Two idle Claude Code panes in one tab, neither with any text: each line
+/// borrows its pane title, as the peer tree does. Built through `roll_up` so
+/// the title fallback is pinned end to end.
+#[test]
+fn snapshot_cards_two_idle_agents_show_their_titles() {
+    let idle_claude = crate::observation::TrackedObservation {
+        origin: crate::observation::ObservationOrigin::Program,
+        status: Status::Idle,
+        msg: String::new(),
+        kind: Kind::Claude,
+        last_change_tick: 0,
+        ever_active: true,
+        exit_code: None,
+        completed_epoch_s: None,
+        pending_epoch_s: None,
+        tasks: Default::default(),
+    };
+    let pane = |id, title: &str| crate::rollup::TerminalPane {
+        id,
+        title: title.to_string(),
+        focused_in_tab: false,
+        floating: false,
+    };
+    let panes = [pane(1, "Claude Code"), pane(2, "✳ Fix the rail")];
+    let display = crate::rollup::roll_up(&panes, |_| Some(&idle_claude));
+    let rows = vec![tab(1, "Trinity", display)];
+    let opts = tight(&rows, ro_full(30, 100, crate::config::Density::Cards, GlyphSet::Plain));
+    insta::assert_snapshot!("cards_two_idle_agents_grid", grid(&render(&rows, &opts), 30));
+}
+
 /// One background task, for the task-line fixtures.
 fn bg_task(
     id: &str,

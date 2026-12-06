@@ -302,6 +302,22 @@ pub(crate) fn roll_up<'a>(
         }
     }
 
+    // An idle agent line with nothing to say borrows its pane's title, as the
+    // peer tree does (`PeerSession::summary`). Only in a multi-pane roster: a
+    // lone idle pane earns no line (`render.rs`), so its title stays out of
+    // the rows and a title change there repaints nothing. The observation
+    // keeps its empty msg, so the ledger never records the title.
+    if pane_displays.iter().filter(|p| p.earns_pane_line()).count() > 1 {
+        for (display, pane) in pane_displays.iter_mut().zip(panes) {
+            if let PaneDisplay::Tracked { origin: ObservationOrigin::Program, status: Status::Idle, msg, .. } = display
+            {
+                if msg.is_empty() {
+                    msg.clone_from(&pane.title);
+                }
+            }
+        }
+    }
+
     TabDisplay {
         status: best.as_ref().map_or(Status::Idle, |d| d.status),
         progress: ProgressCounts { done, total, pending },
