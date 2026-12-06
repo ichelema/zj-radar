@@ -12,8 +12,8 @@ Aggiornato il 2026-12-06. Questo file dice solo cosa fare nella prossima session
 - Ultima suite: la CI di `main` su `4cf11a0` è verde (run `47614241574`). Su `ec6c1a9` (ultimo commit della PR, uguale
   al codice di `main`) `CARGO_BUILD_JOBS=4 just ci` è verde e `env -u HISTFILE just test-e2e` dà 32/32: l'e2e copre
   anche ICH-655, ICH-656 e ICH-657.
-- Produzione: la build release di `ce86231` sul PC e sulla VPS (2026-12-05). ICH-655, ICH-656, ICH-657 e ICH-660 non
-  sono in produzione.
+- Produzione: la build release di `main` `4cf11a0` sul PC e sulla VPS (2026-12-06, dotfiles `d4bfaf0`); il checkout
+  della VPS è allineato a `main` con rsync (senza `target/`).
 
 ## Prossimo passo
 
@@ -28,6 +28,5 @@ Aggiornato il 2026-12-06. Questo file dice solo cosa fare nella prossima session
 
 ## Decisioni che servono all'utente
 
-- La messa in produzione del wasm e della CLI di `main` (ICH-655, ICH-656, ICH-657, ICH-660).
 - Togliere dai dotfiles chezmoi la riga `ledger false` di `~/.config/zellij/config.kdl`: il plugin ora la ignora.
 - La prossima issue.
