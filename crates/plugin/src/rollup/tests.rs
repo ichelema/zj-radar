@@ -434,9 +434,9 @@ fn a_silent_idle_agent_in_a_roster_borrows_its_pane_title() {
 
     assert_eq!(
         msgs,
-        ["Claude Code", "msg", "", "", ""],
-        "title for a silent idle agent; its own text wins; an empty title stays empty; \
-         commands and non-idle rows keep their text"
+        ["Claude Code", "msg", "terminal", "", ""],
+        "title for a silent idle agent; its own text wins; an empty title reads `terminal`, \
+         as an untracked pane's does; commands and non-idle rows keep their text"
     );
     assert_eq!(map[&1].msg, "", "the observation (the ledger's source) never takes the title");
 }

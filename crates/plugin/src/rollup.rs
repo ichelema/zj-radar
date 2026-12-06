@@ -338,7 +338,7 @@ pub(crate) fn roll_up<'a>(
     for ((display, pane), _) in pane_displays.iter_mut().zip(panes).zip(&shown).filter(|(_, &s)| s) {
         if let PaneDisplay::Tracked { origin: ObservationOrigin::Program, status: Status::Idle, msg, .. } = display {
             if msg.is_empty() {
-                msg.clone_from(&pane.title);
+                *msg = title_label(&pane.title).to_string();
             }
         }
     }
