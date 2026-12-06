@@ -11,9 +11,7 @@ del progetto che non sono in Blocked. I seguiti possibili non aperti come issue 
 
 ## Da chiudere
 
-| Issue | Stato | Cosa manca |
-| --- | --- | --- |
-| ICH-655 | PR #31, merge `c0d412f` | Stadio 5: il worktree `improvments+ICH-655`, il branch locale e il remoto esistono ancora; record delle metriche della PR #31 assente |
+Nessuna.
 
 ## Bloccate
 

@@ -51,6 +51,9 @@ il plugin e per le prove. Controlla un fatto sul sorgente prima di basarci un fi
   (`deciding_record`). Fix proposto: zellij#5906 (ICH-462).
 - Le istanze nei tab nascosti non ricevono `PaneUpdate` né `TabUpdate` fino alla rivelazione; ricevono
   `PaneAttentionChanged` e `GlobalAttentionUpdate`. Alla rivelazione `PaneUpdate` può arrivare prima di `TabUpdate`.
+- Un'istanza appena caricata riceve il primo `GlobalAttentionUpdate`, e a volte il primo manifest, prima della sua
+  grant. Ogni istanza nuova parte visibile, anche in un tab in background: solo il primo manifest prova che la rail è
+  sullo schermo (`PluginRuntime.placed`, ICH-655).
 - Un Done o Error di un pane visibile è marcato «visto» subito: Working → Idle, e il Done resta solo in
   `PaneAttention.remembered` fino al `mark_seen` successivo. Per vedere una riga done metti il pane in un tab nascosto.
 - Con un record root, un Done visto legge Idle con source diversa da `ProgramStatus`: la regola «record più grave»

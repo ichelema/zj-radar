@@ -5,6 +5,8 @@ si chiude, rimuovi la sua voce. Una issue nuova parte solo con la conferma dell'
 
 ## Seguiti delle issue
 
+- **ICH-655**: e2e non eseguito. I fold scelti in una sessione non passano alla sessione in cui il client entra
+  (servirebbe stato condiviso fra sessioni o persistenza).
 - **ICH-657**: e2e non rilanciato dopo i fix della review. Un pane di un tab ripiegato in `+N idle` fa ancora repaint
   al cambio di titolo (limite accettato). I titoli dei peer restano vecchi fino all'anteprima successiva: un pane
   chiuso resta come riga idle fantasma. Con molti tab idle la rail può ripiegarli tutti in `+N idle` anche se prima

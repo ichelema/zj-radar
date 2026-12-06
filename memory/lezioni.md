@@ -8,6 +8,10 @@ sono in [zellij.md](zellij.md).
 - Righe che crescono (ICH-657): aggiungere righe idle a una card o a un albero rompe ogni punto che taglia righe dal
   fondo (limite di 6, compressione di una card urgente, budget condiviso fra peer). Quando le righe idle crescono,
   controlla che a cedere siano loro.
+- Fold dei peer (ICH-655): `Sessions::is_expanded` è l'unica regola del fold e la usano sia `badge()` sia
+  `preview_requests`. Un peer espanso senza click deve chiedere la sua anteprima: ogni punto che cambia il fold di
+  default (`autocompact`, `session_tree` acceso via `config.v1`, primo manifest) chiede le anteprime come un reveal.
+  Un mini non tiene gli alberi dei peer.
 - `Sessions::badge()` gira a ogni evento (dentro `current_render_key`): `merge` è un percorso caldo, niente lavoro
   O(n²) lì.
 - Un repaint parte da `RadarChange.render`; la `RenderKey` può solo scartare un frame identico. Un input nuovo che
@@ -108,6 +112,9 @@ sono in [zellij.md](zellij.md).
 - ICH-627: bordo `│` della rail con chiave `border` (`right` di default, `left`, `none`); mini rail `size=5`.
 - ICH-648: con `session_tree true` i peer partono compressi e la corrente espansa; stato di fold condiviso con i verbi
   interni `session-expand`/`session-collapse` che portano l'ora del click.
+- ICH-655: opzione `autocompact` (default `true`); con `false` ogni sessione senza fold esplicito parte espansa. Un
+  valore non valido nel pipe `config.v1` lascia il valore attuale. I fold non passano da una sessione all'altra (fuori
+  perimetro: servirebbe stato condiviso o persistenza).
 - ICH-656 e ICH-657: ogni pane terminale ha una riga, sempre attiva (niente opzione `all_panes`); un pane senza stato è
   una riga idle `○ ⦿ <titolo>` di tipo `Other`; la striscia `+N idle` resta invariata; i plugin sono esclusi.
 - Lingua di Linear, PR e commit: regola 2 di [regole.md](regole.md).
