@@ -2055,7 +2055,23 @@ fn render_body(rows: &[TabRow], ledger: &[LedgerLine], opts: &RenderOpts) -> Vec
         }
         // content (truncated to the planned budget == today's compression).
         // Each block is consumed exactly once — `plan` indexes are unique.
-        for line in std::mem::take(&mut blocks[i]).into_iter().take(budget) {
+        // A squeezed card sheds its idle pane lines first, from the last, so
+        // a pane that needs the user keeps its line; then it cuts from the end.
+        let mut block = std::mem::take(&mut blocks[i]);
+        let idle_pane_line = |line: &Line| {
+            let id = line.target.as_ref().and_then(|t| t.pane_id);
+            row.display.panes.iter().any(|p| Some(p.pane_id()) == id && p.render_status() == Status::Idle)
+        };
+        let mut excess = block.len().saturating_sub(budget);
+        let mut j = block.len();
+        while excess > 0 && j > 0 {
+            j -= 1;
+            if idle_pane_line(&block[j]) {
+                block.remove(j);
+                excess -= 1;
+            }
+        }
+        for line in block.into_iter().take(budget) {
             flat.push(finalize(line));
         }
 

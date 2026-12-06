@@ -1189,6 +1189,21 @@ fn multi_pane_untracked_only_summary_names_panes() {
 }
 
 #[test]
+fn a_squeezed_card_sheds_its_idle_pane_line_before_a_waiting_one() {
+    // Four tabs, each a shell then an agent waiting on the user: 12 card
+    // lines for 11 rows. The squeezed card must keep the waiting line.
+    let rows: Vec<TabRow> = (1..=4)
+        .map(|n| {
+            let panes = vec![PaneDisplay::untracked(1, "zsh"), pe(2, Kind::Claude, Status::Pending, "push")];
+            tab(n, format!("t{n}"), display_multi(panes))
+        })
+        .collect();
+    let s = strip_sgr(&render(&rows, &ro_full(40, 13, crate::config::Density::Compact, GlyphSet::Plain)));
+    assert_eq!(s.matches("push").count(), 4, "every waiting line stays: {s}");
+    assert_eq!(s.matches("zsh").count(), 3, "one idle shell line gives way: {s}");
+}
+
+#[test]
 fn multi_pane_mixed_untracked_summary_names_panes() {
     let display = |panes| TabDisplay {
         status: Status::Running,
