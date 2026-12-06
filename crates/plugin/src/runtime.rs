@@ -1670,8 +1670,10 @@ impl PluginRuntime {
         {
             Some(self.fast_cadence())
         } else if self.radar.pending_wait_unsaturated(now_epoch_s)
-            // Task ages show only as `┊` task lines.
-            || (self.config.task_lines == config::TaskLines::Lines && self.radar.running_task_unsaturated(now_epoch_s))
+            // Task ages show only as `┊` task lines, which a mini never draws.
+            || (!self.config.mini
+                && self.config.task_lines == config::TaskLines::Lines
+                && self.radar.running_task_unsaturated(now_epoch_s))
         {
             // Slow ticks advance the minute-granular `· Nm` tags of pending
             // rows and running tasks — they freeze at 1h+ saturation, which

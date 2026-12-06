@@ -26,8 +26,8 @@ fn granted_runtime() -> PluginRuntime {
     PluginRuntime { permission: PermissionState::Resolved { granted: true }, config: config(), ..Default::default() }
 }
 
-/// Seat a Pending pane 5 that started waiting at `at_epoch_s` — the one
-/// thing that wants the Slow heartbeat (its `· Nm` wait tag). The cadence
+/// Seat a Pending pane 5 that started waiting at `at_epoch_s` — its `· Nm`
+/// wait tag wants the Slow heartbeat. The cadence
 /// tests differ only in that timestamp — a fresh `now` vs a saturated `0`.
 /// Straight into the radar, so nothing arms a timer until the test runs an
 /// event through `project`; pane 5 sits in no tab, so no flash arms either.
@@ -355,13 +355,12 @@ fn mouse_click_is_ignored_until_permission_granted() {
     assert_eq!(runtime.mouse_click(2, 0), Outcome::default());
 }
 
-/// A granted rail (the `alt-[n] jump` hint configured) with one tab "web"
-/// holding pane 5, whose Claude turn finished `done: deployed` (stamped now)
-/// and which Zellij has marked seen: attention Idle with the root record kept,
-/// the real shape (`attention::tests::seen_done_with_a_root_stays_idle`).
-/// `task_age_s` adds a background task record still running since then.
-fn seen_done_runtime(task_lines: config::TaskLines, task_age_s: Option<u64>) -> PluginRuntime {
-    let config = config::Config { jump_hint: config::JumpHint::AltN, task_lines, ..config() };
+/// A granted rail with one tab "web" holding pane 5, whose Claude turn
+/// finished `deployed` (stamped now) and which Zellij has then marked seen:
+/// attention Idle with the root record kept, the real shape
+/// (`attention::tests::seen_done_with_a_root_stays_idle`). `task_age_s` adds
+/// a background task record still running since then.
+fn seen_done_runtime(config: config::Config, task_age_s: Option<u64>) -> PluginRuntime {
     let mut rt =
         PluginRuntime { permission: PermissionState::Resolved { granted: true }, config, ..Default::default() };
     rt.tabs_changed(vec![tab(0, "web", true)]);
@@ -376,21 +375,33 @@ fn seen_done_runtime(task_lines: config::TaskLines, task_age_s: Option<u64>) -> 
         updated_ms: (now - age) * 1000,
         ..Record::default()
     };
-    let records = std::iter::once(root).chain(task_age_s.map(task)).collect();
-    let attention =
-        PaneAttention { source: Source::Other, since_ms: now * 1000, ..program_attention(Status::Idle, "") };
-    rt.panes_changed(PaneUpdate {
+    let records: Vec<Record> = std::iter::once(root).chain(task_age_s.map(task)).collect();
+    let manifest = |attention: PaneAttention| PaneUpdate {
         tab_panes: HashMap::from([(0, vec![pane(5)])]),
         live: HashSet::from([5]),
         theme: None,
-        native: HashMap::from([(5, NativePane { attention, records })]),
-    });
+        native: HashMap::from([(5, NativePane { attention, records: records.clone() })]),
+    };
+    // The Done shows first, then Zellij marks it seen: the transition the
+    // ledger used to file.
+    rt.panes_changed(manifest(PaneAttention { since_ms: now * 1000, ..program_attention(Status::Done, "deployed") }));
+    assert_eq!(rt.radar.observation(5).map(|o| o.status), Some(Status::Done), "setup: the Done shows first");
+    rt.panes_changed(manifest(PaneAttention {
+        source: Source::Other,
+        since_ms: now * 1000,
+        ..program_attention(Status::Idle, "")
+    }));
     rt
+}
+
+/// The seen-Done tests' config: default task lines, the jump hint on.
+fn seen_done_config() -> config::Config {
+    config::Config { jump_hint: config::JumpHint::AltN, ..config() }
 }
 
 #[test]
 fn seen_done_leaves_only_its_idle_card_line_above_the_footer() {
-    let mut rt = seen_done_runtime(config::TaskLines::Lines, None);
+    let mut rt = seen_done_runtime(seen_done_config(), None);
     assert_eq!(rt.radar.observation(5).map(|o| o.status), Some(Status::Idle), "the card reads Idle");
     let grid = crate::render::test_util::grid(&rt.render(24, 40), 40);
     let lines: Vec<&str> = grid.lines().collect();
@@ -409,7 +420,7 @@ fn seen_done_leaves_only_its_idle_card_line_above_the_footer() {
 
 #[test]
 fn seen_done_does_not_keep_the_timer_armed() {
-    let rt = seen_done_runtime(config::TaskLines::Lines, None);
+    let rt = seen_done_runtime(seen_done_config(), None);
     assert_eq!(rt.desired_cadence(crate::clock::now_epoch_s()), None, "nothing animated, nothing to tick for");
     assert_eq!(rt.timer_chain.armed(), None);
 }
@@ -418,15 +429,18 @@ fn seen_done_does_not_keep_the_timer_armed() {
 fn a_running_task_under_a_seen_done_keeps_slow_until_its_age_saturates() {
     // The task's `· Nm` age moves, but its Idle row never animates: only
     // the Slow heartbeat repaints it.
-    let mut rt = seen_done_runtime(config::TaskLines::Lines, Some(300));
+    let mut rt = seen_done_runtime(seen_done_config(), Some(300));
     assert!(crate::render::test_util::grid(&rt.render(24, 40), 40).contains("Run the test suite · 5m"));
     assert_eq!(rt.timer_chain.armed(), Some(Cadence::Slow), "a running task age arms Slow");
     assert!(rt.timer_slow().render, "the Slow fire repaints the task age");
 
-    let saturated = seen_done_runtime(config::TaskLines::Lines, Some(crate::render::SATURATE_S));
+    let saturated = seen_done_runtime(seen_done_config(), Some(crate::render::SATURATE_S));
     assert_eq!(saturated.timer_chain.armed(), None, "a 1h+ age never changes again");
-    let no_lines = seen_done_runtime(config::TaskLines::Count, Some(300));
+    let no_lines =
+        seen_done_runtime(config::Config { task_lines: config::TaskLines::Count, ..seen_done_config() }, Some(300));
     assert_eq!(no_lines.timer_chain.armed(), None, "without task lines no age is drawn");
+    let mini = seen_done_runtime(config::Config { mini: true, ..seen_done_config() }, Some(300));
+    assert_eq!(mini.timer_chain.armed(), None, "a mini draws no task lines");
 }
 
 #[test]

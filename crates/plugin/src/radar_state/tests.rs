@@ -34,6 +34,28 @@ fn pending_wait_drives_the_slow_cadence_until_saturation() {
 }
 
 #[test]
+fn running_task_drives_the_slow_cadence_until_saturation() {
+    // The task twin: a running task's `· Nm` age keeps Slow until 1h+; a
+    // finished task's duration is frozen and keeps nothing.
+    let mut radar = RadarState::default();
+    let mut pane = native_working("claude-code", "turn");
+    let task = crate::attention::Record {
+        id: Some("bg".into()),
+        status: Status::Running,
+        updated_ms: 100_000,
+        ..Default::default()
+    };
+    pane.records.push(task);
+    radar.panes_changed(native_update(vec![(7, pane.clone())]), 1, config::NamingMode::Off);
+    assert!(radar.running_task_unsaturated(100));
+    assert!(radar.running_task_unsaturated(100 + crate::render::SATURATE_S - 1));
+    assert!(!radar.running_task_unsaturated(100 + crate::render::SATURATE_S));
+    pane.records[1].status = Status::Done;
+    radar.panes_changed(native_update(vec![(7, pane)]), 2, config::NamingMode::Off);
+    assert!(!radar.running_task_unsaturated(100));
+}
+
+#[test]
 fn rows_sort_tabs_by_position_and_aggregate_panes() {
     let mut radar = RadarState::default();
     radar.tabs_changed(vec![tab(30, 2, "c", false), tab(10, 0, "a", true), tab(20, 1, "b", false)]);
