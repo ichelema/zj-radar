@@ -13,7 +13,7 @@ A two-crate Cargo workspace:
 | Path | What it is |
 |------|------------|
 | `crates/cli/` | The `zj-radar` binary (`setup`, `run`, `update`; a hidden `notify` no-op keeps hooks left by older releases exiting 0). `build.rs` embeds the wasm with `include_bytes!`. Published to crates.io. |
-| `crates/plugin/` | The wasm sidebar. `lib.rs`/`main.rs` are the only files that touch the Zellij host API and are wasm-only; everything else (native attention, runtime, roll-up, renderer, naming, ledger, sessions) is host-testable. |
+| `crates/plugin/` | The wasm sidebar. `lib.rs`/`main.rs` are the only files that touch the Zellij host API and are wasm-only; everything else (native attention, runtime, roll-up, renderer, naming, sessions) is host-testable. |
 | `docs/` | User docs, the design doc, the executable rail spec. |
 
 Two rules are load-bearing. Read [`CONTEXT.md`](CONTEXT.md) before changing

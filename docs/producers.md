@@ -56,8 +56,7 @@ Opencode reports `working` and `blocked` as one child record per session, with
 the session ID as `id` (anomalyco/opencode#55172). It has no root record, so
 the rail takes the pane's status from its most severe session. Opencode sends
 no `done` or `error` (anomalyco/opencode#60411): at the end of a turn the
-record goes away and the row reads idle, so the finished turn never reaches
-the `earlier` ledger.
+record goes away and the row reads idle.
 
 ### omp
 
@@ -139,8 +138,8 @@ How each `state` renders on the rail (the full matrix is in
 |---|---|
 | `working` | Spinner. `app=server` and `app=remote` hold a steady `▸` instead. |
 | `blocked` | `◆`, needs you. A `· 12m` wait tag after a minute, and a `✓` to mark it seen. |
-| `done` | `●`. Once you see the pane, the row goes idle and the completion moves to `earlier`. |
-| `error` | `✗`. Same as `done` for seeing and `earlier`. |
+| `done` | `●`. Once you see the pane, the row goes idle. |
+| `error` | `✗`. Same as `done` for seeing. |
 | `idle` | A muted `○` row, kept while the pane has a record. |
 | `clear` | Removes the records: the row disappears. |
 

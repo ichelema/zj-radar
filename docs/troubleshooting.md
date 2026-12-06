@@ -58,7 +58,7 @@ order:
 **Opencode never shows done.** Opencode reports only working and needs-you,
 with no done or error
 ([anomalyco/opencode#60411](https://github.com/anomalyco/opencode/issues/60411)).
-A finished turn reads idle, and it never reaches `─ earlier ─`.
+A finished turn reads idle.
 
 ## Running shell commands get no row
 

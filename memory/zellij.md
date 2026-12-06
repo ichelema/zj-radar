@@ -118,4 +118,4 @@ il plugin e per le prove. Controlla un fatto sul sorgente prima di basarci un fi
 - pi 1.5.0 emette OSC 7501 da solo e riporta `blocked` solo con un dialogo aperto; una domanda nel testo arriva come
   `done`. Il `permission-gate.ts` dell'utente rifiuta senza dialogo: con pi il ◆ non si vede.
 - Opencode scrive solo record figli senza root: conta nella propria sessione ma non nei peer (limite in `design.md`
-  §10); la riga in una rail nascosta resta ferma.
+  §9); la riga in una rail nascosta resta ferma.
