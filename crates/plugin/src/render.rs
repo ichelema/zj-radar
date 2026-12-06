@@ -721,9 +721,10 @@ pub(crate) const SATURATE_S: u64 = 3600;
 /// whole minutes below the saturate window, frozen at `1h+` past it.
 /// `age` is in seconds — or Fast-cadence ticks, which advance at ~1 Hz (see
 /// `run_tag`).
-/// The freeze is load-bearing for cadence disarm — the rendered wait tag stops
-/// changing exactly when `RadarState::pending_wait_unsaturated` goes false and
-/// the Slow timer disarms — so the band must not exist twice.
+/// The freeze is load-bearing for cadence disarm — a rendered wait tag or task
+/// age stops changing exactly when `RadarState::pending_wait_unsaturated` /
+/// `running_task_unsaturated` goes false and the Slow timer disarms — so the
+/// band must not exist twice.
 pub(crate) fn minute_tag(age: u64) -> Option<String> {
     if age < 60 {
         None

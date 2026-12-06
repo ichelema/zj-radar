@@ -107,8 +107,8 @@ tab 1 "shell"
 > a placeholder ("shell"/the layout name). ⟦D9: placeholder text⟧
 >
 > This is the *one-tab* placeholder case, not the *zero-tab* one — with no
-> tracked tabs at all (cold start, or every tab closed),
-> `PluginRuntime::render` routes to a distinct `onboarding()` face
+> tracked tabs at all (cold start, or every tab closed) and no peer tree to
+> draw, `PluginRuntime::render` routes to a distinct `onboarding()` face
 > instead of `render_rail`: ` RADAR` + the `═` rule + a blank line + one muted
 > ` scanning… no agents yet`. That face bypasses `render_rail` entirely, so it
 > isn't a `rail-input`/`rail-expect` case here — see
