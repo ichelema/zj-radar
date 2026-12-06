@@ -5,3 +5,4 @@
 # It is recommended to check this file in to source control so that
 # everyone who runs the test benefits from these saved cases.
 cc fa46ec29bfaa863655525916816ac56a8b82b92b956be734a39501dd6c0d882a # shrinks to specs = [Some((StatusPipe, Pending, false, 0, None))]
+cc 4726e569628d30cfdc7d1435abc30f06e92eb9cb0df009f2b23827546c94e309 # shrinks to specs = [None, None, None, None, None, None, Some((Program, Done, true, 0, None))]
