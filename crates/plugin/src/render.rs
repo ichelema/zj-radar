@@ -2253,14 +2253,7 @@ fn render_bottom(rows: &[TabRow], leftover: usize, opts: &RenderOpts) -> Vec<Lin
             footer.truncate(n);
             footer
         }
-        n => {
-            let mut v = Vec::with_capacity(n);
-            for _ in 0..n - f {
-                v.push(bottom_filler());
-            }
-            v.extend(footer);
-            v
-        }
+        n => std::iter::repeat_with(bottom_filler).take(n - f).chain(footer).collect(),
     }
 }
 
