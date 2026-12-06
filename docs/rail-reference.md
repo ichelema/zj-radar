@@ -814,8 +814,8 @@ Zellij input mode flush right: `NORMAL` muted, every other mode (`LOCKED`,
 `PANE`, `TAB`, `RESIZE`, `MOVE`, `SCROLL`, `SEARCH`, `RENAME`, `SESSION`,
 `PROMPT`, `TMUX`) in the accent color. The tally keeps priority: the label
 shows only when it fits after the tally with at least one space between, and
-is otherwise omitted whole, never truncated. Same line, same click target,
-same footer height as §AB. The `mode <name>` directive sets the mode (default:
+is otherwise omitted whole, never truncated. Same line, same click target:
+the label adds no footer line. The `mode <name>` directive sets the mode (default:
 none, as with `show_mode` off).
 
 ```rail-input

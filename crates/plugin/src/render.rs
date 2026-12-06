@@ -676,8 +676,7 @@ fn push_panel_line(out: &mut String, role: &str, text: &str, w: usize) {
 }
 
 /// The rail's resting face when zero tabs are tracked (cold start, or every
-/// tab has closed with no completion history — see `PluginRuntime::render`'s
-/// routing). Not a permission interceptor. Deliberately minimal per spec §7/
+/// tab has closed — see `PluginRuntime::render`'s routing). Not a permission interceptor. Deliberately minimal per spec §7/
 /// rail-reference.md rule 8 ("not a marketing screen"): title + rule + one
 /// muted status line, no status-glyph legend and no click hint (the panel is
 /// click-inert — there is nothing here to jump to).

@@ -32,7 +32,7 @@ pub(crate) fn pane(id: u32) -> TerminalPane {
 
 /// The native attention OSC 7501 reports for a pane: `status` from a program
 /// (`app` claude-code), `msg` as Zellij's display text. `since_ms` stamps the
-/// completion / wait epoch (100 s).
+/// wait epoch (100 s).
 pub(crate) fn program_attention(status: Status, msg: &str) -> PaneAttention {
     PaneAttention {
         status,
