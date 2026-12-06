@@ -50,5 +50,3 @@ si chiude, rimuovi la sua voce. Una issue nuova parte solo con la conferma dell'
 - PR upstream per il branch Zellij `fix/serialize-collapsed-pane-neighbors` (salvataggio in modalità mini): non
   aperta.
 - Keybind `sidebar-toggle` nei dotfiles dell'utente: solo su richiesta.
-- La riga `ledger false` in `~/.config/zellij/config.kdl` (chezmoi) va tolta dai dotfiles dopo il merge di ICH-660:
-  solo su richiesta (regola 3). Nel frattempo il plugin la ignora.
