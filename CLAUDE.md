@@ -226,5 +226,18 @@ che non stanno nel repository. Per il formato completo carica la skill `trinity:
     per un fatto valido in tutti i progetti usa solo `claude-code`. Nessun altro tag.
 - Non salvare segreti, stato della sessione, output grezzo dei tool, fatti già nel codice o nella storia git, o
   regole già scritte in questo file o in `memory/regole.md`.
+- **Reflect** (`mcp__hindsight__reflect`) quando serve una sintesi o un giudizio su molte memorie, non un fatto
+  singolo:
+  - negli studi di design, prima del piano, per mettere insieme misure, decisioni e approcci scartati;
+  - quando l'utente chiede un approfondimento più esaustivo («cosa sai di…», «ricostruisci tutto su…»), dopo le
+    ricerche larghe e mirate di `references/consultare-memoria.md` della skill `trinity:hindsight`.
+
+  ```json
+  {"query": "<domanda>", "context": "<perché serve>", "budget": "mid", "max_tokens": 2000, "tags": ["claude-code", "repo:zj-radar"], "tags_match": "any"}
+  ```
+
+  Fai sempre prima il recall: reflect costa più chiamate LLM. Confronta la risposta con i fatti dei recall: reflect
+  mette ordine, non aggiunge fatti. Controlla sul codice ogni fatto mutabile. Per un fatto singolo bastano recall e
+  pagine.
 - Se il server non risponde («mcp-remote: fetch failed»), il tunnel SSH verso la VPS è caduto: riaprilo con il comando
   di [memory/ambiente.md](memory/ambiente.md), «Hindsight». Se non torna, prosegui e dillo in una riga.
