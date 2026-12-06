@@ -161,36 +161,30 @@ fn merge(items: &[SummaryTab], preview: &[PreviewTab]) -> Vec<SummaryTab> {
         }
     }
     for (tab, previewed) in tabs.iter_mut().zip(preview) {
-        let mut placed = std::mem::take(&mut tab.panes);
-        // `(pane, from an item)`, in the preview's order.
-        let mut panes: Vec<(SummaryPane, bool)> = previewed
-            .panes
-            .iter()
-            .map(|p| match placed.iter().position(|item| item.pane_id == Some(p.id)) {
-                Some(i) => (placed.remove(i), true),
-                None => {
+        let mut items = std::mem::take(&mut tab.panes);
+        // Items always show; idle rows take what the cap leaves, the first
+        // ones first. `badge()` runs per event, so no row is built to be dropped.
+        let mut room = MAX_PANES_PER_TAB.saturating_sub(items.len());
+        let mut panes = Vec::new();
+        for p in &previewed.panes {
+            match items.iter().position(|item| item.pane_id == Some(p.id)) {
+                Some(i) => panes.push(items.remove(i)),
+                None if room > 0 => {
+                    room -= 1;
                     let label = if p.title.trim().is_empty() { "terminal" } else { &p.title };
-                    let pane = SummaryPane {
+                    panes.push(SummaryPane {
                         pane_id: Some(p.id),
                         kind: crate::kind::Kind::Other.as_source().to_string(),
                         status: Status::Idle.as_wire().to_string(),
                         label: label.to_string(),
-                    };
-                    (pane, false)
+                    });
                 }
-            })
-            .collect();
-        panes.extend(placed.into_iter().map(|item| (item, true)));
-        let mut excess = panes.len().saturating_sub(MAX_PANES_PER_TAB);
-        let mut i = panes.len();
-        while excess > 0 && i > 0 {
-            i -= 1;
-            if !panes[i].1 {
-                panes.remove(i);
-                excess -= 1;
+                None => {}
             }
         }
-        tab.panes = panes.into_iter().map(|(pane, _)| pane).take(MAX_PANES_PER_TAB).collect();
+        panes.append(&mut items);
+        panes.truncate(MAX_PANES_PER_TAB);
+        tab.panes = panes;
     }
     for tab in tabs.iter_mut().skip(preview.len()) {
         tab.panes.truncate(MAX_PANES_PER_TAB);
@@ -1052,6 +1046,18 @@ mod tests {
         assert_eq!(tabs[0].panes.len(), MAX_PREVIEW_PANES_PER_TAB);
         assert!(!tabs[0].name.contains('\u{1b}'), "a peer's tab name never carries escapes");
         assert!(!tabs[0].panes[0].title.contains('\u{1b}'), "nor does a pane title");
+    }
+
+    #[test]
+    fn over_the_pane_cap_the_idle_preview_rows_give_way_first() {
+        let item = |id| SummaryPane { pane_id: Some(id), status: "pending".into(), ..Default::default() };
+        let items = [SummaryTab { name: "t".into(), panes: vec![item(15), item(19)], ..Default::default() }];
+        let ids: Vec<u32> = (0..20).collect();
+        let merged = merge(&items, &preview(&[("t", &ids)]));
+        let shown: Vec<u32> = merged[0].panes.iter().filter_map(|p| p.pane_id).collect();
+        let mut expected: Vec<u32> = (0..14).collect();
+        expected.extend([15, 19]);
+        assert_eq!(shown, expected, "both items stay; the last idle rows go");
     }
 
     #[test]
