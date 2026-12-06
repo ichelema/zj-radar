@@ -57,7 +57,7 @@ use crate::theme;
 /// How urgently the one-shot timer should re-fire. `Fast` is the 1 Hz tick
 /// that drives animation and debounce/TTL bookkeeping; `Slow` backs off to a
 /// once-a-minute heartbeat when nothing needs per-second resolution but a
-/// pending row's `· Nm` wait tag is still changing. `Frame(fps)` is `Fast` subdivided for the
+/// `· Nm` tag (a pending row's wait, a running task's age) is still changing. `Frame(fps)` is `Fast` subdivided for the
 /// spinner: armed only while this rail is visible and something spins at
 /// full speed, it fires `fps` times a second, and `timer` still runs the
 /// full tick only once per real second — the in-between fires just advance
@@ -892,7 +892,7 @@ impl PluginRuntime {
         let awaiting_permission = self.permission.is_requesting();
         let render = awaiting_permission
             || self.timer_should_continue()
-            // A Slow fire exists to repaint wait tags — even when nothing
+            // A Slow fire exists to repaint `· Nm` tags — even when nothing
             // else changed, a `· Nm` tag may have moved.
             // Keyed on the fire that actually landed, not `desired_cadence`:
             // the desire can have moved on (in either direction) between the
@@ -1644,7 +1644,7 @@ impl PluginRuntime {
     }
 
     /// Spec §10 cadence function. Fast (1s) while anything tick-windowed is
-    /// live; Slow (60s) while wait tags are still changing; None — the
+    /// live; Slow (60s) while wait or task-age tags are still changing; None — the
     /// battery property's full-disarm state — otherwise. A *denied* rail
     /// disarms unconditionally: without
     /// `ReadApplicationState` none of the events that clear domain work ever
@@ -1669,10 +1669,13 @@ impl PluginRuntime {
             || self.sessions.wants_fast_cadence()
         {
             Some(self.fast_cadence())
-        } else if self.radar.pending_wait_unsaturated(now_epoch_s) {
-            // Slow ticks advance pending rows' minute-granular `· Nm` wait
-            // tags — they freeze at 1h+ saturation, which is what lets the
-            // timer disarm fully.
+        } else if self.radar.pending_wait_unsaturated(now_epoch_s)
+            // Task ages show only as `┊` task lines.
+            || (self.config.task_lines == config::TaskLines::Lines && self.radar.running_task_unsaturated(now_epoch_s))
+        {
+            // Slow ticks advance the minute-granular `· Nm` tags of pending
+            // rows and running tasks — they freeze at 1h+ saturation, which
+            // is what lets the timer disarm fully.
             Some(Cadence::Slow)
         } else {
             None

@@ -1,5 +1,5 @@
 use super::*;
-use crate::attention::{PaneAttention, Source};
+use crate::attention::{NativePane, PaneAttention, Record, Source};
 use crate::config::{Density, NamingMode};
 use crate::radar_state::TabId;
 use crate::rollup::TerminalPane;
@@ -355,34 +355,78 @@ fn mouse_click_is_ignored_until_permission_granted() {
     assert_eq!(runtime.mouse_click(2, 0), Outcome::default());
 }
 
-/// A granted rail with one tab "web" holding pane 5, whose Done (stamped
-/// now) Zellij has then marked seen: Done → Idle.
-fn seen_done_runtime() -> PluginRuntime {
-    let mut rt = granted_runtime();
+/// A granted rail (the `alt-[n] jump` hint configured) with one tab "web"
+/// holding pane 5, whose Claude turn finished `done: deployed` (stamped now)
+/// and which Zellij has marked seen: attention Idle with the root record kept,
+/// the real shape (`attention::tests::seen_done_with_a_root_stays_idle`).
+/// `task_age_s` adds a background task record still running since then.
+fn seen_done_runtime(task_lines: config::TaskLines, task_age_s: Option<u64>) -> PluginRuntime {
+    let config = config::Config { jump_hint: config::JumpHint::AltN, task_lines, ..config() };
+    let mut rt =
+        PluginRuntime { permission: PermissionState::Resolved { granted: true }, config, ..Default::default() };
     rt.tabs_changed(vec![tab(0, "web", true)]);
-    rt.radar.set_tab_panes_for_position(0, vec![pane(5)]);
-    let now_ms = crate::clock::now_epoch_s() * 1000;
-    rt.attention_changed(5, PaneAttention { since_ms: now_ms, ..program_attention(Status::Done, "done: deployed") });
-    rt.attention_changed(5, PaneAttention { since_ms: now_ms, ..program_attention(Status::Idle, "") });
+    let now = crate::clock::now_epoch_s();
+    let app = Some("claude-code".to_string());
+    let root =
+        Record { status: Status::Done, app, msg: Some("deployed".into()), updated_ms: now * 1000, ..Record::default() };
+    let task = |age: u64| Record {
+        id: Some("bg".into()),
+        status: Status::Running,
+        title: Some("Run the test suite".into()),
+        updated_ms: (now - age) * 1000,
+        ..Record::default()
+    };
+    let records = std::iter::once(root).chain(task_age_s.map(task)).collect();
+    let attention =
+        PaneAttention { source: Source::Other, since_ms: now * 1000, ..program_attention(Status::Idle, "") };
+    rt.panes_changed(PaneUpdate {
+        tab_panes: HashMap::from([(0, vec![pane(5)])]),
+        live: HashSet::from([5]),
+        theme: None,
+        native: HashMap::from([(5, NativePane { attention, records })]),
+    });
     rt
 }
 
 #[test]
-fn seen_done_leaves_only_the_footer_below_the_cards() {
-    let mut rt = seen_done_runtime();
-    let ansi = rt.render(24, 40);
-    assert!(rt.radar.observation(5).is_none_or(|o| o.status == Status::Idle), "the card reads Idle");
-    assert!(!ansi.contains("deployed"), "a seen Done leaves no row anywhere in the rail: {ansi:?}");
-    assert!(!ansi.contains("earlier"), "no history section: {ansi:?}");
-    assert!(ansi.contains("0 working"), "the footer still pins to the floor: {ansi:?}");
+fn seen_done_leaves_only_its_idle_card_line_above_the_footer() {
+    let mut rt = seen_done_runtime(config::TaskLines::Lines, None);
+    assert_eq!(rt.radar.observation(5).map(|o| o.status), Some(Status::Idle), "the card reads Idle");
+    let grid = crate::render::test_util::grid(&rt.render(24, 40), 40);
+    let lines: Vec<&str> = grid.lines().collect();
     assert_eq!(rt.last_rendered.line_count(), 24, "filler pads the bottom region to the full height");
+    let msg: Vec<usize> = (0..lines.len()).filter(|&i| lines[i].contains("deployed")).collect();
+    assert!(msg.len() == 1 && lines[msg[0]].contains('○'), "the message stays only on the Idle card line:\n{grid}");
+    assert!(!grid.contains("earlier"), "no history section:\n{grid}");
+    let footer = lines.len() - 3;
+    assert!(lines[footer].contains('─') && lines[footer + 1].contains("0 working"), "footer:\n{grid}");
+    assert!(lines[footer + 2].contains("alt-[n] jump"), "config's jump_hint reaches the footer:\n{grid}");
+    assert!(
+        lines[msg[0] + 1..footer].iter().all(|l| l.chars().all(|c| c == ' ' || c == '│')),
+        "only blank filler between the card and the footer:\n{grid}"
+    );
 }
 
 #[test]
 fn seen_done_does_not_keep_the_timer_armed() {
-    let rt = seen_done_runtime();
+    let rt = seen_done_runtime(config::TaskLines::Lines, None);
     assert_eq!(rt.desired_cadence(crate::clock::now_epoch_s()), None, "nothing animated, nothing to tick for");
     assert_eq!(rt.timer_chain.armed(), None);
+}
+
+#[test]
+fn a_running_task_under_a_seen_done_keeps_slow_until_its_age_saturates() {
+    // The task's `· Nm` age moves, but its Idle row never animates: only
+    // the Slow heartbeat repaints it.
+    let mut rt = seen_done_runtime(config::TaskLines::Lines, Some(300));
+    assert!(crate::render::test_util::grid(&rt.render(24, 40), 40).contains("Run the test suite · 5m"));
+    assert_eq!(rt.timer_chain.armed(), Some(Cadence::Slow), "a running task age arms Slow");
+    assert!(rt.timer_slow().render, "the Slow fire repaints the task age");
+
+    let saturated = seen_done_runtime(config::TaskLines::Lines, Some(crate::render::SATURATE_S));
+    assert_eq!(saturated.timer_chain.armed(), None, "a 1h+ age never changes again");
+    let no_lines = seen_done_runtime(config::TaskLines::Count, Some(300));
+    assert_eq!(no_lines.timer_chain.armed(), None, "without task lines no age is drawn");
 }
 
 #[test]

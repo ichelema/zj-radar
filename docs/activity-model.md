@@ -144,8 +144,8 @@ Cadence rule per class: only *animating* work (`TrackedObservation::animating`
 = Running minus steady, so agent rows animate too) and a tab's Pending flash
 keep the 1 Hz timer armed. `Service` and `Remote` rows never pin the fast
 cadence: a dev server or a live ssh session left overnight costs zero ticks.
-The minute-granular wait tags run on the Slow heartbeat and
-freeze at `1h+`, so the timer can disarm. The long-run *easing* does not save
+The minute-granular wait tags and running task ages run on the Slow
+heartbeat and freeze at `1h+`, so the timer can disarm. The long-run *easing* does not save
 cadence (an eased spinner still repaints every 4th tick), so steady-row relief
 comes only from the steady mark plus the `animating` term.
 

@@ -548,6 +548,18 @@ impl RadarState {
         })
     }
 
+    /// Any running background task whose `· Nm` age is still counting (under
+    /// `render::SATURATE_S`)? The task twin of
+    /// [`pending_wait_unsaturated`](Self::pending_wait_unsaturated): under a
+    /// row that does not animate (Idle after a seen Done, an unseen Done) only
+    /// the Slow cadence repaints the age.
+    pub(crate) fn running_task_unsaturated(&self, now_epoch_s: u64) -> bool {
+        self.native.values().flat_map(|o| &o.tasks.items).any(|t| {
+            t.state == crate::task::TaskState::Running
+                && now_epoch_s.saturating_sub(t.started_epoch_s) < crate::render::SATURATE_S
+        })
+    }
+
     /// Arm the tab-level ping flash for the tab holding `pane_id`, if it is
     /// still seated in one: the live not-Pending → Pending edge, the "make
     /// the user aware" signal.

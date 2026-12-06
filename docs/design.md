@@ -181,8 +181,8 @@ pane reads idle) into the rail's `Status`:
   still renders as an untracked idle line labelled by its title (§4.2).
 
 An unchanged status keeps its `last_change_tick`, so the spinner's ease and
-the rows memo hold across manifests. The pending wait tag and completion
-stamp come from Zellij's `since_ms`. Free text is sanitized before it reaches
+the rows memo hold across manifests. The pending wait tag comes from
+Zellij's `since_ms`. Free text is sanitized before it reaches
 the grid (`TrackedObservation::sanitized`).
 
 ### 4.2 Per-pane to per-tab aggregation
@@ -593,7 +593,8 @@ speeds or not at all (`PluginRuntime::desired_cadence`):
   for the in-flight fire. Hidden rails, eased long-runners, and
   `spinner_fps 1` stay on plain Fast.
 - **Slow (once a minute)** once none of that holds but a minute-granular age
-  is still changing (an unsaturated pending wait tag).
+  is still changing (an unsaturated pending wait tag, or a running
+  background task's age under `task_lines lines`).
 - **Disarmed** in two shapes: idle (every age has saturated) and denied (a
   permission-denied rail disarms unconditionally, since no clearing event will
   ever arrive).
