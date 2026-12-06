@@ -4071,6 +4071,23 @@ fn a_cut_peer_tree_drops_idle_pane_lines_first() {
 }
 
 #[test]
+fn an_earlier_peer_idle_lines_never_hide_a_later_peer_waiting_pane() {
+    // `alpha` sorts first with 3 tabs × 4 idle shells; `beta` has one pane
+    // waiting on the user. The shared peer budget must keep beta's line.
+    let mut alpha = peer_with_tree("alpha", 3, 4);
+    alpha.tabs.iter_mut().flat_map(|t| &mut t.panes).for_each(|p| p.status = "idle".into());
+    let mut beta = peer_with_tree("beta", 1, 1);
+    beta.tabs[0].panes[0].status = "pending".into();
+    beta.tabs[0].panes[0].label = "approve-me".into();
+    let badge = vec![badge_entry("work", true, 0, 0, None, false), alpha, beta];
+    let rows = [tab(1, "local", display(Status::Idle, 0, 0, None))];
+    let opts = RenderOpts { height: 20, badge, session_tree: true, ..ro(32, 0) };
+    let text = super::test_util::grid(&render_rail(&rows, &[], &opts).ansi, 32);
+    assert!(text.contains("approve-me"), "beta's waiting pane stays on screen:\n{text}");
+    assert!(text.contains("a0.0"), "alpha keeps what the room still allows:\n{text}");
+}
+
+#[test]
 fn peer_tree_never_squeezes_local_tabs_ledger_or_footer() {
     // The review repro: 40-line rail, a peer with 10 tabs × 3 agents (40 tree
     // lines). The peer tree must only take what the local cards and the

@@ -1755,6 +1755,17 @@ fn render_session_badge(entries: &[BadgeEntry], opts: &RenderOpts) -> Vec<Line> 
     lines
 }
 
+/// The lines of a peer's tree that a cut keeps last (`render_peer_children`):
+/// each pane not Idle, plus the line of each tab holding one.
+fn peer_live_lines(entry: &BadgeEntry) -> usize {
+    entry
+        .tabs
+        .iter()
+        .map(|tab| tab.panes.iter().filter(|p| Status::from_wire(&p.status) != Status::Idle).count())
+        .map(|live| live + usize::from(live > 0))
+        .sum()
+}
+
 /// A peer session's read-only tab tree (from `GlobalAttentionUpdate` and the
 /// peer's preview, `sessions::merge`): one line per tab, then one per listed
 /// pane under it, at most `budget`
@@ -1999,9 +2010,15 @@ fn render_body(rows: &[TabRow], ledger: &[LedgerLine], opts: &RenderOpts) -> Vec
 
     // Peer sessions (in badge order: by name), each heading followed by as
     // much of its tab tree as the leftover `child_budget` allows — earlier
-    // peers fill first, and every kept heading renders.
+    // peers fill first, and every kept heading renders. The live lines of
+    // the later peers are held back first, so an earlier peer's idle lines
+    // never take the room a later peer's waiting pane needs.
+    let mut later_live: usize = peers_above.iter().chain(&peer_headings).map(|&(_, e)| peer_live_lines(e)).sum();
     let mut peer_block = |(heading, entry): (Line, &BadgeEntry)| {
-        let children = render_peer_children(entry, child_budget, opts);
+        let own_live = peer_live_lines(entry);
+        later_live -= own_live;
+        let budget = child_budget.saturating_sub(later_live).max(own_live.min(child_budget));
+        let children = render_peer_children(entry, budget, opts);
         child_budget -= children.len();
         std::iter::once(heading)
             .chain(children)
