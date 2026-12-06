@@ -169,6 +169,40 @@ fn panes_changed_emits_resolve_cwd_effect_for_new_panes() {
 }
 
 #[test]
+fn a_title_change_repaints_only_a_roster_that_shows_the_idle_title() {
+    // Claude retitles its terminal often. A silent idle agent shows its title
+    // only in a multi-pane roster; a lone idle pane earns no line, so a
+    // title-only manifest there must not repaint.
+    use crate::attention::{NativePane, Record};
+    let claude = |status| NativePane {
+        attention: PaneAttention {
+            status,
+            source: Source::Program,
+            app: Some("claude-code".into()),
+            ..PaneAttention::default()
+        },
+        records: vec![Record { status, app: Some("claude-code".into()), ..Record::default() }],
+    };
+    let update = |ids: &[u32], title: &str, status| PaneUpdate {
+        tab_panes: HashMap::from([(
+            0,
+            ids.iter().map(|&id| TerminalPane { title: title.into(), ..pane(id) }).collect(),
+        )]),
+        live: ids.iter().copied().collect(),
+        theme: None,
+        native: ids.iter().map(|&id| (id, claude(status))).collect(),
+    };
+    for (ids, repaints) in [(&[1][..], false), (&[1, 2][..], true)] {
+        let mut rt = granted_runtime();
+        rt.tabs_changed(vec![tab(0, "work", true)]);
+        rt.panes_changed(update(ids, "✳ a", Status::Running));
+        rt.panes_changed(update(ids, "✳ a", Status::Idle));
+        rt.render(40, 40);
+        assert_eq!(rt.panes_changed(update(ids, "✳ b", Status::Idle)).render, repaints, "{} pane(s)", ids.len());
+    }
+}
+
+#[test]
 fn the_git_remote_names_the_tab_once_per_cwd() {
     let mut runtime = runtime_with_config(config::Config { naming: NamingMode::Managed, ..config::Config::default() });
     runtime.tabs_changed(vec![tab(0, "Tab #1", true)]);

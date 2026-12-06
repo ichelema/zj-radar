@@ -1,6 +1,6 @@
 use super::*;
 use crate::kind::Kind;
-use crate::rollup::{PrimaryDetail, ProgressCounts};
+use crate::rollup::{PrimaryDetail, ProgressCounts, TabDisplay};
 
 #[test]
 fn wait_tag_is_pending_only_minute_floored_and_frozen_at_saturation() {
@@ -1269,7 +1269,7 @@ fn multi_pane_child_and_collapse_lines_never_exceed_width() {
 fn single_pane_tab_unchanged_no_tree() {
     // A single ever-active pane is NOT multi-pane → keeps chunk-1 line 2.
     let a = display_multi(vec![pe(1, Kind::Claude, Status::Pending, "approve?")]);
-    assert!(!is_multi_pane(&a), "one pane is not multi-pane");
+    assert!(!is_multi_pane(&a.panes), "one pane is not multi-pane");
     let opts = ro(30, 0);
     let row_check = tab(1, "solo", a.clone());
     assert_eq!(render_row(&row_check, &opts).len(), 2, "single-pane pending+msg = 2 lines (chunk-1)");
@@ -2349,6 +2349,31 @@ fn snapshot_cards_multi_pane() {
     let raw = render(&rows, &opts);
     insta::assert_snapshot!("cards_multi_pane_grid", grid(&raw, 30));
     insta::assert_snapshot!("cards_multi_pane_tint", tint_map(&raw));
+}
+
+/// Two idle Claude Code panes in one tab, neither with any text: each line
+/// borrows its pane title, as the peer tree does. Built through `roll_up` so
+/// the title fallback is pinned end to end.
+#[test]
+fn snapshot_cards_two_idle_agents_show_their_titles() {
+    let idle_claude = crate::observation::TrackedObservation {
+        origin: crate::observation::ObservationOrigin::Program,
+        status: Status::Idle,
+        msg: String::new(),
+        kind: Kind::Claude,
+        last_change_tick: 0,
+        ever_active: true,
+        exit_code: None,
+        completed_epoch_s: None,
+        pending_epoch_s: None,
+        tasks: Default::default(),
+    };
+    let pane = |id, title: &str| crate::rollup::TerminalPane { title: title.into(), ..crate::test_fixtures::pane(id) };
+    let panes = [pane(1, "Claude Code"), pane(2, "✳ Fix the rail")];
+    let display = crate::rollup::roll_up(&panes, |_| Some(&idle_claude));
+    let rows = vec![tab(1, "Trinity", display)];
+    let opts = tight(&rows, ro_full(30, 100, crate::config::Density::Cards, GlyphSet::Plain));
+    insta::assert_snapshot!("cards_two_idle_agents_grid", grid(&render(&rows, &opts), 30));
 }
 
 /// One background task, for the task-line fixtures.

@@ -93,11 +93,17 @@ Presentation is `f(Status, class)`. The executable examples live in
 | **Pending** | `◆` + Zellij's label (`needs approval: …`); a `· 12m` wait tag once ≥ 1 minute; a `✓` hotspot; the tab flashes on entry | same | same |
 | **Done** | `●` + text; stays until Zellij marks the pane seen, then the row goes Idle and the completion enters the `earlier` ledger | same | same; the `⇄` marker clears |
 | **Error** | `✗`; a command row adds `exit N` when Zellij reports the code; ledgered like Done | same | same; the `⇄` marker clears |
-| **Idle** | muted `○` row while the pane still has an OSC 7501 record; no row otherwise | same | same; the `⇄` marker clears (it tracks *connected*, not *was remote*) |
+| **Idle** | muted `○` row while the pane still has an OSC 7501 record; with no text, the row shows the pane title; no row otherwise | same | same; the `⇄` marker clears (it tracks *connected*, not *was remote*) |
 
 The text is Zellij's attention text. It already carries the label and the
 progress: `working 40%: …`, `needs approval: …`, `done: …`. The ledger drops
 the `done: ` and `failed: ` heads, which its glyph already says.
+
+An idle program row with no attention text and no OSC 7501 `msg` (an idle
+Claude Code) shows the pane title instead, as a peer's tree does. This holds
+in a tab with two or more tracked panes: a lone idle pane gets no row, so its
+title changes repaint nothing. Command rows never take the title, and the
+ledger never records it.
 
 Seen is Zellij's state. A focused pane's Done is seen almost at once; the
 plugin still ledgers it from the pane's remembered record. The `✓` gesture

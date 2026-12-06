@@ -226,6 +226,14 @@ pub(crate) struct ProgressCounts {
     pub pending: usize,
 }
 
+/// A tab is "multi-pane" for tree purposes when it has more than one tracked pane.
+/// Single-pane tabs keep the chunk-1 line-2 behavior; multi-pane tabs use
+/// the line-per-pane design. `roll_up` gates the idle title fallback on this
+/// same rule, so the renderer and the fallback cannot disagree.
+pub(crate) fn is_multi_pane(panes: &[PaneDisplay]) -> bool {
+    panes.iter().filter(|p| p.earns_pane_line()).count() > 1
+}
+
 /// Roll a tab's panes up into a single `TabDisplay`.
 ///
 /// `resolve` maps a pane id to its resolved observation, if any; this function
@@ -298,6 +306,22 @@ pub(crate) fn roll_up<'a>(
                     outcome: pane_outcome(s),
                     pending_epoch_s: s.pending_epoch_s,
                 });
+            }
+        }
+    }
+
+    // An idle agent line with nothing to say borrows its pane's title, as the
+    // peer tree does (`PeerSession::summary`). Only in a multi-pane roster: a
+    // lone idle pane earns no line (`render.rs`), so its title stays out of
+    // the rows and a title change there repaints nothing. The observation
+    // keeps its empty msg, so the ledger never records the title.
+    if is_multi_pane(&pane_displays) {
+        for (display, pane) in pane_displays.iter_mut().zip(panes) {
+            if let PaneDisplay::Tracked { origin: ObservationOrigin::Program, status: Status::Idle, msg, .. } = display
+            {
+                if msg.is_empty() {
+                    msg.clone_from(&pane.title);
+                }
             }
         }
     }

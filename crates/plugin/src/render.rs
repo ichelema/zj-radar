@@ -19,7 +19,7 @@ use crate::kind::Kind;
 // for cadence disarm — see `desired_cadence`) — owned by the ledger, shared
 // by the wait/run tags.
 use crate::ledger::minute_tag;
-use crate::rollup::{ExitOutcome, LedgerLine, PaneDisplay, TabDisplay, TabRow};
+use crate::rollup::{is_multi_pane, ExitOutcome, LedgerLine, PaneDisplay, TabRow};
 use crate::sessions::BadgeEntry;
 pub use crate::status::GlyphSet;
 use crate::status::{Role, Status};
@@ -652,13 +652,6 @@ fn spine_seg(active: bool, tab_status: Status, hues: &Hues) -> String {
     }
 }
 
-/// A tab is "multi-pane" for tree purposes when it has more than one tracked pane.
-/// Single-pane tabs keep the chunk-1 line-2 behavior; multi-pane tabs use
-/// the line-per-pane design.
-fn is_multi_pane(display: &TabDisplay) -> bool {
-    display.panes.iter().filter(|p| p.earns_pane_line()).count() > 1
-}
-
 /// The rail's identity header's vertical span. This cannot simply measure
 /// `render_header`'s output: the body budget needs the header's height BEFORE
 /// `plan_layout` runs, but `render_header` takes `overflow` — an output of
@@ -996,7 +989,7 @@ fn render_row_form(row: &TabRow, opts: &RenderOpts, compact: bool) -> (Vec<Line>
     // bright surface, so the pane you're typing into stands out from its
     // siblings. Single-pane tabs and inactive tabs never take it — there the
     // focused pane is either obvious or not where you are.
-    let highlight_focus = row.active && is_multi_pane(&row.display);
+    let highlight_focus = row.active && is_multi_pane(&row.display.panes);
     let pane_lines = |pane: &PaneDisplay, branch: Branch, skip_silent: bool| -> (Vec<Line>, usize) {
         let child_bg = if highlight_focus && row.display.focused_pane == Some(pane.pane_id()) {
             LineBg::FocusedChild
@@ -1076,7 +1069,7 @@ fn render_row_form(row: &TabRow, opts: &RenderOpts, compact: bool) -> (Vec<Line>
     // for the last visible child); if more exist, a final `+N more` line is the
     // `└`. No collapse — the tree is purely a visual affordance for "these panes
     // belong to the tab above."
-    if is_multi_pane(&row.display) {
+    if is_multi_pane(&row.display.panes) {
         let tracked_panes: Vec<&PaneDisplay> = row.display.panes.iter().filter(|p| p.earns_pane_line()).collect();
         let total_tracked = tracked_panes.len();
         let show = total_tracked.min(MAX_PANE_LINES);
