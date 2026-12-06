@@ -1,0 +1,90 @@
+# Ambiente
+
+Progetto, macchine, produzione, Zellij installato, GitHub, CI, Linear e Hindsight. I comandi sono in
+[comandi.md](comandi.md).
+
+## Progetto e GitHub
+
+- Fork `ichelema/zj-radar` (remote `origin`), upstream `marktoda/zj-radar` (remote `upstream`, sola lettura). `main`
+  locale segue `origin/main`. Il crate su crates.io è di marktoda: il fork non pubblica lì.
+- `upstream/main` ha commit non portati nel fork, per esempio 65b52cc «feat(shell): mark failed shell commands red
+  (#111)»: usa `setup shell`, la pipe `zj_radar.exit.v1` e `CommandStore`, che il fork ha tolto. Non si porta.
+- Release v0.13.0 pubblicata sul fork (tag annotato su `278e7f7`). `repository` di `Cargo.toml` e i default di
+  `install.sh` e `funnel.sh` puntano a `ichelema/zj-radar`. Il tarball CLI della release non incorpora il wasm: serve
+  `--download` o `--wasm`. `c724630` (via `setup --grant`) è un breaking change da citare nella prossima release.
+- Nessuna chiave GPG su questa macchina: tag annotati con `git tag -a`, non `-s`.
+
+## CI
+
+- `ci.yml` (job `checks`, `test-macos`, `msrv`, `hermetic`; `deny` solo nel cron notturno) e `release.yml` sono
+  attivi. `cancel-in-progress` vale fuori da `main`.
+- `e2e.yml` e `funnel.yml` sono `disabled_manually`: `e2e.yml` abilitato gira ogni notte e apre issue. Prima di un tag
+  abilitali tutti e due (`release.yml` li chiama con `workflow_call`; non è controllato se un workflow disabilitato si
+  può chiamare), poi disabilitali. In auto mode il classificatore nega `gh workflow disable` («CI Bypass»): lo esegue
+  l'utente.
+- `e2e.yml`: su `pull_request` gira solo Ubuntu; `workflow_dispatch` gira Ubuntu e macOS. Scarica la release Zellij
+  `ZELLIJ_VERSION: v0.46.0` (musl su Linux, darwin aarch64 su macOS), perché nixos-unstable non ha ancora 0.46: togli
+  il download quando `flake.lock` arriva a 0.46.
+- GitHub ha ritirato `macos-14`: `release.yml` usa `macos-latest`. `ubuntu-latest` non è più la 24.04: un binario
+  compilato lì chiede GLIBC_2.43.
+- Uno step senza `shell:` gira con `bash -e {0}`, senza pipefail; `shell: bash` aggiunge `-o pipefail`. Su macOS `tar`
+  è bsdtar, che esce con 0 su un input vuoto.
+- Una PR già aperta non riavvia i check dopo `gh workflow enable`: chiudi e riapri la PR o fai un push.
+  `gh run view --log` non dà log finché tutta la run non è finita.
+
+## Macchine
+
+| Macchina | Ruolo | Note |
+| --- | --- | --- |
+| `browserino` | Workstation CachyOS, checkout in `/Dati/Sviluppo/Progetti/Fork/20261104_zj_radar` | `just` 1.59.0, `bats` 1.14.0, `vhs` 0.12.1 e `gifsicle`; niente `nix` né `cargo-deny` |
+| `ov-beb073` | VPS Arch (glibc 2.44), checkout in `/mnt/data/Sviluppo/Progetti/Fork/20261104_zj_radar` | Dal PC: `ssh infomaniak`. L'host `infomaniak-radar` ha una chiave con forced command: non usarlo per lo Zellij remoto |
+
+- Il checkout della VPS si allinea dal PC con `rsync -a --delete --exclude=/target/` (`.git` e `.claude` compresi).
+- Sulla VPS `claude` e `pi` sono nel PATH della shell di login, non in quello di `ssh host 'cmd'`.
+- Una CLI compilata sulla VPS chiede GLIBC 2.39.
+
+## Zellij installato
+
+- `/usr/bin/zellij` sul PC: `zellij-git 0.46.0.r3.gd9df94c` (AUR), che dice `zellij 0.47.0` ma è v0.46.0 più 3 commit
+  (2026-12-05). Gli e2e locali girano su questo binario. Un aggiornamento di `zellij-git` sostituisce le build locali;
+  `/usr/bin/zellij.bak` è una copia del 2026-11-14.
+- Clone di Zellij: `/mnt/data/Sviluppo/Progetti/Fork/20261114_zellij` (remote `upstream` = `zellij-org/zellij`).
+- PR upstream dell'utente: zellij#5906 (fork `ichelema/zellij`, branch `fix/report-program-status-record-changes`,
+  head `2b13473c`), riaperta il 2026-11-15 dopo la chiusura automatica (regola 5); il testo l'ha riscritto l'utente:
+  per cambiarlo parti da quello pubblicato. zellij#5874 (branch `fix/no-frames-boundaries-viewport-offset`). Le due
+  PR aggiungono la riga del CHANGELOG nello stesso punto: quando una entra, l'altra va riallineata. Il branch
+  `fix/serialize-collapsed-pane-neighbors` (salvataggio in modalità mini) non ha una PR.
+- Una build di integrazione si ricrea da `upstream/main` più il merge dei branch `fix/*` (tutti su `origin` del clone).
+
+## Produzione
+
+- Il wasm sta in `~/.config/zellij/plugins/zj_radar.wasm`, la CLI in `~/.local/bin/zj-radar`. Tutti e due sono gestiti
+  da chezmoi (repository pubblico `ichelema/dotfiles`): cambia la sorgente (`chezmoi source-path <target>`), poi
+  `chezmoi apply <target>` dei soli target, poi commit e push dei dotfiles. Non copiare solo sulla destinazione.
+- Il grant in `~/.cache/zellij/permissions.kdl` è legato al path del wasm.
+- Build in produzione al 2026-12-06: release di `ce86231` (wasm `c425e6a9…`, CLI `6d439c95…` che incorpora quel wasm),
+  sul PC e sulla VPS dal 2026-12-05 (dotfiles `909e0ed`). `main` ha in più ICH-655, ICH-656 e ICH-657, non in
+  produzione. Le sessioni Zellij aperte usano il plugin vecchio fino al riavvio.
+- Il blocco zsh di `setup shell` è attivo in `~/.config/zsh/.zshrc` tramite `.chezmoitemplates/zsh/zshrc.linux` (il
+  `CLAUDE.md` del repository chezmoi dice «zsh solo Windows»: non è vero).
+- `chezmoi diff` qui apre meld: usa `--use-builtin-diff --no-pager`. Un `chezmoi apply` completo toglie chiavi runtime
+  da `~/.pi/agent/settings.json`: applica solo i target che servono.
+- Nei keybind dell'utente manca `sidebar-toggle` (proposto nel gruppo Alt+. di `config.kdl.tmpl`, non fatto).
+
+## Linear
+
+- Progetto «Zj-radar», id `11981daf-93fb-4ad8-a70b-a046125486eb`; team `ICH`, id
+  `cfd58b01-0302-4be7-ae36-813de0c11a23`. Stato Backlog `9ffd5a87-06e5-4271-9d99-0ecb413bdab5`, stato Blocked
+  `522b31b7-e10b-40c3-90c5-71d45130f665` (tipo backlog, creato il 2026-11-15 su richiesta dell'utente).
+- Le issue del progetto non hanno label, tranne ICH-494 (`ready-for-agent`, `Feature`). La label `lang:en` non esiste.
+- Client: `python3 /home/ichelema/.claude/skills/trinity/skills/linear/scripts/linear.py`. In auto mode le scritture
+  passano solo se l'utente le chiede. Prima di riprovare una mutation, controlla che non sia già passata.
+- Una magic word `Refs ICH-…` aggancia la issue alla PR: l'automazione la sposta a In Progress all'apertura e di nuovo
+  al merge. Una magic word verso una issue già Done la riapre.
+
+## Hindsight
+
+- Bank `zj-radar`, server sulla VPS raggiunto con un tunnel SSH su `127.0.0.1:8888`. «mcp-remote: fetch failed» vuol
+  dire tunnel caduto: `HINDSIGHT_SSH_TUNNEL=hindsight-vps bash /Dati/AI/Claude/Trinity/hooks/hindsight/hindsight-ensure-up.sh`,
+  poi riprova il tool.
+- In auto mode il classificatore ha negato un retain subito dopo `gh pr merge` («Merge Without Review»).

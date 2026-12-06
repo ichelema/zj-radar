@@ -1,0 +1,113 @@
+# Lezioni
+
+Insidie emerse dalle issue, test ed e2e, review, strumenti della sessione e scelte di design chiuse. I fatti su Zellij
+sono in [zellij.md](zellij.md).
+
+## Codice del plugin
+
+- Righe che crescono (ICH-657): aggiungere righe idle a una card o a un albero rompe ogni punto che taglia righe dal
+  fondo (limite di 6, compressione di una card urgente, budget condiviso fra peer). Quando le righe idle crescono,
+  controlla che a cedere siano loro.
+- `Sessions::badge()` gira a ogni evento (dentro `current_render_key`): `merge` è un percorso caldo, niente lavoro
+  O(n²) lì.
+- Un repaint parte da `RadarChange.render`; la `RenderKey` può solo scartare un frame identico. Un input nuovo che
+  cambia il disegno (per esempio un colore) va in tutti e due (ICH-623).
+- `PaneDisplay::Untracked` porta il titolo nelle righe: un cambio di titolo di un pane non tracciato ridisegna la rail.
+- Lockstep: `rail.ansi.lines().count()` non è un controllo, perché non conta una riga finale vuota. Usa
+  `rail.line_count()` e `rail.targets`.
+- Ordine del badge: dopo un cambio d'ordine, le fixture fatte a mano con la corrente in cima (`render_with_badge`,
+  matrici di `render/tests.rs`) testano in silenzio la riga sbagliata. Nei test runtime il peer si chiama `zeta` per
+  restare sotto `work` (ICH-525).
+- `naming_tab_id` si risolve una volta: per «su che tab sta il rail ora» usa `own_tab_position` più
+  `RadarState::tab_id_at` (ICH-476).
+- Bootstrap della cwd (ICH-445): i test in `radar_state/tests.rs` chiamano `own_tab(&mut radar, 0)`, altrimenti
+  `cwd_bootstrap` è vuoto. `own_plugin_tab_changed` gira prima di `radar.panes_changed` nello stesso `PaneUpdate`.
+- TabNamer: un rename mandato è «in volo» finché `tab.name` resta quello visto all'invio; solo un rename identico viene
+  saltato. Dopo l'eco il nome applicato resta «giustificato»: i test unitari non lo vedono se non rifanno
+  `tabs_changed` con il nome nuovo.
+- Il badge senza `reported` (che esclude Idle) disegnerebbe righe vuote `○ ⦿` nell'albero dei peer (ICH-443).
+- `kind_for_app` ricade su `Kind::from_source`: `app=build` e `app=server` mappano ancora a quei kind.
+- `Status::ALL`, `Kind::ALL`, `TaskState::ALL`, `TaskState::is_ended` e `TrackedObservation::command` sono
+  `#[cfg(test)]`; i tipi `SessionSummary*` derivano `Deserialize` solo nei test. Un uso in produzione toglie il
+  `cfg(test)`.
+- Nei nomi nuovi evita «presence»: il controllo `rg` della migrazione la cerca (case-sensitive).
+- Pagine legate ai test, oltre alla tabella welded di `CONTRIBUTING.md`: titoli citati dal codice o dalla CLI
+  (`design.md` «Why not SessionUpdate», `activity-model.md` «## 3. The state × class presentation matrix»,
+  `install.md` «## Upgrading from a release with agent adapters», `producers.md` «## Writing your own producer»).
+  `scripts/funnel.sh` rispecchia solo i 3 comandi del quick start del README.
+
+## Test ed e2e
+
+- Un test e2e che digita un `printf` per record non riproduce il ritardo dei record figli: il comando cambia il titolo
+  e il titolo manda già `PaneUpdate`. Riproduci con un solo processo che emette root, sleep, figlio, sleep, clear.
+- Nei test e2e cerca le righe per glifo (per esempio `✓`), non per testo intero: Zellij tronca il testo di attention.
+  Il test e2e del cross-session usa il glifo `'◆'` scritto a mano: un cambio del glifo si vede solo in e2e.
+- e2e instabile (ICH-471): con lo stesso binario, fallimenti rari in cui il primo OSC 7501 scritto nella shell appena
+  aperta non arriva entro il timeout. Sospetto: `emit_program_status` dorme 500 ms fissi senza aspettare la shell.
+- Nel test del tab aperto in modalità mini, il tab mai visitato segue il toggle con 1–2 s di ritardo: non
+  cronometrarlo.
+- Config KDL dell'e2e: `bind "…" { MessagePlugin {…} }` su una riga non si legge, scrivila su più righe.
+- Prova a due client: `ZellijSession::attach_client` più `append_config`; wasm vecchio con `ZJR_E2E_PLUGIN_WASM`.
+- Test di `run` con uno `zellij` finto (`crates/cli/tests/cli_run.rs::sandboxed`): PATH = solo la cartella del finto;
+  `ZJ_RADAR_WASM` punta a un wasm finto; `assert_cmd` mette stdin in pipe, quindi il prompt di consenso non si apre.
+- Test con shell vere: ambiente e cronologia isolati (ICH-471). `false` seguito da `exit` fa uscire la shell con 1: usa
+  `exit 0`. Una shell interattiva che legge da una pipe esegue PS0, PROMPT_COMMAND, preexec e precmd: basta per
+  provare gli hook senza Zellij. portable-pty 0.8.1 mette sempre in `SHELL` la shell di passwd.
+- Un test basato su `0o555` fallisce da root: per far fallire `backup_then_write` occupa il path `.bak` con una
+  directory.
+
+## Review
+
+- Il reviewer subagente non riesce a cancellare `.review-tmp/` (il sandbox mette in coda il suo `rm -rf`): la pulizia
+  la fa l'orchestratore, con path assoluti. `.review-tmp/` è in `.git/info/exclude`, così `git worktree remove`
+  riesce anche se la cartella resta. Meglio ancora: indica nel brief una cartella dello scratchpad.
+- Il reviewer GPT non lancia l'e2e (l'harness crea i socket in `/tmp`).
+- `litellm-bridge:reviewer` può uscire subito senza report (30 s, 0 tool): rilancia una volta con `trinity:reviewer`.
+- Un reviewer in background sopravvive alla chiusura della sessione: si riprende con SendMessage all'agent id, che
+  riusa il worktree di review (ICH-656).
+- La sessione che implementa non si recensisce da sola: la review va a un subagente.
+
+## Strumenti e sessione
+
+- `gh repo view` in questo clone risolve `marktoda/zj-radar`. Lo script `workflow-metrics` di `5_remove-worktree` usa
+  `gh repo view` e ignora `GH_REPO`: con la PR #29 ha registrato la PR di upstream con lo stesso numero. I record
+  delle PR #32 e #33 sono giusti; se un record nuovo ha un altro `repo`, esegui
+  `( cd <repo> && gh repo set-default ichelema/zj-radar )`, rilancia lo script, poi `gh repo set-default --unset`.
+- In zsh una variabile con più parole non si divide: `L="python3 …/linear.py"; $L mutation …` dà «command not found»,
+  `env $ENV cmd` passa una sola parola, `for id in $ids` non divide per righe (usa `while IFS= read -r`). Scrivi i
+  comandi per intero o usa un array.
+- `rg -g '!glob'` fallisce in questa shell: filtra con `grep -v`.
+- `sed` con `&` nella sostituzione inserisce la stringa trovata: per le mutazioni dei test usa uno script in un file.
+  Un backup fatto dopo un sed fallito è già corrotto.
+- Spostando codice sopra una funzione con il tool Edit, la prima riga del suo doc comment può finire sulla funzione
+  nuova: rileggi le righe `///` sopra il punto d'inserimento.
+- Il sandbox «Blast Radius» mette in coda per l'utente i comandi con `rm -rf` (anche dei worker e su cartelle dello
+  scratchpad), `rm` di più file e il push che cancella un branch remoto: non rilanciarli, aspetta la risposta. Per i
+  file tracciati usa `git rm`; per le prove crea cartelle nuove.
+- Una sessione isolata in un worktree rifiuta heredoc e comandi `git` composti («too complex to verify»): un comando
+  git per chiamata, file JSON per Linear scritti con Write.
+- Un `Write` che fallisce dentro un batch di tool non ferma un `gh pr edit` nello stesso batch: la PR riceve il corpo
+  vecchio.
+- La skill `trinity:linear` lanciata con Skill gira come agente in background con i soli argomenti: mandale il brief
+  completo con SendMessage, oppure usa direttamente `linear.py`. Il classificatore le ha bloccato `issueRelationCreate`.
+- `fc -W` dal prompt `!` di Claude Code non scrive niente: va scritto in una zsh interattiva.
+
+## Scelte di design chiuse
+
+- Stato degli agenti solo dall'attention nativa di Zellij (OSC 7501, OSC 133): niente pipe `status.v1`, presence file,
+  hook o adapter (migrazione ICH-418).
+- ICH-477: non si fa (piano.md, «Non da fare»).
+- ICH-491: per i comandi falliti in una shell senza OSC 133 la strada è `zj-radar setup shell [bash|zsh]`, niente
+  codice nel plugin; l'opzione «solo doc» è scartata. Il porting di upstream 65b52cc è scartato.
+- ICH-476: un verbo `cmd.v1` gira solo sul rail del tab attivo del suo client (terza eccezione push-driven); il doppio
+  salto con un altro client sul tab di destinazione è un limite noto (ICH-479).
+- ICH-522: nessuna diagnostica se `zellij` manca nel PATH del server.
+- ICH-525: le heading prima della corrente che non entrano si nascondono quanto basta a mettere `•` sull'ultima riga.
+- ICH-623: tutti i colori dal tema Zellij attivo, di default (non opt-in), nessuna guardia di contrasto, Working giallo
+  e Success verde, nessun e2e nuovo. Contrasto basso di Working con temi chiari accettato.
+- ICH-627: bordo `│` della rail con chiave `border` (`right` di default, `left`, `none`); mini rail `size=5`.
+- ICH-648: con `session_tree true` i peer partono compressi e la corrente espansa; stato di fold condiviso con i verbi
+  interni `session-expand`/`session-collapse` che portano l'ora del click.
+- ICH-656 e ICH-657: ogni pane terminale ha una riga, sempre attiva (niente opzione `all_panes`); un pane senza stato è
+  una riga idle `○ ⦿ <titolo>` di tipo `Other`; la striscia `+N idle` resta invariata; i plugin sono esclusi.
+- Lingua di Linear, PR e commit: regola 2 di [regole.md](regole.md).

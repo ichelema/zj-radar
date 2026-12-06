@@ -1,0 +1,46 @@
+# Punti aperti
+
+Seguiti possibili, finding lasciati aperti e difetti sospetti che non sono issue. Quando un punto diventa una issue o
+si chiude, rimuovi la sua voce. Una issue nuova parte solo con la conferma dell'utente (regola 10).
+
+## Seguiti delle issue
+
+- **ICH-657**: e2e non rilanciato dopo i fix della review. Un pane di un tab ripiegato in `+N idle` fa ancora repaint
+  al cambio di titolo (limite accettato). I titoli dei peer restano vecchi fino all'anteprima successiva: un pane
+  chiuso resta come riga idle fantasma. Con molti tab idle la rail può ripiegarli tutti in `+N idle` anche se prima
+  entravano. I pane soppressi (edit dello scrollback) compaiono in locale ma non nell'anteprima dei peer.
+- **ICH-656**: e2e del ripiego sul titolo; titolo con `✳` doppio (mark del tipo più glifo di Claude nel titolo).
+- **ICH-649**: test del reveal da manifest (`manifest_reveals`) e della rail senza grant; e2e del click su un tab idle
+  del peer; un tab chiuso nel peer resta visibile fino all'espansione o al reveal successivo (limite documentato).
+- **ICH-648**: e2e del fold fra rail; stato di fold per i tab nuovi (un tab nuovo dopo il click parte dai default);
+  due click nello stesso millisecondo da rail diverse.
+- **ICH-623**: `demo/banner.sh` usa ANSI-16 fissi per la legenda (l'utente: non serve); e2e dark/light escluso
+  dall'utente.
+- **ICH-524**: `has_rail` vero anche per un pane radar `file:` solo floating (LOW lasciato aperto). Due definizioni di
+  «ha un mini»: `add_mini` per adiacenza, il conteggio per tab; con `rail, children, mini` in una regione marker
+  `add_mini` aggiunge un secondo mini.
+- **ICH-523**: nessuna diagnostica per un KDL non analizzabile (LOW lasciato aperto).
+- **ICH-522**: corsa residua rara su `permissions.kdl`; un mini ricaricato sul posto resta senza segnale fino a un tab
+  nuovo.
+- **ICH-494**: stato mini condiviso per i tab nuovi; verbi espliciti `sidebar-mini`/`sidebar-full`.
+- **ICH-491**: fish (`conf.d`), marker indentati non riconosciuti, release con `setup shell`.
+- **ICH-437**: `run` avvisa del prompt pendente solo nel run che scrive il grant; `session_is_live` conta anche le
+  sessioni EXITED resuscitabili.
+
+## Difetti sospetti
+
+- In una sessione senza grant con più tab, il full rail di un tab non visitato trattiene ogni pipe CLI finché non si
+  risponde anche lì (controllato dal vivo, preesistente, vale anche con un solo rail).
+- Con `session_tree true` le card locali scendono quando crescono gli alberi dei peer che ordinano prima (punto di
+  prodotto).
+- Il test CLI `checksum_mismatch_refuses_to_install_the_wasm` fallisce se `TMPDIR` sta sotto un path che contiene
+  `zj_radar`.
+- `run_print_cmd_emits_session_scoped_zellij_invocation` (`cli_run.rs`) non isola PATH né `XDG_CACHE_HOME`: chiama il
+  vero `zellij list-sessions` e legge il vero `permissions.kdl` (sola lettura).
+- `BgTasks.waiting` è sempre false in produzione: solo i test di render lo mettono a true.
+
+## Fuori dal repository
+
+- PR upstream per il branch Zellij `fix/serialize-collapsed-pane-neighbors` (salvataggio in modalità mini): non
+  aperta.
+- Keybind `sidebar-toggle` nei dotfiles dell'utente: solo su richiesta.
