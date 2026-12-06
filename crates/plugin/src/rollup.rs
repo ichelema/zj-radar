@@ -231,8 +231,8 @@ pub(crate) struct ProgressCounts {
 
 /// Most pane lines a tab renders before folding the remainder into a single
 /// `+N more` line — the ⟦D6⟧ cap (rail-reference.md: high on purpose, so the
-/// common case never folds). `roll_up` keeps the titles of the panes past it
-/// out of the rows, so their retitles repaint nothing.
+/// common case never folds). `roll_up` picks which panes draw and keeps the
+/// titles of the folded ones out of the rows, so their retitles repaint nothing.
 pub(crate) const MAX_PANE_LINES: usize = 6;
 
 /// Roll a tab's panes up into a single `TabDisplay`.
@@ -244,6 +244,10 @@ pub(crate) const MAX_PANE_LINES: usize = 6;
 /// untracked pane, labelled by its title, and does not count toward
 /// `done/total`. `pending` is counted whenever an observation reports
 /// `Pending`, active or not.
+///
+/// Past `MAX_PANE_LINES`, the panes with a live status draw first, then the
+/// rest fill the cap, each group in position order; `panes` lists the drawn
+/// ones first (in position order), then the folded ones.
 pub(crate) fn roll_up<'a>(
     panes: &[TerminalPane],
     resolve: impl Fn(u32) -> Option<&'a TrackedObservation>,
@@ -256,9 +260,22 @@ pub(crate) fn roll_up<'a>(
     let mut remote = false;
     let mut pane_displays = Vec::with_capacity(panes.len());
 
+    let live: Vec<bool> =
+        panes.iter().map(|p| resolve(p.id).is_some_and(|s| s.ever_active && s.status != Status::Idle)).collect();
+    let mut shown = vec![false; panes.len()];
+    let mut room = MAX_PANE_LINES;
+    for want_live in [true, false] {
+        for (i, _) in live.iter().enumerate().filter(|&(_, &l)| l == want_live) {
+            if room > 0 {
+                shown[i] = true;
+                room -= 1;
+            }
+        }
+    }
+
     for (i, pane) in panes.iter().enumerate() {
-        // A pane past the cap never draws, so its title stays out of the rows.
-        let title = if i < MAX_PANE_LINES { pane.title.as_str() } else { "" };
+        // A folded pane never draws, so its title stays out of the rows.
+        let title = if shown[i] { pane.title.as_str() } else { "" };
         let Some(s) = resolve(pane.id) else {
             pane_displays.push(PaneDisplay::untracked(pane.id, title));
             continue;
@@ -315,16 +332,20 @@ pub(crate) fn roll_up<'a>(
     }
 
     // An idle agent line with nothing to say borrows its pane's title, as the
-    // peer tree does (`PeerSession::summary`). Past the cap the line never
-    // draws, so the title stays out of the rows there. The observation keeps
-    // its empty msg, so the ledger never records the title.
-    for (display, pane) in pane_displays.iter_mut().zip(panes).take(MAX_PANE_LINES) {
+    // peer tree does (`PeerSession::summary`). A folded line never draws, so
+    // the title stays out of the rows there. The observation keeps its empty
+    // msg, so the ledger never records the title.
+    for ((display, pane), _) in pane_displays.iter_mut().zip(panes).zip(&shown).filter(|(_, &s)| s) {
         if let PaneDisplay::Tracked { origin: ObservationOrigin::Program, status: Status::Idle, msg, .. } = display {
             if msg.is_empty() {
                 msg.clone_from(&pane.title);
             }
         }
     }
+
+    // The drawn panes first, so the renderer's first `MAX_PANE_LINES` are them.
+    let (drawn, folded): (Vec<_>, Vec<_>) = pane_displays.into_iter().zip(shown).partition(|&(_, s)| s);
+    let pane_displays = drawn.into_iter().chain(folded).map(|(display, _)| display).collect();
 
     TabDisplay {
         status: best.as_ref().map_or(Status::Idle, |d| d.status),
