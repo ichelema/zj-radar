@@ -6,8 +6,12 @@ Todo, una alla volta, con il workflow di [CLAUDE.md](../CLAUDE.md).
 
 ## Ordine dei lavori
 
-Al 2026-12-06, dopo ICH-657, nessuna issue è in coda. Per la prossima, cerca con l'utente fra le issue Todo e Backlog
-del progetto che non sono in Blocked. I seguiti possibili non aperti come issue sono in [punti-aperti.md](punti-aperti.md).
+| Ordine | Issue | Cosa |
+| --- | --- | --- |
+| 1 | ICH-660 | Rimuovi il ledger `─ earlier ─`, l'opzione `ledger` e il codice collegato (scelta dell'utente del 2026-12-06) |
+
+Dopo la coda, cerca con l'utente fra le issue Todo e Backlog del progetto che non sono in Blocked. I seguiti possibili
+non aperti come issue sono in [punti-aperti.md](punti-aperti.md).
 
 ## Da chiudere
 
