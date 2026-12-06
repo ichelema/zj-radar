@@ -67,7 +67,8 @@ needs-you and carry the `✓` gesture, and only command-origin rows carry an
 exit code.
 
 There is no class for interactive programs. Zellij never lists an editor,
-pager, or REPL as working, so it never reaches the rail (§4).
+pager, or REPL as working, so its pane shows only as a muted idle row with
+its title (§3), never with a spinner (§4).
 
 ## 3. The state × class presentation matrix
 

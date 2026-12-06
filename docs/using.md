@@ -100,8 +100,9 @@ needs you shows how long it has waited (`· 4m`), and a shell command or other
 non-agent program shows how long it has run. Both are whole minutes, from one
 minute up, frozen at `1h+`.
 
-**Overflow.** When tabs outnumber the lines available, trailing idle tabs fold
-into a `+N idle ▾` strip and the header count gains `▲`.
+**Overflow.** When the cards (tab rows plus their pane rows) need more lines
+than the rail has, the idle tabs fold into a `+N idle ▾` strip and the header
+count gains `▲`. A card squeezed further drops its idle pane rows first.
 
 **Footer.** With two or more spare lines the rail pins a rule and a tally to the
 bottom: `N working`, plus `· M need you` when M is nonzero. With

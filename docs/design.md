@@ -203,8 +203,11 @@ pane → tab map. `rollup::roll_up` aggregates:
 - **Every pane has a line (ICH-657):** a pane with no observation, or one
   never active, becomes `PaneDisplay::Untracked`, drawn as an idle `Other`
   line labelled by its title. The renderer draws one line per pane up to
-  `rollup::MAX_PANE_LINES`, then `+N more`; a tab's lone pane with a live
-  status and nothing to say is the one pane left without a line.
+  `rollup::MAX_PANE_LINES`, then `+N more`; past the cap `roll_up` lets the
+  panes with a live status draw first and lists the drawn panes first. A
+  card the height planner squeezes drops its idle pane lines first. A tab's
+  lone pane with a live status and nothing to say is the one pane left
+  without a line.
 - **Idle title fallback:** an Idle `Program` line with an empty message shows
   the pane title, as a peer's tree does (§10). The title goes into the
   `PaneDisplay` only, never into the observation, so the ledger and the
@@ -795,9 +798,10 @@ above that heading; peers that sort after it follow the cards and the idle
 strip. Each peer's heading carries its tree. Peer rows are the lowest-priority lines on the rail:
 they get only the height left after the planned cards and the bottom region
 (footer, plus the ledger when present), so a large peer can never fold a local
-tab or push the ledger off. Under a cut, a peer tree drops its idle lines
-first, from the last: idle pane lines, then the lines of all-idle tabs, so a
-pane waiting on the user stays
+tab or push the ledger off. The live lines of later peers are held back
+before an earlier peer takes its share (`peer_live_lines`). Under a cut, a
+peer tree drops its idle lines first, from the last: idle pane lines, then
+the lines of all-idle tabs, so a pane waiting on the user stays
 (`render_peer_children`).
 
 **Folds (`session_tree` on).** Every heading starts with a one-cell
