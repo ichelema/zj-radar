@@ -199,6 +199,14 @@ pane → tab map. `rollup::roll_up` aggregates:
   then the most recent change wins.
 - **Focused pane:** `TabDisplay::focused_pane` is render-only. It paints the
   active tab's focused pane line on a brighter surface and feeds nothing else.
+- **Idle title fallback:** in a multi-pane tab (`rollup::is_multi_pane`, the
+  renderer's own rule), an Idle `Program` line with an empty message shows the
+  pane title, as a peer's tree does (§10). The title goes into the
+  `PaneDisplay` only, never into the observation, so the ledger and the
+  primary detail never see it. A lone idle pane earns no line, so its title
+  stays out of the rows: Claude retitles its terminal often, and the rows-diff
+  render gate (§7) then sees no change and skips the repaint. Idle only, because a
+  working agent animates its title.
 
 A pane gone from the manifest loses its observation at once. If it showed a
 completion, the ledger files it under the tab it was last seen in (§9).
