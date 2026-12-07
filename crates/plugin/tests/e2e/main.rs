@@ -1017,6 +1017,49 @@ fn background_created_session_rails_get_their_grant() {
     assert!(two_live, "tab two's rail must leave the needs-permission face;\nsidebar:\n{rail}");
 }
 
+/// ICH-670: with the grant cached, a client's rails wait only for Zellij to
+/// answer from its cache, and a mini first waits for its `grant-ready`. The
+/// rail used to paint its needs-permission face in that window, a false alarm
+/// on every attach and session switch: a second client attaching to a session
+/// with mini rails drew it. Neither client may: the PTY buffer keeps every
+/// frame, so a single flashed frame fails the test.
+#[test]
+#[ignore = "e2e: requires zellij + built wasm; run via `just test-e2e`"]
+fn a_client_with_the_grant_cached_never_sees_needs_permission() {
+    let wasm = plugin_wasm_path();
+    assert!(
+        wasm.exists(),
+        "Plugin wasm not found at {wasm:?}. Build it:\n  cargo build --release --target wasm32-wasip1 -p zj-radar-plugin"
+    );
+    let a = ZellijSession::start(
+        &format!("zjr_flash_{}", std::process::id()),
+        &mini_rail_tabs_layout(&wasm),
+        &wasm,
+        pre_grant_permissions(&wasm),
+    );
+    let wait = Duration::from_secs(10);
+    let live = |s: &ZellijSession| {
+        let rail = sidebar_region(&s.screen(), 32);
+        rail.contains("one") && rail.contains("two")
+    };
+
+    assert!(a.wait_until(wait, live), "the first client's rail never came up:\n{}", sidebar_region(&a.screen(), 32));
+    assert!(a.wait_until(wait, |s| ready_minis(s) == 2), "the mini rails never named their panes: {:?}", a.panes());
+    // Declared after `a`, so it drops first; `a` owns the isolated root.
+    let other = a.attach_client();
+    assert!(
+        other.wait_until(wait, live),
+        "the second client's rail never came up:\n{}",
+        sidebar_region(&other.screen(), 32)
+    );
+    // The flash would come before the minis' grants: past the last wait (2.1 s).
+    std::thread::sleep(Duration::from_secs(5));
+    for (who, client) in [("first", &a), ("second", &other)] {
+        assert!(!client.pty_text().contains("needs permission"), "the {who} client saw the needs-permission face");
+    }
+    eprintln!("[e2e] PASS: no client saw needs-permission with the grant cached");
+}
+
 /// Regression pin: the rail paints every column of its pane, not just most of
 /// it. Reported live (ghostty): the focused card's bright background band
 /// appeared to stop 1-2 columns short of the rail pane's right edge. Reading

@@ -670,7 +670,8 @@ fn header_lines(header: bool, density: Density, has_content: bool) -> usize {
 /// Push one full-width, click-inert line (`role`-colored, clamped to `w`) into a
 /// targetless panel face. The truncation acts on the visible text, never the SGR
 /// codes (color is purely additive), so the panel honors the same width
-/// discipline as the rail. Shared by `onboarding` and `needs_permission`.
+/// discipline as the rail. Shared by `onboarding`, `awaiting_permission` and
+/// `needs_permission`.
 fn push_panel_line(out: &mut String, role: &str, text: &str, w: usize) {
     out.push_str(&format!("{}\n", Seg::new(role, truncate(text, w))));
 }
@@ -692,10 +693,23 @@ pub fn onboarding(opts: &RenderOpts) -> RenderedRail {
     RenderedRail::from_ansi_without_targets(&out, opts.height)
 }
 
-/// Rail face shown when permission has NOT been granted. Distinct from
-/// `onboarding` (which is the granted-but-idle face) so a blocked install is
-/// never mistaken for a working one. The hint is true for every install:
-/// Zellij binds its own prompt to a rail pane, so focus it and answer.
+/// Rail face while the grant may still be on its way: the header alone, the
+/// top of `needs_permission`. A grant Zellij answers from its cache lands in
+/// a moment, and the warning in that moment was a false alarm (ICH-670).
+pub fn awaiting_permission(opts: &RenderOpts) -> RenderedRail {
+    let w = opts.width;
+    let mut out = String::new();
+    let accent = opts.hues.sgr(Role::Accent);
+    push_panel_line(&mut out, accent, " RADAR", w);
+    push_panel_line(&mut out, accent, &"═".repeat(w), w);
+    RenderedRail::from_ansi_without_targets(&out, opts.height)
+}
+
+/// Rail face shown when permission is denied, or a request went unanswered.
+/// Distinct from `onboarding` (which is the granted-but-idle face) so a
+/// blocked install is never mistaken for a working one. The hint is true for
+/// every install: Zellij binds its own prompt to a rail pane, so focus it and
+/// answer.
 pub fn needs_permission(opts: &RenderOpts) -> RenderedRail {
     let w = opts.width;
     let mut out = String::new();

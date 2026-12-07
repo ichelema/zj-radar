@@ -113,7 +113,8 @@ pub(crate) enum PermissionState {
     #[default]
     Unprompted,
     /// Our request is in flight; the pane is selectable and each tick
-    /// repaints the needs-permission face until Zellij answers.
+    /// repaints the rail until Zellij answers (see
+    /// `PluginRuntime::shows_needs_permission`).
     Requesting,
     /// Terminal: Zellij (or the user) answered.
     Resolved { granted: bool },
@@ -133,8 +134,8 @@ impl PermissionState {
     }
 
     /// True only while our request is in flight: the tick repaints the
-    /// needs-permission face, holds Fast cadence, and keeps the pane
-    /// selectable (the user must be able to reach Zellij's y/n prompt).
+    /// rail, holds Fast cadence, and keeps the pane selectable (the user must
+    /// be able to reach Zellij's y/n prompt).
     pub(crate) fn is_requesting(&self) -> bool {
         matches!(self, PermissionState::Requesting)
     }
@@ -681,7 +682,8 @@ impl PluginRuntime {
         }
         // Pre-grant Zellij withholds the state events that would otherwise
         // trigger a paint (they need ReadApplicationState), so this timer is
-        // the only thing that gets the needs_permission screen onto the rail.
+        // the only thing that gets the needs_permission screen onto the rail
+        // once the request is overdue (`shows_needs_permission`).
         self.arm_timer_if_needed(self.last_now_epoch_s, &mut effects);
         // Load always declares the sidebar's selectability — and before any
         // manifest it can only be *selectable*: going passive here is what
@@ -887,8 +889,9 @@ impl PluginRuntime {
                 self.ask(&mut effects);
             }
         }
-        // Capture before re-arming: an in-flight permission request must repaint
-        // the needs_permission screen each tick until the user answers.
+        // Capture before re-arming: an in-flight permission request repaints
+        // each tick until the user answers, so the needs_permission screen
+        // shows on the tick its first repeat goes out.
         let awaiting_permission = self.permission.is_requesting();
         let render = awaiting_permission
             || self.timer_should_continue()
@@ -1595,8 +1598,10 @@ impl PluginRuntime {
         // compares `current_render_key` against it).
         self.last_render_key =
             Some((tabrows.clone(), opts.badge.clone(), self.theme.clone(), opts.hues.clone(), opts.mode));
-        let (rail, painted) = if !self.permission.granted() {
+        let (rail, painted) = if self.shows_needs_permission() {
             (render::needs_permission(&opts), false)
+        } else if !self.permission.granted() {
+            (render::awaiting_permission(&opts), false)
         } else if tabrows.is_empty() && !opts.shows_peer_tree() {
             (render::onboarding(&opts), false)
         } else {
@@ -1606,6 +1611,16 @@ impl PluginRuntime {
         let ansi = rail.ansi.clone();
         self.last_rendered = rail;
         ansi
+    }
+
+    /// Whether the rail asks the user to act on the grant: at once on a
+    /// denial, and for a request in flight only once its first repeat went
+    /// out (`PERMISSION_RETRY_TICKS`), which means its answer was lost. A
+    /// grant Zellij answers from its cache lands before that, so an attach or
+    /// a session switch shows no warning (ICH-670). A mini that has not asked
+    /// yet (`Unprompted`) has nothing to answer and never warns.
+    fn shows_needs_permission(&self) -> bool {
+        self.permission.denied() || (self.permission.is_requesting() && self.permission_retries > 0)
     }
 
     /// Test-only: this session's natural content height at `cols` — enough to

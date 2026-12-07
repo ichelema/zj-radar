@@ -75,7 +75,7 @@ fn load_requests_permission() {
         Outcome {
             render: false,
             // SetTimeout keeps a paint trigger alive so the needs_permission
-            // screen reaches the rail before the user grants (pre-grant
+            // screen reaches the rail once the request is overdue (pre-grant
             // Zellij sends no state events to trigger a render).
             effects: vec![Effect::RequestPermission, Effect::SetTimeout(Cadence::Fast), Effect::SetSelectable(true),],
         }
@@ -102,27 +102,86 @@ fn denied_rail_with_running_work_stops_ticking() {
     );
 }
 
+/// Whether a paint now shows the needs-permission warning. 32 columns, so the
+/// warning line is readable on a mini too: which face shows does not depend
+/// on the width.
+fn warns(rt: &mut PluginRuntime) -> bool {
+    rt.render(24, 32).contains("needs permission")
+}
+
+/// ICH-670: a grant Zellij answers from its cache arrives while the request
+/// is in flight, so until then the rail shows its bare header. A request still
+/// unanswered at its first repeat (`PERMISSION_RETRY_TICKS`) was lost, and the
+/// user must act (ICH-440). Pre-grant Zellij delivers no state events (they
+/// need ReadApplicationState), so the load-armed tick is what repaints the
+/// rail once the warning is due.
 #[test]
-fn rail_paints_needs_permission_while_request_in_flight() {
-    // Pre-grant, Zellij delivers no state events (they need
-    // ReadApplicationState), so without the load-armed timer the
-    // needs_permission screen never gets a render trigger and the rail sits
-    // blank — the bug this guards.
+fn a_request_in_flight_shows_needs_permission_only_from_its_first_repeat() {
     let mut runtime = PluginRuntime::default();
     let _ = runtime.load(config());
+    let face = runtime.render(24, 32);
+    assert!(face.contains("RADAR") && !face.contains("needs permission"), "the bare header at once:\n{face}");
 
-    // The tick repaints while still awaiting the user's y/n, with no agent
-    // work to report.
-    let tick = runtime.timer_fast();
-    assert!(tick.render, "rail repaints needs_permission while its request is in-flight",);
-    assert!(!runtime.permission.granted());
+    let first_repeat = u64::from(PERMISSION_RETRY_TICKS[0]);
+    for tick in 1..first_repeat {
+        assert!(runtime.timer(1.0, tick).render, "each tick repaints while the request is in flight");
+        assert!(!warns(&mut runtime), "no warning before the first repeat (tick {tick})");
+    }
+    let repeat = runtime.timer(1.0, first_repeat);
+    assert!(repeat.effects.contains(&Effect::RequestPermission), "setup: the first repeat goes out");
+    assert!(repeat.render, "the tick that crosses the threshold repaints");
+    assert!(warns(&mut runtime), "a request unanswered at its first repeat was lost: the user must act");
+    let _ = runtime.timer(1.0, first_repeat + 1);
+    assert!(warns(&mut runtime), "the repeat restarts its own clock, not the warning");
 
     // Once the user answers, the heartbeat stops: a granted, idle rail must
     // not spin a timer forever.
     let _ = runtime.permission_result(true);
+    assert!(!warns(&mut runtime));
     let after = runtime.timer_fast();
     assert!(!after.render, "granted idle rail must not keep repainting");
     assert!(!after.effects.contains(&Effect::SetTimeout(Cadence::Fast)));
+}
+
+/// ICH-670: with the grant cached, a new client's rails (an attach, a session
+/// switch) wait only for Zellij's answer: the full rail from `load`, the mini
+/// from `load` through its `grant-ready` wait to its own request. Neither
+/// shows the warning on the way.
+#[test]
+fn a_grant_answered_from_the_cache_never_shows_needs_permission() {
+    let mut full = runtime_with_config(config());
+    let _ = full.load(config());
+    assert!(!warns(&mut full), "full rail, request in flight");
+    let _ = full.permission_result(true);
+    assert!(!warns(&mut full), "full rail, granted");
+
+    let mut mini = runtime_with_config(mini_config());
+    let _ = mini.load(mini_config());
+    assert_eq!(mini.permission, PermissionState::Unprompted, "setup: a mini does not ask at load");
+    assert!(!warns(&mut mini), "mini before grant-ready: it has not asked, there is no prompt to answer");
+    let _ = mini.control_pipe("grant-ready");
+    assert!(!warns(&mut mini), "mini in its grant-ready wait");
+    let _ = mini.timer(0.9, 0);
+    assert!(mini.permission.is_requesting(), "setup: the wait's fire asks");
+    assert!(!warns(&mut mini), "mini, request in flight");
+    let _ = mini.permission_result(true);
+    assert!(!warns(&mut mini), "mini, granted");
+}
+
+/// A denial is final: the warning shows at once, on a full rail and on a mini.
+#[test]
+fn a_denied_grant_shows_needs_permission_at_once() {
+    let mut full = runtime_with_config(config());
+    let _ = full.load(config());
+    let _ = full.permission_result(false);
+    assert!(warns(&mut full), "full rail, denied");
+
+    let mut mini = runtime_with_config(mini_config());
+    let _ = mini.load(mini_config());
+    let _ = mini.control_pipe("grant-ready");
+    let _ = mini.timer(0.9, 0);
+    let _ = mini.permission_result(false);
+    assert!(warns(&mut mini), "mini, denied");
 }
 
 #[test]
