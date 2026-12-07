@@ -961,7 +961,11 @@ fn ungranted_rail_is_enabled_by_its_own_prompt() {
     let pty = session.pty_text();
     assert!(pty.contains("Allow? (y/n)"), "an ungranted rail must prompt from its own pane");
     assert!(pty.contains("Read pane contents"), "the prompt must request ReadPaneContents");
+    // A live rail lists the shell's pane (`⦿`): a rail still waiting for its
+    // grant shows only its ` RADAR` header, which would pass the check below.
+    let live = session.wait_until(Duration::from_secs(10), |s| sidebar_region(&s.screen(), 32).contains('⦿'));
     let rail = sidebar_region(&session.screen(), 32);
+    assert!(live, "the answered prompt must bring the rail to life;\nsidebar:\n{rail}");
     eprintln!("[e2e] post-grant sidebar (32 cols):\n{rail}");
     assert!(!rail.contains("needs permission"), "the answered prompt must enable the rail;\nsidebar:\n{rail}");
 }
