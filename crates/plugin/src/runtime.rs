@@ -891,7 +891,7 @@ impl PluginRuntime {
         }
         // Capture before re-arming: an in-flight permission request repaints
         // each tick until the user answers, so the needs_permission screen
-        // shows on the tick its first repeat goes out.
+        // shows on the tick after its first repeat went out.
         let awaiting_permission = self.permission.is_requesting();
         let render = awaiting_permission
             || self.timer_should_continue()
@@ -1614,13 +1614,18 @@ impl PluginRuntime {
     }
 
     /// Whether the rail asks the user to act on the grant: at once on a
-    /// denial, and for a request in flight only once its first repeat went
-    /// out (`PERMISSION_RETRY_TICKS`), which means its answer was lost. A
-    /// grant Zellij answers from its cache lands before that, so an attach or
-    /// a session switch shows no warning (ICH-670). A mini that has not asked
-    /// yet (`Unprompted`) has nothing to answer and never warns.
+    /// denial, and for a request in flight only once its first repeat
+    /// (`PERMISSION_RETRY_TICKS`) is still unanswered a live tick later. The
+    /// repeat's own tick is too early: Zellij answers it from its cache in a
+    /// moment. Later repeats keep the warning (`ask` restarts
+    /// `requesting_ticks`). A grant Zellij answers from its cache lands before
+    /// any of this, so an attach or a session switch shows no warning
+    /// (ICH-670). A mini that has not asked yet (`Unprompted`) has nothing to
+    /// answer and never warns.
     fn shows_needs_permission(&self) -> bool {
-        self.permission.denied() || (self.permission.is_requesting() && self.permission_retries > 0)
+        let repeat_unanswered =
+            self.permission_retries > 1 || (self.permission_retries == 1 && self.requesting_ticks > 0);
+        self.permission.denied() || (self.permission.is_requesting() && repeat_unanswered)
     }
 
     /// Test-only: this session's natural content height at `cols` — enough to

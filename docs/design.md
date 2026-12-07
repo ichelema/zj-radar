@@ -304,9 +304,10 @@ in place); with a Zellij that writes the file atomically, none of this fires.
 moment, and a new client's mini first waits for `grant-ready`. Until then the
 rail shows ` RADAR` alone (`render::awaiting_permission`). It shows
 `⚠ needs permission` only once the user must act: at once on a denial, or when
-a request is still unanswered at its first repeat, 3 live ticks after it went
-out (ICH-670). A mini that has not asked yet has nothing to answer and stays on
-the header.
+a request's first repeat is still unanswered a live tick later, 4 live ticks
+after the request went out (ICH-670). The repeat's own tick is too early: Zellij
+answers it from its cache in a moment. A mini that has not asked yet has
+nothing to answer and stays on the header.
 
 **Selectability.** One level rule, `PluginRuntime::desired_selectable`: the
 rail pane is selectable while its own permission request is in flight

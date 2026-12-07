@@ -110,29 +110,31 @@ fn warns(rt: &mut PluginRuntime) -> bool {
 }
 
 /// ICH-670: a grant Zellij answers from its cache arrives while the request
-/// is in flight, so until then the rail shows its bare header. A request still
-/// unanswered at its first repeat (`PERMISSION_RETRY_TICKS`) was lost, and the
-/// user must act (ICH-440). Pre-grant Zellij delivers no state events (they
-/// need ReadApplicationState), so the load-armed tick is what repaints the
-/// rail once the warning is due.
+/// is in flight, so until then the rail shows its bare header. A first repeat
+/// (`PERMISSION_RETRY_TICKS`) still unanswered a live tick later means the
+/// answer was lost, and the user must act (ICH-440); a repeat answered from
+/// the cache never shows the warning. Pre-grant Zellij delivers no state
+/// events (they need ReadApplicationState), so the load-armed tick is what
+/// repaints the rail once the warning is due.
 #[test]
-fn a_request_in_flight_shows_needs_permission_only_from_its_first_repeat() {
+fn a_request_in_flight_shows_needs_permission_only_after_its_first_repeat() {
     let mut runtime = PluginRuntime::default();
     let _ = runtime.load(config());
     let face = runtime.render(24, 32);
     assert!(face.contains("RADAR") && !face.contains("needs permission"), "the bare header at once:\n{face}");
 
     let first_repeat = u64::from(PERMISSION_RETRY_TICKS[0]);
-    for tick in 1..first_repeat {
-        assert!(runtime.timer(1.0, tick).render, "each tick repaints while the request is in flight");
-        assert!(!warns(&mut runtime), "no warning before the first repeat (tick {tick})");
+    for tick in 1..=first_repeat {
+        let out = runtime.timer(1.0, tick);
+        assert!(out.render, "each tick repaints while the request is in flight");
+        assert_eq!(out.effects.contains(&Effect::RequestPermission), tick == first_repeat, "setup: repeat at {tick}?");
+        assert!(!warns(&mut runtime), "no warning up to the first repeat's own tick (tick {tick})");
     }
-    let repeat = runtime.timer(1.0, first_repeat);
-    assert!(repeat.effects.contains(&Effect::RequestPermission), "setup: the first repeat goes out");
-    assert!(repeat.render, "the tick that crosses the threshold repaints");
-    assert!(warns(&mut runtime), "a request unanswered at its first repeat was lost: the user must act");
-    let _ = runtime.timer(1.0, first_repeat + 1);
-    assert!(warns(&mut runtime), "the repeat restarts its own clock, not the warning");
+    let second_repeat = first_repeat + u64::from(PERMISSION_RETRY_TICKS[1]);
+    for tick in first_repeat + 1..=second_repeat + 1 {
+        assert!(runtime.timer(1.0, tick).render, "each tick repaints while the request is in flight");
+        assert!(warns(&mut runtime), "an unanswered repeat warns, past the next repeat too (tick {tick})");
+    }
 
     // Once the user answers, the heartbeat stops: a granted, idle rail must
     // not spin a timer forever.
@@ -141,6 +143,15 @@ fn a_request_in_flight_shows_needs_permission_only_from_its_first_repeat() {
     let after = runtime.timer_fast();
     assert!(!after.render, "granted idle rail must not keep repainting");
     assert!(!after.effects.contains(&Effect::SetTimeout(Cadence::Fast)));
+
+    // A repeat Zellij answers from its cache never warns.
+    let mut answered = PluginRuntime::default();
+    let _ = answered.load(config());
+    for tick in 1..=first_repeat {
+        let _ = answered.timer(1.0, tick);
+    }
+    let _ = answered.permission_result(true);
+    assert!(!warns(&mut answered), "a repeat answered from the cache");
 }
 
 /// ICH-670: with the grant cached, a new client's rails (an attach, a session
