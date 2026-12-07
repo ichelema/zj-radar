@@ -179,6 +179,24 @@ fn a_grant_answered_from_the_cache_never_shows_needs_permission() {
     assert!(!warns(&mut mini), "mini, granted");
 }
 
+/// A mini asks with its pane as `load` left it, collapsed: no manifest corrects
+/// that before its grant, though another client may have shown the pane. The
+/// tick its warning starts repaints anyway; the ticks before it do not.
+#[test]
+fn a_waiting_mini_repaints_on_the_tick_its_warning_starts() {
+    let mut mini = runtime_with_config(mini_config());
+    let _ = mini.load(mini_config());
+    let _ = mini.control_pipe("grant-ready");
+    let _ = mini.timer(0.9, 0);
+    assert!(mini.permission.is_requesting(), "setup: the wait's fire asks");
+    let first_repeat = u64::from(PERMISSION_RETRY_TICKS[0]);
+    for tick in 1..=first_repeat {
+        assert!(!mini.timer(1.0, tick).render, "a collapsed mini does not repaint its bare header (tick {tick})");
+    }
+    assert!(mini.timer(1.0, first_repeat + 1).render, "the warning's first tick repaints");
+    assert!(warns(&mut mini));
+}
+
 /// A denial is final: the warning shows at once, on a full rail and on a mini.
 #[test]
 fn a_denied_grant_shows_needs_permission_at_once() {

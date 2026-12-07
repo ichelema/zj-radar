@@ -882,6 +882,7 @@ impl PluginRuntime {
                 pane_id: attention_pane_id,
             });
         }
+        let warned = self.shows_needs_permission();
         if self.permission.is_requesting() {
             self.requesting_ticks += 1;
             if PERMISSION_RETRY_TICKS.get(self.permission_retries).is_some_and(|due| self.requesting_ticks >= *due) {
@@ -908,7 +909,12 @@ impl PluginRuntime {
             force_render: true,
             ..RadarChange::default()
         };
-        self.project(effects, change, now)
+        let mut outcome = self.project(effects, change, now);
+        // The tick the warning starts repaints past the visibility gate: before
+        // its grant a mini's `collapsed` is `load`'s blind guess (no manifest
+        // corrects it), and another client may have shown its pane.
+        outcome.render |= !warned && self.shows_needs_permission();
+        outcome
     }
 
     /// A frame-only fire: nothing changed but the spinner's frame, so skip
