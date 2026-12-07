@@ -48,7 +48,10 @@ Progetto, macchine, produzione, Zellij installato, GitHub, CI, Linear e Hindsigh
 - `/usr/bin/zellij` sul PC: `zellij-git 0.46.0.r3.gd9df94c` (AUR), che dice `zellij 0.47.0` ma è v0.46.0 più 3 commit
   (2026-12-05). Gli e2e locali girano su questo binario. Un aggiornamento di `zellij-git` sostituisce le build locali;
   `/usr/bin/zellij.bak` è una copia del 2026-11-14.
-- Clone di Zellij: `/mnt/data/Sviluppo/Progetti/Fork/20261114_zellij` (remote `upstream` = `zellij-org/zellij`).
+- Sulla VPS gli e2e girano su `/usr/local/bin/zellij` (build del fork del 2026-12-01, dice `zellij 0.47.0`): 33/33
+  con ICH-670. L'harness avvisa che si aspetta 0.46.x: è solo un avviso.
+- Clone di Zellij: `/mnt/data/Sviluppo/Progetti/Fork/20261112_zellij` (remote `origin` = `ichelema/zellij`, `upstream`
+  = `zellij-org/zellij`).
 - PR upstream dell'utente: zellij#5906 (fork `ichelema/zellij`, branch `fix/report-program-status-record-changes`,
   head `2b13473c`), riaperta il 2026-11-15 dopo la chiusura automatica (regola 5); il testo l'ha riscritto l'utente:
   per cambiarlo parti da quello pubblicato. zellij#5874 (branch `fix/no-frames-boundaries-viewport-offset`). Le due

@@ -39,6 +39,11 @@ sono in [zellij.md](zellij.md).
   `#[cfg(test)]`; i tipi `SessionSummary*` derivano `Deserialize` solo nei test. Un uso in produzione toglie il
   `cfg(test)`.
 - Nei nomi nuovi evita «presence»: il controllo `rg` della migrazione la cerca (case-sensitive).
+- Facce del permesso (ICH-670): `PluginRuntime::shows_needs_permission` sceglie fra `needs_permission` e
+  `awaiting_permission`. `ask()` azzera `requesting_ticks` a ogni ritentativo: uno stato che deve restare acceso
+  guarda anche `permission_retries`. Prima del grant `collapsed`/`hidden` di un mini sono la stima cieca del `load`
+  (nessun manifest li corregge): un ridisegno che deve arrivare a un pane forse mostrato da un altro client passa
+  sopra il filtro di `paints()` in `project`.
 - Pagine legate ai test, oltre alla tabella welded di `CONTRIBUTING.md`: titoli citati dal codice o dalla CLI
   (`design.md` «Why not SessionUpdate», `activity-model.md` «## 3. The state × class presentation matrix»,
   `install.md` «## Upgrading from a release with agent adapters», `producers.md` «## Writing your own producer»).
@@ -61,6 +66,14 @@ sono in [zellij.md](zellij.md).
   cronometrarlo.
 - Config KDL dell'e2e: `bind "…" { MessagePlugin {…} }` su una riga non si legge, scrivila su più righe.
 - Prova a due client: `ZellijSession::attach_client` più `append_config`; wasm vecchio con `ZJR_E2E_PLUGIN_WASM`.
+- Lampo di un fotogramma (ICH-670): `pty_text()` tiene tutto l'output del PTY, quindi un testo disegnato una volta
+  resta nel buffer. Il lampo di `needs permission` si vede solo con i mini (`mini_rail_tabs_layout`) e un secondo
+  client, e non a ogni run (wasm di prima del fix: 5 fallimenti su 7); due tab senza mini non lo mostrano. Il testo
+  di un mini a 3 colonne non si legge nel PTY.
+- Un controllo solo negativo («niente `needs permission`») non prova una rail viva: in attesa del grant la rail
+  mostra solo ` RADAR`. Aspetta anche una riga viva, per esempio il glifo `⦿` del pane della shell.
+- Nell'harness `zellij action toggle-session` non ha cambiato la sessione del client (ICH-670): un e2e di cambio
+  sessione deve passare da un'altra strada (il test di `session-next` usa `switch_session_with_focus`).
 - Test di `run` con uno `zellij` finto (`crates/cli/tests/cli_run.rs::sandboxed`): PATH = solo la cartella del finto;
   `ZJ_RADAR_WASM` punta a un wasm finto; `assert_cmd` mette stdin in pipe, quindi il prompt di consenso non si apre.
 - Test con shell vere: ambiente e cronologia isolati (ICH-471). `false` seguito da `exit` fa uscire la shell con 1: usa
@@ -116,6 +129,9 @@ sono in [zellij.md](zellij.md).
 - ICH-476: un verbo `cmd.v1` gira solo sul rail del tab attivo del suo client (terza eccezione push-driven); il doppio
   salto con un altro client sul tab di destinazione è un limite noto (ICH-479).
 - ICH-522: nessuna diagnostica se `zellij` manca nel PATH del server.
+- ICH-670: `⚠ needs permission` solo con il grant negato o con il primo ritentativo ancora senza risposta un tick vivo
+  dopo (4 tick vivi dalla richiesta); prima, la faccia `awaiting_permission` (` RADAR` più `═`). Un mini in
+  `Unprompted` resta sempre neutro: niente timer nuovo, che interferirebbe con l'attesa di `grant-ready`.
 - ICH-525: le heading prima della corrente che non entrano si nascondono quanto basta a mettere `•` sull'ultima riga.
 - ICH-623: tutti i colori dal tema Zellij attivo, di default (non opt-in), nessuna guardia di contrasto, Working giallo
   e Success verde, nessun e2e nuovo. Contrasto basso di Working con temi chiari accettato.

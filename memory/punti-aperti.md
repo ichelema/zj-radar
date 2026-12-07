@@ -5,6 +5,9 @@ si chiude, rimuovi la sua voce. Una issue nuova parte solo con la conferma dell'
 
 ## Seguiti delle issue
 
+- **ICH-670**: l'e2e copre l'attach di un client, non il cambio sessione; l'e2e del lampo è probabilistico e non vede
+  il mini. `scripts/funnel.sh` cerca `needs permission` come segno di rail ferma prima del grant: ora il warning
+  compare solo dopo circa 4 s. Un mini che non riceve mai `grant-ready` resta sulla faccia neutra, senza diagnostica.
 - **ICH-660**: Slow si arma per l'età di un task anche dove non si vede (rail sotto 20 colonne, righe compatte o
   ripiegate, task dietro `┊ +N more`): LOW lasciato aperto. Tag fermo a `59m` se l'ultimo lavoro Fast finisce
   nel secondo prima di 1h (clausola di render di `timer`, vale anche per i tag di attesa). Le immagini in
