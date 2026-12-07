@@ -65,10 +65,11 @@ Progetto, macchine, produzione, Zellij installato, GitHub, CI, Linear e Hindsigh
   da chezmoi (repository pubblico `ichelema/dotfiles`): cambia la sorgente (`chezmoi source-path <target>`), poi
   `chezmoi apply <target>` dei soli target, poi commit e push dei dotfiles. Non copiare solo sulla destinazione.
 - Il grant in `~/.cache/zellij/permissions.kdl` è legato al path del wasm.
-- Build in produzione al 2026-12-06: release di `main` `4cf11a0` (ICH-660; wasm `4565eeca…`, CLI `71b5f4de…` che
-  incorpora quel wasm), sul PC e sulla VPS (dotfiles `d4bfaf0`). Backup della build precedente in
-  `~/.claude/tmp/zj-radar-bak-20261206-4cf11a0/` su tutte e due le macchine. Le sessioni Zellij aperte usano il
-  plugin vecchio fino al riavvio.
+- Build in produzione al 2026-12-07: release di `main` `0ecb668` (ICH-670; wasm `62c00c70…`, CLI `fb8ff643…` che
+  incorpora quel wasm), compilata e applicata sulla VPS (dotfiles `4b9459e`). L'altra macchina la riceve con
+  `chezmoi git -- pull --ff-only` e `chezmoi apply` dei due target. Backup della build precedente (`4cf11a0`) in
+  `~/.claude/tmp/zj-radar-bak-20261207-0ecb668/` sulla VPS. Le sessioni Zellij aperte usano il plugin vecchio fino
+  al riavvio.
 - Il blocco zsh di `setup shell` è attivo in `~/.config/zsh/.zshrc` tramite `.chezmoitemplates/zsh/zshrc.linux` (il
   `CLAUDE.md` del repository chezmoi dice «zsh solo Windows»: non è vero).
 - `chezmoi diff` qui apre meld: usa `--use-builtin-diff --no-pager`. Un `chezmoi apply` completo toglie chiavi runtime
