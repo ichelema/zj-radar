@@ -834,6 +834,7 @@ fn panel_faces_never_exceed_height() {
     for height in [0usize, 1, 2, 3, 5, 7, 12, 100] {
         for (name, face) in [
             ("onboarding", onboarding(&RenderOpts { height, ..ro(24, 0) })),
+            ("awaiting_permission", awaiting_permission(&RenderOpts { height, ..ro(24, 0) })),
             ("needs_permission", needs_permission(&RenderOpts { height, ..ro(24, 0) })),
         ] {
             assert!(face.line_count() <= height, "{name} at height {height} emits {} lines", face.line_count());
@@ -3652,6 +3653,21 @@ fn needs_permission_face_is_distinct_and_actionable() {
     // native prompt to a rail pane.
     assert!(needs.contains("press y"), "the face must name the universal grant action:\n{needs}");
     assert!(needs.to_lowercase().contains("permission"), "must mention permission");
+}
+
+#[test]
+fn awaiting_permission_face_is_the_bare_header() {
+    // ICH-670: while a grant may still be on its way the rail shows only its
+    // header, the top of the warning face, so the warning adds lines below it
+    // and nothing above moves.
+    let opts = ro(24, 0);
+    let awaiting = awaiting_permission(&opts);
+    let needs = needs_permission(&opts).ansi;
+    assert!(awaiting.ansi.contains("RADAR"), "the header shows:\n{}", awaiting.ansi);
+    assert!(!awaiting.ansi.to_lowercase().contains("permission"), "no warning:\n{}", awaiting.ansi);
+    assert!(needs.starts_with(&awaiting.ansi), "the warning face extends the header:\n{needs}");
+    assert_eq!(awaiting.line_count(), 2);
+    assert!((0..2).all(|line| awaiting.target_at_line(line).is_none()), "nothing to click");
 }
 
 #[test]

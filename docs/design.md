@@ -126,7 +126,7 @@ The repo is a two-crate workspace: `crates/plugin` (the wasm sidebar) and
 │                                                                        │
 │  render.rs: pure rail renderer                                         │
 │    render_rail(rows, opts) -> RenderedRail                             │
-│    (onboarding + needs_permission faces)                               │
+│    (onboarding, awaiting_permission, needs_permission faces)           │
 │    owns layout, overflow, ANSI, click-target + hotspot lockstep        │
 └────────────────────────────────────────────────────────────────────────┘
         │ Effects: RequestPermission, SetSelectable, SetTimeout,
@@ -299,6 +299,15 @@ a pending prompt gets no ticks, so ticks mean another instance's answer thawed
 it and this instance's own ask was lost. Zellij answers the repeat from its
 cache. The root cause is in Zellij (`PermissionCache::write_to_file` truncates
 in place); with a Zellij that writes the file atomically, none of this fires.
+
+**The warning waits.** A grant Zellij answers from its cache still takes a
+moment, and a new client's mini first waits for `grant-ready`. Until then the
+rail shows ` RADAR` alone (`render::awaiting_permission`). It shows
+`⚠ needs permission` only once the user must act: at once on a denial, or when
+a request's first repeat is still unanswered a live tick later, 4 live ticks
+after the request went out (ICH-670). The repeat's own tick is too early: Zellij
+answers it from its cache in a moment. A mini that has not asked yet has
+nothing to answer and stays on the header.
 
 **Selectability.** One level rule, `PluginRuntime::desired_selectable`: the
 rail pane is selectable while its own permission request is in flight

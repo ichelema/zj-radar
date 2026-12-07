@@ -8,10 +8,11 @@ lives, and which seam it crosses. The mechanisms behind them are in
 
 The rendered sidebar: a pinned left column listing every tab with per-tab
 agent status. The rail seam is `render_rail(rows, opts) ->
-RenderedRail` in `crates/plugin/src/render.rs`, with `onboarding(opts)` and
-`needs_permission(opts)` as sibling faces for the no-agents-yet and
-not-yet-granted states. Layout planning (overflow folding, card spacing, tree
-expansion) is implementation behind the seam. Color is additive: stripping SGR
+RenderedRail` in `crates/plugin/src/render.rs`, with `onboarding(opts)`,
+`awaiting_permission(opts)` and `needs_permission(opts)` as sibling faces for
+the no-agents-yet, grant-on-its-way and grant-needed states. Layout planning
+(overflow folding, card spacing, tree expansion) is implementation behind the
+seam. Color is additive: stripping SGR
 from the rail yields the same character grid, so layout and color test apart.
 The exact grid is [`docs/rail-reference.md`](docs/rail-reference.md).
 

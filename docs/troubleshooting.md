@@ -8,10 +8,13 @@ few sharp edges in Zellij itself. Each entry is symptom, cause, fix.
 **Symptom:** the rail shows ` RADAR` over an orange `⚠ needs permission` line,
 or one rail pane is blank, and tab naming does not work either.
 
-**Why:** the plugin is parked at Zellij's permission prompt. It paints that
-face but receives no events, so everything looks dead. The blank case is
-Zellij drawing its own y/n prompt into one plugin pane, where at rail width it
-is unreadable ([zellij #4749](https://github.com/zellij-org/zellij/issues/4749)).
+**Why:** the plugin has no grant, so it receives no events and everything
+looks dead. The orange face means the grant was denied, or a request is still
+unanswered about 4 seconds after it went out; a rail whose grant Zellij answers
+from its cache shows ` RADAR` alone for that moment. The blank case is a
+request still parked at Zellij's permission prompt: Zellij draws its own y/n
+prompt into that plugin pane instead of the rail, where at rail width it is
+unreadable ([zellij #4749](https://github.com/zellij-org/zellij/issues/4749)).
 You get here when the install-time grant was skipped or went stale: a declined
 consent prompt, a `permissions.kdl` the installer refused to edit, a grant
 from an older zj-radar that lacks a permission this release requests

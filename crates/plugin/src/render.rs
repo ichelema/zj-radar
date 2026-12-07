@@ -670,9 +670,18 @@ fn header_lines(header: bool, density: Density, has_content: bool) -> usize {
 /// Push one full-width, click-inert line (`role`-colored, clamped to `w`) into a
 /// targetless panel face. The truncation acts on the visible text, never the SGR
 /// codes (color is purely additive), so the panel honors the same width
-/// discipline as the rail. Shared by `onboarding` and `needs_permission`.
+/// discipline as the rail. Shared by `onboarding`, `awaiting_permission` and
+/// `needs_permission`.
 fn push_panel_line(out: &mut String, role: &str, text: &str, w: usize) {
     out.push_str(&format!("{}\n", Seg::new(role, truncate(text, w))));
+}
+
+/// The ` RADAR` title and `═` rule every panel face opens with: a face adds
+/// its lines below, so switching faces never moves the header.
+fn push_panel_header(out: &mut String, opts: &RenderOpts) {
+    let accent = opts.hues.sgr(Role::Accent);
+    push_panel_line(out, accent, " RADAR", opts.width);
+    push_panel_line(out, accent, &"═".repeat(opts.width), opts.width);
 }
 
 /// The rail's resting face when zero tabs are tracked (cold start, or every
@@ -681,29 +690,34 @@ fn push_panel_line(out: &mut String, role: &str, text: &str, w: usize) {
 /// muted status line, no status-glyph legend and no click hint (the panel is
 /// click-inert — there is nothing here to jump to).
 pub fn onboarding(opts: &RenderOpts) -> RenderedRail {
-    let w = opts.width;
     let mut out = String::new();
-    let accent = opts.hues.sgr(Role::Accent);
     let muted = opts.hues.sgr(Role::Muted);
-    push_panel_line(&mut out, accent, " RADAR", w);
-    push_panel_line(&mut out, accent, &"═".repeat(w), w);
+    push_panel_header(&mut out, opts);
     out.push('\n');
-    push_panel_line(&mut out, muted, " scanning… no agents yet", w);
+    push_panel_line(&mut out, muted, " scanning… no agents yet", opts.width);
     RenderedRail::from_ansi_without_targets(&out, opts.height)
 }
 
-/// Rail face shown when permission has NOT been granted. Distinct from
-/// `onboarding` (which is the granted-but-idle face) so a blocked install is
-/// never mistaken for a working one. The hint is true for every install:
-/// Zellij binds its own prompt to a rail pane, so focus it and answer.
+/// Rail face while the grant may still be on its way: the header alone, the
+/// top of `needs_permission`. A grant Zellij answers from its cache lands in
+/// a moment, and the warning in that moment was a false alarm (ICH-670).
+pub fn awaiting_permission(opts: &RenderOpts) -> RenderedRail {
+    let mut out = String::new();
+    push_panel_header(&mut out, opts);
+    RenderedRail::from_ansi_without_targets(&out, opts.height)
+}
+
+/// Rail face shown when permission is denied, or a request went unanswered.
+/// Distinct from `onboarding` (which is the granted-but-idle face) so a
+/// blocked install is never mistaken for a working one. The hint is true for
+/// every install: Zellij binds its own prompt to a rail pane, so focus it and
+/// answer.
 pub fn needs_permission(opts: &RenderOpts) -> RenderedRail {
     let w = opts.width;
     let mut out = String::new();
-    let accent = opts.hues.sgr(Role::Accent);
     let needs = opts.hues.sgr(Role::Attention); // Attention (bright orange/red) for the warning line
     let muted = opts.hues.sgr(Role::Muted);
-    push_panel_line(&mut out, accent, " RADAR", w);
-    push_panel_line(&mut out, accent, &"═".repeat(w), w);
+    push_panel_header(&mut out, opts);
     push_panel_line(&mut out, needs, " ⚠ needs permission", w);
     out.push('\n');
     for line in [" focus this pane;", " press y when the", " prompt appears."] {
