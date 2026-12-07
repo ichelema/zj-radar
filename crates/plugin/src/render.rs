@@ -676,20 +676,25 @@ fn push_panel_line(out: &mut String, role: &str, text: &str, w: usize) {
     out.push_str(&format!("{}\n", Seg::new(role, truncate(text, w))));
 }
 
+/// The ` RADAR` title and `═` rule every panel face opens with: a face adds
+/// its lines below, so switching faces never moves the header.
+fn push_panel_header(out: &mut String, opts: &RenderOpts) {
+    let accent = opts.hues.sgr(Role::Accent);
+    push_panel_line(out, accent, " RADAR", opts.width);
+    push_panel_line(out, accent, &"═".repeat(opts.width), opts.width);
+}
+
 /// The rail's resting face when zero tabs are tracked (cold start, or every
 /// tab has closed — see `PluginRuntime::render`'s routing). Not a permission interceptor. Deliberately minimal per spec §7/
 /// rail-reference.md rule 8 ("not a marketing screen"): title + rule + one
 /// muted status line, no status-glyph legend and no click hint (the panel is
 /// click-inert — there is nothing here to jump to).
 pub fn onboarding(opts: &RenderOpts) -> RenderedRail {
-    let w = opts.width;
     let mut out = String::new();
-    let accent = opts.hues.sgr(Role::Accent);
     let muted = opts.hues.sgr(Role::Muted);
-    push_panel_line(&mut out, accent, " RADAR", w);
-    push_panel_line(&mut out, accent, &"═".repeat(w), w);
+    push_panel_header(&mut out, opts);
     out.push('\n');
-    push_panel_line(&mut out, muted, " scanning… no agents yet", w);
+    push_panel_line(&mut out, muted, " scanning… no agents yet", opts.width);
     RenderedRail::from_ansi_without_targets(&out, opts.height)
 }
 
@@ -697,11 +702,8 @@ pub fn onboarding(opts: &RenderOpts) -> RenderedRail {
 /// top of `needs_permission`. A grant Zellij answers from its cache lands in
 /// a moment, and the warning in that moment was a false alarm (ICH-670).
 pub fn awaiting_permission(opts: &RenderOpts) -> RenderedRail {
-    let w = opts.width;
     let mut out = String::new();
-    let accent = opts.hues.sgr(Role::Accent);
-    push_panel_line(&mut out, accent, " RADAR", w);
-    push_panel_line(&mut out, accent, &"═".repeat(w), w);
+    push_panel_header(&mut out, opts);
     RenderedRail::from_ansi_without_targets(&out, opts.height)
 }
 
@@ -713,11 +715,9 @@ pub fn awaiting_permission(opts: &RenderOpts) -> RenderedRail {
 pub fn needs_permission(opts: &RenderOpts) -> RenderedRail {
     let w = opts.width;
     let mut out = String::new();
-    let accent = opts.hues.sgr(Role::Accent);
     let needs = opts.hues.sgr(Role::Attention); // Attention (bright orange/red) for the warning line
     let muted = opts.hues.sgr(Role::Muted);
-    push_panel_line(&mut out, accent, " RADAR", w);
-    push_panel_line(&mut out, accent, &"═".repeat(w), w);
+    push_panel_header(&mut out, opts);
     push_panel_line(&mut out, needs, " ⚠ needs permission", w);
     out.push('\n');
     for line in [" focus this pane;", " press y when the", " prompt appears."] {
