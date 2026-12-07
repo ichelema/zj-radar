@@ -1018,11 +1018,14 @@ fn background_created_session_rails_get_their_grant() {
 }
 
 /// ICH-670: with the grant cached, a client's rails wait only for Zellij to
-/// answer from its cache, and a mini first waits for its `grant-ready`. The
-/// rail used to paint its needs-permission face in that window, a false alarm
-/// on every attach and session switch: a second client attaching to a session
-/// with mini rails drew it. Neither client may: the PTY buffer keeps every
-/// frame, so a single flashed frame fails the test.
+/// answer from its cache. The full rail used to paint its needs-permission
+/// face in that window, a false alarm on every attach and session switch: a
+/// second client attaching to a session with mini rails drew it. Neither
+/// client may: the PTY buffer keeps every frame, so a single flashed frame
+/// fails the test. It sees the full rail's text only: the mini's warning is
+/// cut to ` ⚠…` and its pane is collapsed here, so the runtime unit tests
+/// guard the mini. The flash depends on timing, so the test is a probabilistic
+/// guard: with the wasm from before the fix it failed in most runs, not all.
 #[test]
 #[ignore = "e2e: requires zellij + built wasm; run via `just test-e2e`"]
 fn a_client_with_the_grant_cached_never_sees_needs_permission() {
