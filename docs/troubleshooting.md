@@ -249,18 +249,22 @@ affected.
 you close a session you want to resurrect. A session already saved empty
 cannot be recovered.
 
-## The rail moves after a split or a fullscreen pane (mini rail)
+## The rail moves after you add or close a pane (mini rail)
 
-**Symptom:** after `sidebar-toggle`, the full rail or the mini rail shows up
-between two panes or at the right edge instead of at the left.
+**Symptom:** after `sidebar-toggle` (or a click on `«` or `»`), the full rail
+or the mini rail shows up between two panes or at the right edge instead of at
+the left. It happens in a tab where a pane was split, opened (with or without a
+direction) or closed since the tab opened. The place can change from one toggle
+to the next.
 
-**Why:** Zellij 0.46 can bring a collapsed pane back in the wrong place when
-the tab changed while it was collapsed: a pane split with a direction
-(`Ctrl p r`, `new-pane -d right`), or a toggle while a pane was fullscreen.
+**Why:** the rail you don't see is a collapsed pane. Zellij 0.46 brings a
+collapsed pane back in the wrong place once the tab's panes changed while it
+was collapsed. A fix is proposed upstream as
+[zellij#6102](https://github.com/zellij-org/zellij/pull/6102), open as of
+2026-12-08.
 
-**Fix:** after a fullscreen, toggle again: the rails return to their place.
-In a tab split with a direction, open new panes without a direction (swap
-layouts keep both rails in place) or close the extra pane.
+**Fix:** open a new tab and close the broken one. Toggling again, moving the
+rail and closing the extra pane do not bring it back.
 
 ## Sidebar is still the old version after `zj-radar update`
 
