@@ -48,16 +48,27 @@ Progetto, macchine, produzione, Zellij installato, GitHub, CI, Linear e Hindsigh
 - `/usr/bin/zellij` sul PC: `zellij-git 0.46.0.r3.gd9df94c` (AUR), che dice `zellij 0.47.0` ma è v0.46.0 più 3 commit
   (2026-12-05). Gli e2e locali girano su questo binario. Un aggiornamento di `zellij-git` sostituisce le build locali;
   `/usr/bin/zellij.bak` è una copia del 2026-11-14.
-- Sulla VPS gli e2e girano su `/usr/local/bin/zellij` (build del fork del 2026-12-01, dice `zellij 0.47.0`): 33/33
-  con ICH-670. L'harness avvisa che si aspetta 0.46.x: è solo un avviso.
+- Sulla VPS gli e2e girano su `/usr/local/bin/zellij`: dal 2026-12-08 la build di `dist` con ICH-678 (`608bd1661`;
+  `38ea613d0` aggiunge solo il CHANGELOG), compilata sul PC, sha256 `3125a878…`, dice `zellij 0.47.0`. 33/33 con
+  ICH-670 sulla build precedente. L'harness avvisa che si aspetta 0.46.x: è solo un avviso. Le sessioni aperte prima
+  dell'installazione usano il server vecchio fino al riavvio.
 - Clone di Zellij: `/mnt/data/Sviluppo/Progetti/Fork/20261112_zellij` (remote `origin` = `ichelema/zellij`, `upstream`
   = `zellij-org/zellij`).
 - PR upstream dell'utente: zellij#5906 (fork `ichelema/zellij`, branch `fix/report-program-status-record-changes`,
   head `2b13473c`), riaperta il 2026-11-15 dopo la chiusura automatica (regola 5); il testo l'ha riscritto l'utente:
   per cambiarlo parti da quello pubblicato. zellij#5874 (branch `fix/no-frames-boundaries-viewport-offset`). Le due
-  PR aggiungono la riga del CHANGELOG nello stesso punto: quando una entra, l'altra va riallineata. Il branch
-  `fix/serialize-collapsed-pane-neighbors` (salvataggio in modalità mini) non ha una PR.
-- Una build di integrazione si ricrea da `upstream/main` più il merge dei branch `fix/*` (tutti su `origin` del clone).
+  PR aggiungono la riga del CHANGELOG nello stesso punto: quando una entra, l'altra va riallineata. zellij#6046
+  (branch `fix/serialize-collapsed-pane-neighbors`, salvataggio in modalità mini) e zellij#6102 (branch
+  `fix/collapsed-pane-new-neighbor`, ICH-678, aperta il 2026-12-08) toccano le stesse funzioni di
+  `tiled_panes/mod.rs`: in `dist` convivono le due registrazioni (`places_beside_covered_panes`,
+  `places_without_collapsed_panes`) e `geoms_with_spaces_given_back` resta quella di #6046.
+- `dist` riceve `upstream/main` con un merge separato («Merge remote-tracking branch 'upstream/main' into dist»). I
+  branch `fix/*` partono da `upstream/main`; un fix nuovo entra in `dist` da solo, con un cherry-pick, senza i commit
+  upstream arrivati nel frattempo (scelta dell'utente, ICH-678). Dopo l'apertura della PR upstream, la riga del
+  CHANGELOG va sul branch e in `dist` («docs(changelog): add PR #N»).
+- La build release di Zellij sulla VPS esaurisce le risorse e ferma la sessione (2026-12-08): la compila l'utente sul
+  PC e la copia con `scp target/release/zellij infomaniak:<path>`. I test di `zellij-server` (`cargo test -p
+  zellij-server --lib`, prima build circa 3 min) girano sulla VPS senza problemi.
 
 ## Produzione
 

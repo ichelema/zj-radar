@@ -64,6 +64,13 @@ env -u HISTFILE just test-e2e  # dal vivo, circa 60 s; base: 32/32 dopo ICH-649
 - Con HOME o cache isolate passa lo stesso `XDG_CACHE_HOME` anche a `zellij ls` e `zellij action`: altrimenti `ls`
   mostra l'id della sessione al posto del nome. Non cambiare `XDG_DATA_HOME`: mise legge le installazioni da lì.
 - Socket Zellij: path massimo 107 byte, usa una cartella corta in `/tmp`.
+- Una sessione isolata lanciata da una shell che sta dentro Zellij (la sessione di Claude Code sulla VPS) va avviata
+  senza `ZELLIJ`, `ZELLIJ_PANE_ID`, `ZELLIJ_SESSION_ID` e `ZELLIJ_SESSION_NAME` e con `--new-session-with-layout`:
+  altrimenti `--layout` prova ad aprire il layout nella sessione corrente e risponde «There is no active session!».
+- Prova di geometria della rail (ICH-678): tmux a 262 colonne, layout `zsh.kdl` dell'utente, toggle con
+  `zellij -s <s> pipe --name zj_radar.cmd.v1 -- sidebar-toggle`, controllo che i terminali di
+  `action list-panes -j -g` partano subito dopo la rail mostrata e arrivino a 262. Ripeti ogni caso più volte: con
+  lo Zellij senza fix l'esito è casuale.
 - Prima di riusare il nome di una sessione dopo `tmux kill-server`:
   `zellij kill-all-sessions -y; zellij delete-all-sessions -y` con lo stesso ambiente.
 - Ricetta dell'ambiente dal vivo (le cartelle dello scratchpad delle sessioni vecchie non esistono più): una cartella
@@ -99,7 +106,8 @@ Solo su richiesta dell'utente (regola 3):
   (`libsqlite3-sys` via `zellij-utils`): non dipende da zj-radar.
 - Demo: `./demo/record.sh --release` con `XDG_CACHE_HOME=<scratchpad>/demo-cache`, altrimenti lo script scrive il
   grant nel `permissions.kdl` reale.
-- Compilare Zellij: `openssl-sys` rifiuta OpenSSL 4.1 di sistema. Usa il pacchetto `openssl-3`:
+- Compilare Zellij (binario release solo sul PC: sulla VPS esaurisce le risorse, vedi [ambiente.md](ambiente.md)):
+  `openssl-sys` rifiuta OpenSSL 4.1 di sistema. Usa il pacchetto `openssl-3`:
   `PKG_CONFIG_PATH=/usr/lib/openssl-3/pkgconfig OPENSSL_LIB_DIR=/usr/lib/openssl-3 OPENSSL_INCLUDE_DIR=/usr/include/openssl-3 RUSTFLAGS="-C link-arg=-Wl,-rpath,/usr/lib/openssl-3"`.
   Binario release senza plugin da sorgente:
   `cargo build --release --no-default-features --features "vendored_curl,web_server_capability,terminal"` (circa

@@ -8,9 +8,8 @@ Todo, una alla volta, con il workflow di [CLAUDE.md](../CLAUDE.md).
 
 | Ordine | Issue | Cosa |
 | --- | --- | --- |
-| 1 | ICH-678 | Rail o mini in mezzo ai pane dopo uno split e un toggle: fix della geometria del pane collassato nel fork Zellij (branch `fix/collapsed-pane-new-neighbor` da `upstream/main`, poi merge in `dist`), poi `docs/troubleshooting.md` nel worktree `bug/ICH-678`; nessun e2e in zj-radar (scelte dell'utente del 2026-12-08) |
-| 2 | ICH-679 | CI notturna rossa: job `deny` con 5 advisory RustSec (`cargo update` di `serde_json`, `url`, `libz-sys`; ignore motivato di RUSTSEC-2026-0459) e step della issue GitHub che fallisce con le issue spente (scelta dell'utente del 2026-12-08) |
-| 3 | ICH-664 | Pannello float con l'overview di agenti e sessioni, aperto da keybind; cambia un non-goal di `docs/design.md` §12, serve un ADR (scelta dell'utente del 2026-12-06) |
+| 1 | ICH-679 | CI notturna rossa: job `deny` con 5 advisory RustSec (`cargo update` di `serde_json`, `url`, `libz-sys`; ignore motivato di RUSTSEC-2026-0459) e step della issue GitHub che fallisce con le issue spente (scelta dell'utente del 2026-12-08) |
+| 2 | ICH-664 | Pannello float con l'overview di agenti e sessioni, aperto da keybind; cambia un non-goal di `docs/design.md` §12, serve un ADR (scelta dell'utente del 2026-12-06) |
 
 Dopo la coda, cerca con l'utente fra le issue Todo e Backlog del progetto che non sono in Blocked. I seguiti possibili
 non aperti come issue sono in [punti-aperti.md](punti-aperti.md).
@@ -29,6 +28,7 @@ Stato Linear `Blocked`: issue in attesa di qualcosa fuori dal repository. In cim
 | ICH-429 | Prova dal vivo di Opencode e omp: non installati |
 | ICH-432 | Opencode senza `done`/`error`: upstream opencode #60411 |
 | ICH-462 | Merge di zellij#5906 e bump di `zellij-tile`; nei commenti c'è il test di regressione giusto. Non aprirla prima |
+| ICH-680 | Merge (o chiusura) di zellij#6102: poi `docs/troubleshooting.md` cita la versione di Zellij che corregge il pane collassato fuori posto (seguito di ICH-678) |
 | ICH-479 | Doppio salto quando un altro client guarda il tab di destinazione: serve in Zellij il client e il tab attivo sulla pipe |
 
 ## Non da fare

@@ -5,6 +5,11 @@ si chiude, rimuovi la sua voce. Una issue nuova parte solo con la conferma dell'
 
 ## Seguiti delle issue
 
+- **ICH-678**: il codice del fix (zellij#6102) l'ha controllato solo la sessione che lo ha scritto: niente review
+  (scelta dell'utente). In `dist` convivono due registrazioni dei posti dei pane accanto ai collassati (#6046 e
+  #6102): si possono unificare quando le due PR sono decise upstream. `dist` è indietro di 12 commit su
+  `upstream/main` (DevTools, upgrade delle dipendenze, cambi all'API dei plugin): il merge separato di upstream è da
+  fare, con una prova del plugin zj-radar. Il pareggio in `spans_in_boundary` resta casuale per gli altri pane.
 - **ICH-670**: l'e2e copre l'attach di un client, non il cambio sessione; l'e2e del lampo è probabilistico e non vede
   il mini. `scripts/funnel.sh` cerca `needs permission` come segno di rail ferma prima del grant: ora il warning
   compare solo dopo circa 4 s. Un mini che non riceve mai `grant-ready` resta sulla faccia neutra, senza diagnostica.
@@ -50,6 +55,4 @@ si chiude, rimuovi la sua voce. Una issue nuova parte solo con la conferma dell'
 
 ## Fuori dal repository
 
-- PR upstream per il branch Zellij `fix/serialize-collapsed-pane-neighbors` (salvataggio in modalità mini): non
-  aperta.
 - Keybind `sidebar-toggle` nei dotfiles dell'utente: solo su richiesta.

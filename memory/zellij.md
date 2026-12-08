@@ -84,9 +84,15 @@ il plugin e per le prove. Controlla un fatto sul sorgente prima di basarci un fi
   larghezza esatta (passi di `RESIZE_PERCENT` = 5%).
 - `set_self_collapsed(bool)` è un self command senza permessi; espandendo torna alla geometria del layout. Un pane
   collassato non riceve mai `Visible(false)`: trattalo come hidden. `PaneInfo` non porta le opzioni alias.
-- In modalità mini la sessione si salva con tab vuoti. Un pane collassato torna nel posto sbagliato se un pane nuovo
-  entra nel tab mentre è collassato, con o senza direzione, o dopo un fullscreen: è un bug di Zellij upstream
-  (`tiled_panes/mod.rs`), non del plugin. Chiudere il pane in più non rimedia (ICH-678, riprodotto il 2026-12-08).
+- In modalità mini la sessione si salva con tab vuoti (corretto nel fork, zellij#6046). Un pane collassato torna nel
+  posto sbagliato dopo uno split, un pane nuovo (con o senza direzione) o una chiusura: conserva il posto del layout
+  completo, gli altri pane vengono risolti senza di lui, e al ricalcolo il solver li ordina per colonna di partenza
+  con i pareggi decisi dall'ordine di una `HashMap` (`pane_resizer.rs`, `spans_in_boundary`). Finché il tab ha lo
+  swap layout `BASE` non damaged, il relayout rimette tutto a posto. Bug upstream, corretto in `dist` del fork e
+  proposto come zellij#6102 (ICH-678); l'esito sul codice vecchio è casuale, quindi un test lo ripete per i due ordini
+  dei `set_self_collapsed` della rail e della mini. Rimedio senza fix: tab nuovo.
+- `zellij action list-panes` non elenca i pane plugin non selezionabili (rail e mini): la loro posizione si ricava da
+  quella dei terminali o dallo schermo (` RADAR` a colonna 0).
 - Il parser KDL conserva i nodi `/-` nella formattazione, non nell'albero. Zellij legge prima le proprietà del nodo
   `plugin`, poi i figli `mini`, che prevalgono; `mini "true"` come figlio è attivo, `mini="true"` come proprietà
   conserva le virgolette (ICH-523). Il plugin accoppia rail e mini per tab (`pair_changed`), non per adiacenza.
