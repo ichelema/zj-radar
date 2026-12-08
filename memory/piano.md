@@ -8,8 +8,9 @@ Todo, una alla volta, con il workflow di [CLAUDE.md](../CLAUDE.md).
 
 | Ordine | Issue | Cosa |
 | --- | --- | --- |
-| 1 | ICH-678 | Rail o mini in mezzo ai pane dopo uno split e un toggle: fix della geometria del pane collassato nel fork Zellij, poi `docs/troubleshooting.md` (scelta dell'utente del 2026-12-08) |
-| 2 | ICH-664 | Pannello float con l'overview di agenti e sessioni, aperto da keybind; cambia un non-goal di `docs/design.md` §12, serve un ADR (scelta dell'utente del 2026-12-06) |
+| 1 | ICH-678 | Rail o mini in mezzo ai pane dopo uno split e un toggle: fix della geometria del pane collassato nel fork Zellij (branch `fix/collapsed-pane-new-neighbor` da `upstream/main`, poi merge in `dist`), poi `docs/troubleshooting.md` nel worktree `bug/ICH-678`; nessun e2e in zj-radar (scelte dell'utente del 2026-12-08) |
+| 2 | ICH-679 | CI notturna rossa: job `deny` con 5 advisory RustSec (`cargo update` di `serde_json`, `url`, `libz-sys`; ignore motivato di RUSTSEC-2026-0459) e step della issue GitHub che fallisce con le issue spente (scelta dell'utente del 2026-12-08) |
+| 3 | ICH-664 | Pannello float con l'overview di agenti e sessioni, aperto da keybind; cambia un non-goal di `docs/design.md` §12, serve un ADR (scelta dell'utente del 2026-12-06) |
 
 Dopo la coda, cerca con l'utente fra le issue Todo e Backlog del progetto che non sono in Blocked. I seguiti possibili
 non aperti come issue sono in [punti-aperti.md](punti-aperti.md).
