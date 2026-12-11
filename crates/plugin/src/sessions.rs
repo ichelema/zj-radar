@@ -354,16 +354,13 @@ impl Sessions {
         let running = Status::Running.as_wire();
         for peer in &mut peers {
             let Some(old) = self.peers.iter().find(|p| p.session_name == peer.session_name) else { continue };
-            let started: Vec<(u32, u64)> = old
-                .tabs
-                .iter()
-                .flat_map(|t| &t.panes)
-                .filter(|p| p.status == running)
-                .filter_map(|p| Some((p.pane_id?, p.since_s)))
-                .collect();
-            for pane in peer.tabs.iter_mut().flat_map(|t| &mut t.panes).filter(|p| p.status == running) {
-                if let Some(&(_, since_s)) = started.iter().find(|(id, _)| Some(*id) == pane.pane_id) {
-                    pane.since_s = since_s;
+            for pane in peer.tabs.iter_mut().flat_map(|t| &mut t.panes) {
+                if pane.status != running || pane.pane_id.is_none() {
+                    continue;
+                }
+                let mut seen = old.tabs.iter().flat_map(|t| &t.panes);
+                if let Some(first) = seen.find(|p| p.status == running && p.pane_id == pane.pane_id) {
+                    pane.since_s = first.since_s;
                 }
             }
         }
