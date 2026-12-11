@@ -636,7 +636,12 @@ impl ZellijPlugin for State {
     }
 
     fn render(&mut self, rows: usize, cols: usize) {
-        print!("{}", self.runtime.render(rows, cols));
+        let frame = self.runtime.render(rows, cols);
+        // Before the frame goes out: a host command travels on stdout too, and
+        // Zellij reads everything written so far as the command.
+        let effects = self.runtime.arm_after_render();
+        self.handle_effects(effects);
+        print!("{frame}");
     }
 }
 

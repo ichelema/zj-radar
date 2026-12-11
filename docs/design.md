@@ -588,13 +588,15 @@ speeds or not at all (`PluginRuntime::desired_cadence`):
 - **Fast (1 Hz)** while there is tick-windowed work: the permission request
   still in flight; a spinning glyph (`TrackedObservation::animating`: Running
   and not steady); an active ping flash (two ticks after a pane flips to
-  Pending); a pending cross-session cycle selection awaiting its
+  Pending); a peer's spinner the rail drew (`PluginRuntime::peer_spin`, §9);
+  a pending cross-session cycle selection awaiting its
   idle-commit; and the two ticks a rail waits after a toggle before it looks
   for its pair (§5, *The rail pair*).
 - **Frame (`spinner_fps`, default 4 Hz)** is Fast subdivided for the
   spinner, used instead of Fast only while this rail is visible, granted, and
   something spins at full speed (animating and not yet eased,
-  `RadarState::has_full_speed_spinner`). Each fire advances the render-only
+  `RadarState::has_full_speed_spinner`, or a peer's full-speed spinner on
+  screen). Each fire advances the render-only
   `frame` clock and repaints; the full tick runs only once the fires'
   reported elapsed adds up to a second, so `tick` keeps meaning seconds.
   Only a Slow arm is ever topped up (to Fast or Frame): two sub-second fires
@@ -765,6 +767,33 @@ before an earlier peer takes its share (`peer_live_lines`). Under a cut, a
 peer tree drops its idle lines first, from the last: idle pane lines, then
 the lines of all-idle tabs, so a pane waiting on the user stays
 (`render_peer_children`).
+
+**Peer rows: color and spinner.** A pane row that is not Idle is painted
+like a local pane line (`emit_pane_line`): the glyph in the status hue and
+bold, the mark and the label in `dim_strong`, a Pending label in the
+attention hue. A tab row colors its glyph alone, by its most severe pane. An
+Idle row stays `idle_text`. A Running pane takes the local faces
+(`peer_face`): a steady kind holds `▸`, any other spins on the frame clock
+and eases to the tick-paced blink after `EASE_AFTER_TICKS` seconds of work.
+The ease reads the wall clock against `SummaryPane::since_s`, the start
+Zellij reports. Zellij moves that start on every record update, so
+`Sessions::update_global` keeps the first one while the pane stays Running.
+
+A peer's work is no state of this session, so the timer ticks for it only
+while one of its spinning rows is on screen, and only the paint knows that:
+the height cut depends on the cards' heights. Each peer `Line` carries a
+`PeerSpin` (`Still`, `Eased`, `Full`), and `RenderedRail::peer_spin` is the
+liveliest one among the lines that survived every cut.
+`PluginRuntime::peer_spin` reads it from the last paint, and reads `Still`
+for a rail that does not paint or that no manifest placed on a screen
+(`placed`). It keeps Fast armed, and Frame while it is `Full` (§6). The
+paint comes after the event's `project` pass, so the wasm glue's `render`
+calls `arm_after_render` and runs its `SetTimeout` before it prints the
+frame: a host command and the frame share stdout, and Zellij reads
+everything written so far as the command. A spinner that leaves the screen
+(a cut, a fold, the work ending) arms nothing more: the fire already in
+flight lands, repaints nothing, and the chain ends. It adds no host read and
+no work to `Sessions::badge()`.
 
 **Folds (`session_tree` on).** Every heading starts with a one-cell
 `HotspotAction::ToggleSession` button in the marker column: `▸` collapsed,

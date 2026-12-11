@@ -197,7 +197,15 @@ it sorts after.
   session lists, by tab, every pane Zellij reports for it with its status:
   agents, finished panes, failed and running shell commands, and the idle
   panes Zellij remembers or watches. A pane with no status text shows its
-  title. Zellij does not report idle panes it never saw active, so the rail
+  title. A pane row that is not idle takes the colors of a pane row in your
+  own tabs: the glyph in its status color, the text dimmed, and the text of
+  a pane waiting on you in the attention color. A tab row colors only its
+  glyph, by its most severe pane; an idle row stays muted. A working pane
+  spins as it does in your own tabs (`spinner_fps`, easing to a slow blink
+  after ten minutes of work), and a service or a remote session holds the
+  steady `▸`. The rail ticks for another session only while one of its
+  spinning rows is on screen.
+  Zellij does not report idle panes it never saw active, so the rail
   also asks Zellij for that session's tab list when you expand it or the
   rail comes back on screen (or, for a session expanded by `autocompact
   false`, when it first shows): every tab then shows in Zellij's order with

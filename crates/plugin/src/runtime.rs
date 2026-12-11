@@ -46,7 +46,7 @@ use crate::config;
 use crate::config::{Border, Density};
 use crate::control::Verb;
 use crate::radar_state::{Direction, PaneUpdate, RadarChange, RadarState, RadarTab, TabId};
-use crate::render::{self, RenderedRail};
+use crate::render::{self, PeerSpin, RenderedRail};
 use crate::rollup::TabRow;
 use crate::sessions::SessionSummary;
 use crate::sessions::{BadgeEntry, CommitTarget, PreviewTab, PreviewTrigger, Sessions};
@@ -1717,11 +1717,37 @@ impl PluginRuntime {
     /// spinner), and something spinning at full speed — else plain `Fast`.
     fn fast_cadence(&self) -> Cadence {
         let fps = self.config.spinner_fps;
-        if fps > 1 && self.paints() && self.permission.granted() && self.radar.has_full_speed_spinner(self.tick) {
+        let full_speed = self.radar.has_full_speed_spinner(self.tick) || self.peer_spin() == PeerSpin::Full;
+        if fps > 1 && self.paints() && self.permission.granted() && full_speed {
             Cadence::Frame(fps)
         } else {
             Cadence::Fast
         }
+    }
+
+    /// How the peer tree lines on screen animate: what the last paint drew
+    /// (`RenderedRail::peer_spin`), so a line the height cut dropped, a folded
+    /// peer, `session_tree` off and a mini all read `Still`. So does a rail
+    /// that does not paint, or that no manifest has placed on a screen yet
+    /// (`placed`): its last paint reached no one.
+    fn peer_spin(&self) -> PeerSpin {
+        if self.paints() && self.placed {
+            self.last_rendered.peer_spin()
+        } else {
+            PeerSpin::Still
+        }
+    }
+
+    /// Arm the timer for what [`render`](Self::render) just drew. Only the
+    /// paint knows whether a peer's spinner is on screen, and it comes after
+    /// the event's `project` pass chose the cadence: a peer line that starts
+    /// to spin arms here. A no-op while the chain is already armed
+    /// (`TimerChain::arm`).
+    #[cfg_attr(not(target_arch = "wasm32"), allow(dead_code))] // production caller: the wasm glue's `render`
+    pub(crate) fn arm_after_render(&mut self) -> Vec<Effect> {
+        let mut effects = Vec::new();
+        self.arm_timer_if_needed(self.last_now_epoch_s, &mut effects);
+        effects
     }
 
     /// Arm (or re-arm) the one-shot timer at `desired_cadence()` — a thin
@@ -1735,15 +1761,18 @@ impl PluginRuntime {
 
     /// Whether the one-shot timer should (re-)arm for *domain* reasons — the
     /// "tick only while there's something to do" rule that keeps an idle rail from
-    /// waking every second. Two triggers:
+    /// waking every second. Three triggers:
     ///
     /// - **animating work** — a `Running` agent/command whose glyph spins each
     ///   tick (`RadarState::needs_fast_ticks`);
     /// - **an active ping flash** (`RadarState::has_active_flash`) — the
     ///   flip-to-pending glance-catcher is a two-tick visual, not a card fact,
-    ///   so nothing else here would otherwise keep the timer awake for it.
+    ///   so nothing else here would otherwise keep the timer awake for it;
+    /// - **a peer's spinner on screen** ([`peer_spin`](Self::peer_spin)) — a
+    ///   peer's work is no state of this session, so it ticks only for the
+    ///   lines the rail drew.
     fn timer_should_continue(&self) -> bool {
-        self.radar.needs_fast_ticks() || self.radar.has_active_flash(self.tick)
+        self.radar.needs_fast_ticks() || self.radar.has_active_flash(self.tick) || self.peer_spin() != PeerSpin::Still
     }
 
     fn effects_from_renames(&self, renames: Vec<TabRename>) -> Vec<Effect> {

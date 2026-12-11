@@ -3863,6 +3863,7 @@ fn peer_lines_with_pane_ids_focus_the_pane_not_a_tab() {
         kind: "claude".into(),
         status: "pending".into(),
         label: label.into(),
+        since_s: 0,
     };
     peer.tabs =
         vec![SummaryTab { position: 0, name: "t".into(), panes: vec![pane(9, "a"), pane(4, "b")], focus_pane: None }];
@@ -3872,6 +3873,173 @@ fn peer_lines_with_pane_ids_focus_the_pane_not_a_tab() {
         .collect();
     // The tab line takes its first pane.
     assert_eq!(targets, vec![(Some(9), None), (Some(9), None), (Some(4), None)]);
+}
+
+/// A "zeta" peer with one tab "api" holding a Claude pane per `(status, label)`.
+fn peer_with_panes(panes: &[(&str, &str)]) -> BadgeEntry {
+    use crate::sessions::{SummaryPane, SummaryTab};
+    let mut peer = badge_entry("zeta", false, 0, 0, None, false);
+    peer.tabs = vec![SummaryTab {
+        name: "api".into(),
+        panes: panes
+            .iter()
+            .map(|&(status, label)| SummaryPane {
+                kind: "claude".into(),
+                status: status.into(),
+                label: label.into(),
+                ..Default::default()
+            })
+            .collect(),
+        ..Default::default()
+    }];
+    peer
+}
+
+/// ICH-691: a peer pane line takes the local pane line's colors (the glyph in
+/// the status hue and bold, the mark and the text in the stronger dim, a
+/// Pending text in the attention hue); the tab line colors its glyph alone;
+/// an idle line stays `idle_text`.
+#[test]
+fn peer_lines_take_the_status_colors_of_local_pane_lines() {
+    let peer = peer_with_panes(&[
+        ("running", "work"),
+        ("pending", "ask"),
+        ("done", "ok"),
+        ("error", "boom"),
+        ("idle", "rest"),
+    ]);
+    let opts = ro(40, 0);
+    let text: Vec<String> = render_peer_children(&peer, usize::MAX, &opts).into_iter().map(|l| l.text).collect();
+    let hue = |role| opts.hues.sgr(role);
+    let glyph = |role, glyph: &str| Seg::bold(hue(role), glyph.to_string()).to_string();
+    let dim = tc_fg(opts.theme.dim_strong);
+    let idle = tc_fg(opts.theme.idle_text);
+    let mark = Kind::Claude.mark(GlyphSet::Plain);
+    let mark_seg = Seg::bold(&dim, mark.to_string());
+    let pane = |branch: &str, glyph: String, text_color: &str, label: &str| {
+        format!("    {branch} {glyph} {mark_seg} {}\n", Seg::new(text_color, label.to_string()))
+    };
+    assert_eq!(
+        text,
+        vec![
+            // The tab's most severe pane (Error) picks and colors the glyph.
+            format!("  └ {} {}\n", glyph(Role::Error, "✗"), Seg::new(&idle, "api")),
+            pane("├", glyph(Role::Working, "⠋"), &dim, "work"),
+            pane("├", glyph(Role::Attention, "◆"), hue(Role::Attention), "ask"),
+            pane("├", glyph(Role::Success, "●"), &dim, "ok"),
+            pane("├", glyph(Role::Error, "✗"), &dim, "boom"),
+            format!("    └ {}\n", Seg::new(&idle, format!("○ {mark} rest"))),
+        ]
+    );
+}
+
+#[test]
+fn colored_peer_lines_keep_the_grid_and_fit_any_width() {
+    let peer = peer_with_panes(&[("running", "work on it"), ("pending", "ask")]);
+    let mark = Kind::Claude.mark(GlyphSet::Plain);
+    let grid = |width| -> Vec<String> {
+        render_peer_children(&peer, usize::MAX, &ro(width, 0)).iter().map(|l| strip_sgr(&l.text)).collect()
+    };
+    assert_eq!(
+        grid(30),
+        ["  └ ◆ api\n".to_string(), format!("    ├ ⠋ {mark} work on it\n"), format!("    └ ◆ {mark} ask\n")],
+        "the colors add no cell"
+    );
+    for width in 0..30 {
+        for line in grid(width) {
+            assert!(visible_width(&line) <= width, "{line:?} overflows {width} columns");
+        }
+    }
+}
+
+/// ICH-691: a Running peer pane spins with the frame clock unless its kind is
+/// steady, and a long run eases to the tick-paced blink.
+#[test]
+fn a_running_peer_pane_spins_unless_steady_and_eases_on_the_wall_clock() {
+    use crate::sessions::SummaryPane;
+    use crate::status::working_spin;
+    const START: u64 = 1_000;
+    let pane =
+        |kind: &str| SummaryPane { kind: kind.into(), status: "running".into(), since_s: START, ..Default::default() };
+    let at = |now_frame, now_epoch_s| RenderOpts { now_frame, now_epoch_s, ..ro(40, 8) };
+
+    let job = pane("claude");
+    assert_eq!(peer_face(&job, &at(3, START)), (Status::Running, working_spin(3), PeerSpin::Full));
+    assert_eq!(peer_face(&job, &at(4, START)).1, working_spin(4), "the next frame moves the glyph");
+    assert_eq!(peer_face(&pane("command"), &at(3, START)).2, PeerSpin::Full, "a shell command spins too");
+
+    for kind in ["server", "remote"] {
+        for frame in [3, 4] {
+            assert_eq!(peer_face(&pane(kind), &at(frame, START)), (Status::Running, '▸', PeerSpin::Still), "{kind}");
+        }
+    }
+
+    // The ease starts past EASE_AFTER_TICKS seconds of work: tick 8 is the
+    // blink's first frame, whatever the frame clock says.
+    assert_eq!(peer_face(&job, &at(3, START + EASE_AFTER_TICKS)).2, PeerSpin::Full);
+    for frame in [3, 4] {
+        assert_eq!(
+            peer_face(&job, &at(frame, START + EASE_AFTER_TICKS + 1)),
+            (Status::Running, working_spin(0), PeerSpin::Eased)
+        );
+    }
+}
+
+#[test]
+fn a_peer_tab_line_spins_with_its_liveliest_running_pane() {
+    let tab_line = |panes: &[(&str, &str)]| {
+        let mut peer = peer_with_panes(&[]);
+        peer.tabs[0].panes = panes
+            .iter()
+            .map(|&(kind, status)| crate::sessions::SummaryPane {
+                kind: kind.into(),
+                status: status.into(),
+                ..Default::default()
+            })
+            .collect();
+        let line = render_peer_children(&peer, usize::MAX, &ro(40, 2)).remove(0);
+        (strip_sgr(&line.text), line.spin)
+    };
+    let spinner = crate::status::working_spin(2);
+    assert_eq!(
+        tab_line(&[("server", "running"), ("claude", "running")]),
+        (format!("  └ {spinner} api\n"), PeerSpin::Full)
+    );
+    assert_eq!(tab_line(&[("server", "running")]), ("  └ ▸ api\n".to_string(), PeerSpin::Still));
+    // A waiting pane outranks the running one: its glyph does not move.
+    assert_eq!(tab_line(&[("claude", "running"), ("claude", "pending")]), ("  └ ◆ api\n".to_string(), PeerSpin::Still));
+}
+
+/// ICH-691: the rail reports a peer's spinner only when it drew the line, so
+/// the timer never ticks for a line a cut dropped, a rail with the tree off,
+/// or a mini.
+#[test]
+fn only_a_drawn_peer_spinner_reaches_the_rail() {
+    let badge = vec![badge_entry("home", true, 0, 0, None, false), peer_with_panes(&[("running", "build it")])];
+    let rows = [tab(1, "local", display(Status::Idle, 0, 0, None))];
+    let opts = |height| RenderOpts { height, badge: badge.clone(), session_tree: true, ..ro(32, 0) };
+
+    let full = render_rail(&rows, &opts(20));
+    assert_eq!(full.peer_spin(), PeerSpin::Full);
+    assert_eq!(
+        full.clone().with_border(Border::Right, &opts(20), false).peer_spin(),
+        PeerSpin::Full,
+        "the border keeps it"
+    );
+    assert_eq!(render_rail(&rows, &RenderOpts { session_tree: false, ..opts(20) }).peer_spin(), PeerSpin::Still);
+    assert_eq!(render_rail(&rows, &RenderOpts { mini: true, ..opts(20) }).peer_spin(), PeerSpin::Still);
+
+    // Every height: the spinner counts exactly when one of the peer's two
+    // lines (tab "api", pane "build it") is on the grid.
+    let mut cut = 0;
+    for height in 0..20 {
+        let rail = render_rail(&rows, &opts(height));
+        let text = super::test_util::grid(&rail.ansi, 32);
+        let drawn = text.contains("api");
+        cut += usize::from(!drawn && text.contains("zeta"));
+        assert_eq!(rail.peer_spin() == PeerSpin::Full, drawn, "height {height}:\n{text}");
+    }
+    assert!(cut > 0, "some height shows the peer's heading with its tree cut");
 }
 
 #[test]
@@ -4037,6 +4205,7 @@ fn peer_with_every_pane(name: &str) -> BadgeEntry {
         kind: kind.into(),
         status: status.into(),
         label: label.into(),
+        since_s: 0,
     };
     let mut peer = badge_entry(name, false, 0, 0, None, false);
     peer.tabs = vec![

@@ -16,7 +16,7 @@
 use crate::config::{Border, Density};
 use crate::kind::Kind;
 use crate::rollup::{ExitOutcome, PaneDisplay, TabRow, MAX_PANE_LINES};
-use crate::sessions::BadgeEntry;
+use crate::sessions::{BadgeEntry, SummaryPane};
 pub use crate::status::GlyphSet;
 use crate::status::{Role, Status};
 use crate::task::{BgTask, BgTasks, TaskState};
@@ -58,7 +58,8 @@ const TREE_PREFIX_COLS: usize = 3;
 /// rail (to Slow, or fully disarmed once nothing ages — see
 /// `desired_cadence`): identical rows across ticks fall to
 /// the render gate, and the cadence predicates count only
-/// `TrackedObservation::animating` rows.
+/// `TrackedObservation::animating` rows (for a peer's tree, lines that are
+/// not `PeerSpin::Still`).
 const SERVICE_GLYPH: char = '▸';
 
 /// The dashed guide at the head of every background-task line — dashed
@@ -453,6 +454,21 @@ struct Line {
     target: Option<RailTarget>,
     hotspot: Option<(usize, HotspotAction)>,
     bg: LineBg,
+    spin: PeerSpin,
+}
+
+/// How a peer tree line animates. It rides on the [`Line`], so only a line
+/// that survives every cut reaches [`RenderedRail::peer_spin`], which is what
+/// keeps the timer armed for a peer (`PluginRuntime::peer_spin`). Local lines
+/// stay `Still` here: the timer counts them from `RadarState`.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord)]
+pub(crate) enum PeerSpin {
+    #[default]
+    Still,
+    /// The eased blink: it moves with the tick.
+    Eased,
+    /// The full-speed spinner: it moves with every `spinner_fps` frame.
+    Full,
 }
 
 impl Line {
@@ -474,7 +490,13 @@ impl Line {
             text = text.replace('\n', " ");
         }
         text.push('\n');
-        Line { text, target, hotspot: None, bg }
+        Line { text, target, hotspot: None, bg, spin: PeerSpin::Still }
+    }
+
+    /// Mark a peer tree line as animated — the one setter for the field.
+    fn with_spin(mut self, spin: PeerSpin) -> Self {
+        self.spin = spin;
+        self
     }
 
     /// Attach an already-laid-out glyph action to this physical line — the one
@@ -489,7 +511,9 @@ impl Line {
     /// [`Line::new`] — the paint paths must not assign `text` raw, or the
     /// constructor's newline invariant becomes discipline-held again.
     fn painted(self, width: usize, bg: &str) -> Line {
-        Line::new(paint_card_line(&self.text, width, bg), self.target, self.bg).with_hotspot(self.hotspot)
+        Line::new(paint_card_line(&self.text, width, bg), self.target, self.bg)
+            .with_hotspot(self.hotspot)
+            .with_spin(self.spin)
     }
 }
 
@@ -498,6 +522,7 @@ pub struct RenderedRail {
     pub ansi: String,
     targets: Vec<Option<RailTarget>>,
     hotspots: Vec<Option<(usize, HotspotAction)>>,
+    peer_spin: PeerSpin,
 }
 
 impl RenderedRail {
@@ -514,15 +539,23 @@ impl RenderedRail {
         let mut ansi = String::new();
         let mut targets = Vec::with_capacity(lines.len());
         let mut hotspots = Vec::with_capacity(lines.len());
+        let mut peer_spin = PeerSpin::Still;
         for line in lines {
             ansi.push_str(&line.text);
             targets.push(line.target);
             hotspots.push(line.hotspot);
+            peer_spin = peer_spin.max(line.spin);
         }
         if ansi.ends_with('\n') {
             ansi.pop();
         }
-        RenderedRail { ansi, targets, hotspots }
+        RenderedRail { ansi, targets, hotspots, peer_spin }
+    }
+
+    /// The liveliest peer tree line this rail drew: a line a cut dropped does
+    /// not count.
+    pub(crate) fn peer_spin(&self) -> PeerSpin {
+        self.peer_spin
     }
 
     /// Build a targetless panel face from raw ANSI, clamped to `height` lines
@@ -541,7 +574,7 @@ impl RenderedRail {
         if clamped.ends_with('\n') {
             clamped.pop();
         }
-        RenderedRail { ansi: clamped, targets, hotspots }
+        RenderedRail { ansi: clamped, targets, hotspots, peer_spin: PeerSpin::Still }
     }
 
     /// Add a one-column `│` on `border`'s edge of a face rendered at
@@ -557,7 +590,7 @@ impl RenderedRail {
         }
         let bg = if on_rail_bg { tc_bg(opts.theme.rail_bg) } else { String::new() };
         let edge = format!("{bg}{}", Seg::new(opts.hues.sgr(Role::Muted), "│"));
-        let RenderedRail { ansi, mut targets, mut hotspots } = self;
+        let RenderedRail { ansi, mut targets, mut hotspots, peer_spin } = self;
         let mut lines: Vec<&str> = if targets.is_empty() { Vec::new() } else { ansi.split('\n').collect() };
         debug_assert_eq!(lines.len(), targets.len(), "rail text and targets out of lockstep");
         lines.resize(lines.len().max(opts.height), "");
@@ -582,7 +615,7 @@ impl RenderedRail {
                 *col += 1;
             }
         }
-        RenderedRail { ansi: out, targets, hotspots }
+        RenderedRail { ansi: out, targets, hotspots, peer_spin }
     }
 
     pub fn target_at_line(&self, line: isize) -> Option<RailTarget> {
@@ -1797,11 +1830,33 @@ fn peer_live_lines(entry: &BadgeEntry) -> usize {
         .sum()
 }
 
+/// A peer pane's status, its glyph and how the glyph animates. A Running pane
+/// takes the local faces ([`running_glyph`]): a steady kind holds its mark,
+/// any other spins and eases after [`EASE_AFTER_TICKS`] seconds of work. The
+/// ease reads the wall clock (`since_s`), where a local pane counts the ticks
+/// since this instance first saw it.
+fn peer_face(pane: &SummaryPane, opts: &RenderOpts) -> (Status, char, PeerSpin) {
+    let status = Status::from_wire(&pane.status);
+    if status != Status::Running {
+        (status, status.glyph_for(opts.glyphs), PeerSpin::Still)
+    } else if Kind::from_source(&pane.kind).is_steady() {
+        (status, SERVICE_GLYPH, PeerSpin::Still)
+    } else if opts.now_epoch_s.saturating_sub(pane.since_s) > EASE_AFTER_TICKS {
+        (status, crate::status::working_spin(((opts.now_tick / 4) % 2) as usize), PeerSpin::Eased)
+    } else {
+        (status, crate::status::working_spin(opts.now_frame as usize), PeerSpin::Full)
+    }
+}
+
 /// A peer session's read-only tab tree (from `GlobalAttentionUpdate` and the
 /// peer's preview, `sessions::merge`): one line per tab, then one per listed
 /// pane under it, at most `budget`
 /// lines in tree order. Every line targets the peer session at that tab.
 /// Local tabs never come through here — they render as full cards.
+///
+/// A pane line that is not Idle takes the local pane line's colors
+/// (`emit_pane_line`); a tab line colors its glyph alone, by its most severe
+/// pane; an Idle line recedes whole into `idle_text`.
 ///
 /// Connectors are judged on what is SHOWN: when `budget` cuts the tree, the
 /// last visible tab/pane takes `└`, so a clipped tree never ends on a
@@ -1809,6 +1864,8 @@ fn peer_live_lines(entry: &BadgeEntry) -> usize {
 fn render_peer_children(entry: &BadgeEntry, budget: usize, opts: &RenderOpts) -> Vec<Line> {
     let width = opts.width;
     let idle = tc_fg(opts.theme.idle_text);
+    let dim_strong = tc_fg(opts.theme.dim_strong);
+    let cols = |c: char| UnicodeWidthChar::width(c).unwrap_or(1);
     // Tree order, clipped: `(tab, None)` is a tab line, `(tab, Some(pane))`
     // one of its pane lines.
     let mut shown: Vec<(usize, Option<usize>)> = entry
@@ -1854,35 +1911,63 @@ fn render_peer_children(entry: &BadgeEntry, budget: usize, opts: &RenderOpts) ->
             };
             let tab_position = if pane_id.is_some() { None } else { Some(tab.position) };
             let target = RailTarget { pane_id, ..RailTarget::for_session(entry.name.clone(), tab_position) };
-            let text = match pane {
+            let (text, spin) = match pane {
                 None => {
                     let connector = if Some(t) == last_tab { "└" } else { "├" };
-                    let tab_status =
-                        tab.panes.iter().map(|pane| Status::from_wire(&pane.status)).max().unwrap_or(Status::Idle);
-                    let label = format!("{} {}", tab_status.glyph_for(opts.glyphs), tab.name);
-                    prefixed_line(
-                        width,
-                        4,
-                        || format!("  {connector} {label}"),
-                        |avail| format!("  {connector} {}", Seg::new(&idle, truncate(&label, avail))),
-                    )
+                    // The most severe pane picks the glyph; among Running
+                    // panes a spinning one outranks a steady one, as in a
+                    // local tab (`rollup::roll_up`).
+                    let (status, glyph, spin) = tab
+                        .panes
+                        .iter()
+                        .map(|pane| peer_face(pane, opts))
+                        .max_by_key(|&(status, _, spin)| (status, spin))
+                        .unwrap_or((Status::Idle, Status::Idle.glyph_for(opts.glyphs), PeerSpin::Still));
+                    let label = format!("{glyph} {}", tab.name);
+                    let plain = || format!("  {connector} {label}");
+                    let text = if status == Status::Idle {
+                        prefixed_line(width, 4, plain, |avail| {
+                            format!("  {connector} {}", Seg::new(&idle, truncate(&label, avail)))
+                        })
+                    } else {
+                        prefixed_line(width, 4 + cols(glyph) + 1, plain, |avail| {
+                            format!(
+                                "  {connector} {} {}",
+                                Seg::bold(opts.hues.sgr(status.role()), glyph.to_string()),
+                                Seg::new(&idle, truncate(&tab.name, avail)),
+                            )
+                        })
+                    };
+                    (text, spin)
                 }
                 Some(p) => {
                     let pane = &tab.panes[p];
                     let last_in_tab = !matches!(shown.get(i + 1), Some(&(next, Some(_))) if next == t);
                     let branch = if last_in_tab { "└" } else { "├" };
-                    let status = Status::from_wire(&pane.status).glyph_for(opts.glyphs);
-                    let kind = Kind::from_source(&pane.kind).mark(opts.glyphs);
-                    let label = format!("{status} {kind} {}", pane.label);
-                    prefixed_line(
-                        width,
-                        6,
-                        || format!("    {branch} {label}"),
-                        |avail| format!("    {branch} {}", Seg::new(&idle, truncate(&label, avail))),
-                    )
+                    let (status, glyph, spin) = peer_face(pane, opts);
+                    let mark = Kind::from_source(&pane.kind).mark(opts.glyphs);
+                    let label = format!("{glyph} {mark} {}", pane.label);
+                    let plain = || format!("    {branch} {label}");
+                    let text = if status == Status::Idle {
+                        prefixed_line(width, 6, plain, |avail| {
+                            format!("    {branch} {}", Seg::new(&idle, truncate(&label, avail)))
+                        })
+                    } else {
+                        let text_color =
+                            if status == Status::Pending { opts.hues.sgr(Role::Attention) } else { &dim_strong };
+                        prefixed_line(width, 6 + cols(glyph) + 1 + cols(mark) + 1, plain, |avail| {
+                            format!(
+                                "    {branch} {} {} {}",
+                                Seg::bold(opts.hues.sgr(status.role()), glyph.to_string()),
+                                Seg::bold(&dim_strong, mark.to_string()),
+                                Seg::new(text_color, truncate(&pane.label, avail)),
+                            )
+                        })
+                    };
+                    (text, spin)
                 }
             };
-            Line::new(text, Some(target), LineBg::Rail)
+            Line::new(text, Some(target), LineBg::Rail).with_spin(spin)
         })
         .collect()
 }

@@ -100,7 +100,8 @@ Fast (1 Hz) while there is tick-windowed work, subdivided into spinner frames
 (`spinner_fps`) while a visible rail has full-speed work spinning — frames
 repaint, but the tick still runs once a second — Slow (once a minute) while only
 minute-granular ages change, and disarmed
-otherwise. Service rows and remote rows never pin Fast.
+otherwise. Service rows and remote rows never pin Fast. A peer's spinner
+counts only while the rail drew it (`RenderedRail::peer_spin`).
 Trigger lists: design.md → *Timer and cadence*.
 
 ## Render gate

@@ -103,6 +103,13 @@ An idle program row with no attention text and no OSC 7501 `msg` (an idle
 Claude Code) shows the pane title instead, as a peer's tree does. Command
 rows never take the title.
 
+A pane row in an expanded peer's tree draws the glyph column of this matrix
+in the same colors: a spinner for a Running `Job`, the steady `▸` for a
+`Service` or a `Remote`, the status glyph otherwise. Its text is Zellij's
+alone: no run tag, no wait tag, no `exit N`, no `✓` hotspot. Its spinner
+eases after ten minutes of work, and keeps the fast cadence only while the
+row is on screen ([`design.md`](design.md) §9).
+
 Every terminal pane has a row, in a local card and in an expanded peer's
 tree. A pane Zellij reports no status for (an idle shell, a program that
 never sent OSC 7501) is *untracked*: a muted Idle `○` row with the `Other`
