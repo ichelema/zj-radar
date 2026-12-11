@@ -93,7 +93,13 @@ fn running_glyph(kind: Kind, now_tick: u64, now_frame: u64, since_tick: u64) -> 
 /// its calm pace ignores the frame rate) — a long-runner signals "still
 /// going, nothing new" instead of anxiety.
 fn spin_glyph(now_tick: u64, now_frame: u64, since_tick: u64) -> char {
-    if now_tick.saturating_sub(since_tick) > EASE_AFTER_TICKS {
+    spin_face(now_tick, now_frame, now_tick.saturating_sub(since_tick) > EASE_AFTER_TICKS)
+}
+
+/// The two faces behind [`spin_glyph`], for a caller that times the ease on
+/// another clock (`peer_face`).
+fn spin_face(now_tick: u64, now_frame: u64, eased: bool) -> char {
+    if eased {
         crate::status::working_spin(((now_tick / 4) % 2) as usize)
     } else {
         crate::status::working_spin(now_frame as usize)
@@ -1841,10 +1847,10 @@ fn peer_face(pane: &SummaryPane, opts: &RenderOpts) -> (Status, char, PeerSpin) 
         (status, status.glyph_for(opts.glyphs), PeerSpin::Still)
     } else if Kind::from_source(&pane.kind).is_steady() {
         (status, SERVICE_GLYPH, PeerSpin::Still)
-    } else if opts.now_epoch_s.saturating_sub(pane.since_s) > EASE_AFTER_TICKS {
-        (status, crate::status::working_spin(((opts.now_tick / 4) % 2) as usize), PeerSpin::Eased)
     } else {
-        (status, crate::status::working_spin(opts.now_frame as usize), PeerSpin::Full)
+        let eased = opts.now_epoch_s.saturating_sub(pane.since_s) > EASE_AFTER_TICKS;
+        let spin = if eased { PeerSpin::Eased } else { PeerSpin::Full };
+        (status, spin_face(opts.now_tick, opts.now_frame, eased), spin)
     }
 }
 
