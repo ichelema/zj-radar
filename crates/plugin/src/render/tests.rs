@@ -3875,16 +3875,16 @@ fn peer_lines_with_pane_ids_focus_the_pane_not_a_tab() {
     assert_eq!(targets, vec![(Some(9), None), (Some(9), None), (Some(4), None)]);
 }
 
-/// A "zeta" peer with one tab "api" holding a Claude pane per `(status, label)`.
-fn peer_with_panes(panes: &[(&str, &str)]) -> BadgeEntry {
+/// A "zeta" peer with one tab "api" holding a pane per `(kind, status, label)`.
+fn peer_with_panes(panes: &[(&str, &str, &str)]) -> BadgeEntry {
     use crate::sessions::{SummaryPane, SummaryTab};
     let mut peer = badge_entry("zeta", false, 0, 0, None, false);
     peer.tabs = vec![SummaryTab {
         name: "api".into(),
         panes: panes
             .iter()
-            .map(|&(status, label)| SummaryPane {
-                kind: "claude".into(),
+            .map(|&(kind, status, label)| SummaryPane {
+                kind: kind.into(),
                 status: status.into(),
                 label: label.into(),
                 ..Default::default()
@@ -3902,11 +3902,11 @@ fn peer_with_panes(panes: &[(&str, &str)]) -> BadgeEntry {
 #[test]
 fn peer_lines_take_the_status_colors_of_local_pane_lines() {
     let peer = peer_with_panes(&[
-        ("running", "work"),
-        ("pending", "ask"),
-        ("done", "ok"),
-        ("error", "boom"),
-        ("idle", "rest"),
+        ("claude", "running", "work"),
+        ("claude", "pending", "ask"),
+        ("claude", "done", "ok"),
+        ("claude", "error", "boom"),
+        ("claude", "idle", "rest"),
     ]);
     let opts = ro(40, 0);
     let text: Vec<String> = render_peer_children(&peer, usize::MAX, &opts).into_iter().map(|l| l.text).collect();
@@ -3935,7 +3935,7 @@ fn peer_lines_take_the_status_colors_of_local_pane_lines() {
 
 #[test]
 fn colored_peer_lines_keep_the_grid_and_fit_any_width() {
-    let peer = peer_with_panes(&[("running", "work on it"), ("pending", "ask")]);
+    let peer = peer_with_panes(&[("claude", "running", "work on it"), ("claude", "pending", "ask")]);
     let mark = Kind::Claude.mark(GlyphSet::Plain);
     let grid = |width| -> Vec<String> {
         render_peer_children(&peer, usize::MAX, &ro(width, 0)).iter().map(|l| strip_sgr(&l.text)).collect()
@@ -3987,27 +3987,16 @@ fn a_running_peer_pane_spins_unless_steady_and_eases_on_the_wall_clock() {
 
 #[test]
 fn a_peer_tab_line_spins_with_its_liveliest_running_pane() {
-    let tab_line = |panes: &[(&str, &str)]| {
-        let mut peer = peer_with_panes(&[]);
-        peer.tabs[0].panes = panes
-            .iter()
-            .map(|&(kind, status)| crate::sessions::SummaryPane {
-                kind: kind.into(),
-                status: status.into(),
-                ..Default::default()
-            })
-            .collect();
-        let line = render_peer_children(&peer, usize::MAX, &ro(40, 2)).remove(0);
+    let tab_line = |panes: &[(&str, &str, &str)]| {
+        let line = render_peer_children(&peer_with_panes(panes), usize::MAX, &ro(40, 2)).remove(0);
         (strip_sgr(&line.text), line.spin)
     };
+    let (server, agent) = (("server", "running", ""), ("claude", "running", ""));
     let spinner = crate::status::working_spin(2);
-    assert_eq!(
-        tab_line(&[("server", "running"), ("claude", "running")]),
-        (format!("  └ {spinner} api\n"), PeerSpin::Full)
-    );
-    assert_eq!(tab_line(&[("server", "running")]), ("  └ ▸ api\n".to_string(), PeerSpin::Still));
+    assert_eq!(tab_line(&[server, agent]), (format!("  └ {spinner} api\n"), PeerSpin::Full));
+    assert_eq!(tab_line(&[server]), ("  └ ▸ api\n".to_string(), PeerSpin::Still));
     // A waiting pane outranks the running one: its glyph does not move.
-    assert_eq!(tab_line(&[("claude", "running"), ("claude", "pending")]), ("  └ ◆ api\n".to_string(), PeerSpin::Still));
+    assert_eq!(tab_line(&[agent, ("claude", "pending", "")]), ("  └ ◆ api\n".to_string(), PeerSpin::Still));
 }
 
 /// ICH-691: the rail reports a peer's spinner only when it drew the line, so
@@ -4015,7 +4004,8 @@ fn a_peer_tab_line_spins_with_its_liveliest_running_pane() {
 /// or a mini.
 #[test]
 fn only_a_drawn_peer_spinner_reaches_the_rail() {
-    let badge = vec![badge_entry("home", true, 0, 0, None, false), peer_with_panes(&[("running", "build it")])];
+    let peer = peer_with_panes(&[("claude", "running", "build it")]);
+    let badge = vec![badge_entry("home", true, 0, 0, None, false), peer];
     let rows = [tab(1, "local", display(Status::Idle, 0, 0, None))];
     let opts = |height| RenderOpts { height, badge: badge.clone(), session_tree: true, ..ro(32, 0) };
 
