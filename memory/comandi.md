@@ -13,7 +13,7 @@ cargo fmt --all --check
 cargo test --workspace
 cargo clippy --workspace --all-targets --all-features -- -D warnings
 cargo build --release --target wasm32-wasip1 -p zj-radar-plugin
-env -u HISTFILE just test-e2e  # dal vivo, circa 60 s; base: 32/32 dopo ICH-649
+env -u HISTFILE just test-e2e  # dal vivo, circa 60 s; base: 34/34 dopo ICH-691
 ```
 
 - `just ci` raccoglie fmt, test, clippy, build wasm e `test-bash`. Con i job di default può morire per la memoria
@@ -22,7 +22,8 @@ env -u HISTFILE just test-e2e  # dal vivo, circa 60 s; base: 32/32 dopo ICH-649
   `cargo test` e fa fallire clippy (ICH-656).
 - `just ci` fa clippy solo sull'host. `cargo clippy --release --target wasm32-wasip1 -p zj-radar-plugin -- -D warnings`
   dà 3 errori preesistenti in `lib.rs` (`u32::from(ids.client_id)`, due `col as usize`): non sono regressioni.
-- `just review` accetta le modifiche volute agli snapshot insta.
+- `just review` accetta le modifiche volute agli snapshot insta. `cargo-insta` non è installato sulla VPS: uno
+  snapshot nuovo si scrive con `INSTA_UPDATE=always cargo test -p zj-radar-plugin <test>`.
 - Clippy dopo `touch` o `cargo clean -p zj-radar`: per conferma filtra l'output per `Checking zj-radar v`.
 
 ## Test fuori da cargo
@@ -35,7 +36,8 @@ env -u HISTFILE just test-e2e  # dal vivo, circa 60 s; base: 32/32 dopo ICH-649
 ## e2e
 
 - `ZJR_E2E_PLUGIN_WASM=<path>` punta l'harness a un altro wasm, per esempio per un confronto con il wasm di `main`.
-  Impostata vuota rompe il test: toglila con `env -u`.
+  Impostata vuota rompe il test: toglila con `env -u`. Con un `CARGO_TARGET_DIR` separato serve sempre: l'harness
+  cerca il wasm in `<worktree>/target/wasm32-wasip1/release/zj_radar.wasm`, non nel target scelto.
 - L'harness lascia una cartella `/tmp/zjradar-e2e-<sessione>` a ogni run.
 - e2e in CI a mano (`e2e.yml` è spento, [ambiente.md](ambiente.md)):
 

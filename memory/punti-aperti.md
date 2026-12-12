@@ -5,6 +5,12 @@ si chiude, rimuovi la sua voce. Una issue nuova parte solo con la conferma dell'
 
 ## Seguiti delle issue
 
+- **ICH-691**: limite dei due client, scritto in `docs/design.md`: `Event::Visible` vale per plugin id, quindi il rail
+  di un client che ha lasciato un tab ancora guardato da un altro client resta «visibile» e gira a `spinner_fps` per
+  lo spinner di un peer (vicino a ICH-479). Un rail più stretto di 10 colonne mostra le righe dei peer senza colore,
+  e alla rivelazione di un rail può partire uno scatto del timer in più (limiti accettati). Il comando host dentro
+  `render` è provato dal vivo solo su Zellij 0.47.0 (build `dist`). Mancano due test runtime: il passaggio Full →
+  Eased nello stesso runtime, e un fire di frame dopo la fine di uno spinner locale che non ridisegna.
 - **ICH-678**: il codice del fix (zellij#6102) l'ha controllato solo la sessione che lo ha scritto: niente review
   (scelta dell'utente). In `dist` convivono due registrazioni dei posti dei pane accanto ai collassati (#6046 e
   #6102): si possono unificare quando le due PR sono decise upstream. `dist` è indietro di 12 commit su

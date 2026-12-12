@@ -31,6 +31,11 @@ Progetto, macchine, produzione, Zellij installato, GitHub, CI, Linear e Hindsigh
   è bsdtar, che esce con 0 su un input vuoto.
 - Una PR già aperta non riavvia i check dopo `gh workflow enable`: chiudi e riapri la PR o fai un push.
   `gh run view --log` non dà log finché tutta la run non è finita.
+- `test-macos` può finire `cancelled` dopo 15 minuti senza nessuno step, e la run risulta `failure`: GitHub non ha
+  assegnato un runner macOS (due run di fila a ICH-691). `gh run view --log` risponde «log not found»; la causa è nelle
+  annotazioni: `gh api repos/ichelema/zj-radar/check-runs/<job-id>/annotations` («The job was not acquired by Runner
+  of type hosted even after multiple attempts»). Non dipende dal diff: rilancia con
+  `gh run rerun <run> --failed -R ichelema/zj-radar`.
 
 ## Macchine
 

@@ -5,6 +5,17 @@ sono in [zellij.md](zellij.md).
 
 ## Codice del plugin
 
+- Spinner dei peer (ICH-691): solo il disegno sa se una riga animata di un peer resta a schermo, perché il taglio
+  dipende dalle altezze delle card. La riga porta `PeerSpin` (`Still`, `Eased`, `Full`), il frame lo riassume in
+  `RenderedRail::peer_spin`, e `PluginRuntime::peer_spin` lo legge solo con `paints()` e `placed`.
+  `arm_after_render` arma il timer dopo il disegno: `render` in `lib.rs` lo chiama prima di `print!`, perché comando
+  host e frame escono dallo stesso stdout e Zellij legge tutto lo stdout scritto fin lì come comando.
+- `frame_fire` salta `project`: ogni cosa che `project` tiene aggiornata va fatta anche lì (ora dell'evento in
+  `last_now_epoch_s`, azzeramento del segno dello spinner su un rail che non disegna). `frame_fire` ridisegna solo se
+  qualcosa gira a velocità piena (`fast_cadence`): vale anche per le righe locali.
+- Ora di inizio di un pane di un peer: `Sessions::update_global` conserva il primo `since_s` visto finché il pane
+  resta Running, perché Zellij lo sposta a ogni aggiornamento del record ([zellij.md](zellij.md)). Un rail caricato
+  dopo conta dall'ultimo aggiornamento; due lavori fusi in una push tengono l'inizio del primo.
 - Cadenza Slow (ICH-660): la armano solo `pending_wait_unsaturated` e `running_task_unsaturated` (task Running con
   `task_lines lines`, non sul mini). Un'età nuova a minuti disegnata su una riga che non anima ha bisogno di un suo
   predicato in `desired_cadence`: prima il ledger teneva Slow armata per un'ora dopo ogni completion e nascondeva
@@ -51,6 +62,11 @@ sono in [zellij.md](zellij.md).
 
 ## Test ed e2e
 
+- Timer nei test runtime (ICH-691): la config condivisa fissa `spinner_fps: 1`. Il percorso di default (frame) si
+  copre solo con `rt.config.spinner_fps = 4` e `fire(&mut rt, FRAME_S)`. Una rivelazione emette anche
+  `RequestSessionPreview`: asserisci l'assenza di `SetTimeout`, non una lista di effetti vuota.
+- Un test e2e sul colore di una riga di un peer confronta il colore del glifo con quello di un agente locale al
+  lavoro nella stessa sessione, non con un valore scritto a mano: il tema decide il colore.
 - Un bordo dello stato (Done → Idle visto) si prova solo consegnando i due stati: una fixture che consegna solo lo
   stato finale passa anche sul codice vecchio (ICH-660, review). Il Done visto reale è attention Idle con source
   `Other` e record root `Done` conservato: una fixture senza record dà osservazione `None`, non una riga Idle.
@@ -92,6 +108,8 @@ sono in [zellij.md](zellij.md).
 - Un reviewer in background sopravvive alla chiusura della sessione: si riprende con SendMessage all'agent id, che
   riusa il worktree di review (ICH-656).
 - La sessione che implementa non si recensisce da sola: la review va a un subagente.
+- Dopo i fix sul codice del timer conviene una seconda review: a ICH-691 la seconda ha trovato un residuo del fix
+  della prima (`frame_fire` non azzerava il segno dello spinner e non salvava l'ora).
 
 ## Strumenti e sessione
 
@@ -145,6 +163,12 @@ sono in [zellij.md](zellij.md).
   righe vuote più footer; zero tab senza peer tree porta all'onboarding. Slow resta anche per l'età dei task Running
   sotto una riga idle (scelta dell'utente dopo la review). Il tag a `59m` al confine di 1h con un fire Fast in volo è
   un limite accettato, comune ai tag di attesa.
+- ICH-691 (scelte dell'utente dell'11 dicembre 2026): lo spinner delle righe dei peer gira a velocità piena
+  (`spinner_fps`), non un frame per tick. Una riga pane di un peer ha i colori della riga pane locale: solo il glifo
+  nel colore di stato e in grassetto, segno e testo in `dim_strong`, testo nel colore di attenzione per Pending, riga
+  idle in `idle_text`. Un comando shell non servizio gira; servizio e sessione remota mostrano `▸`. Scartati: un tick
+  di verifica a ogni repaint (lascia un fire sprecato con la riga tagliata) e un render nascosto in `project` (doppio
+  render per evento).
 - ICH-656 e ICH-657: ogni pane terminale ha una riga, sempre attiva (niente opzione `all_panes`); un pane senza stato è
   una riga idle `○ ⦿ <titolo>` di tipo `Other`; la striscia `+N idle` resta invariata; i plugin sono esclusi.
 - Lingua di Linear, PR e commit: regola 2 di [regole.md](regole.md).

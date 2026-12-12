@@ -61,6 +61,14 @@ il plugin e per le prove. Controlla un fatto sul sorgente prima di basarci un fi
 - `session_attention` mette negli items anche pane Idle (watched, remembered; muted, Quiet e NewOutput arrivano Idle).
   `GlobalAttentionUpdate` non porta i record. Zellij non riporta mai Working per `vim` o un comando full-screen.
 - Il testo di attention include già etichetta e progress (`working 40%: …`, `needs approval: …`) e viene troncato.
+- `Event::Visible` vale per plugin id, non per client: resta vero finché un client qualsiasi mostra il tab
+  (`sync_plugin_visibility` in `zellij-server/src/screen.rs`). Il rail di un client che ha lasciato il tab non riceve
+  `Visible(false)` se un altro client lo guarda ancora (ICH-691).
+- Le push verso i peer hanno un debounce di 150 ms (`PEER_PUSH_DEBOUNCE`, `zellij-server/src/attention/peers.rs`). Il
+  `since_ms` di un pane di un peer è `record.updated_ms`: si sposta a ogni aggiornamento del record, non è l'inizio
+  del lavoro (ICH-691).
+- Un comando host mandato dentro `render` funziona solo prima di stampare il frame: comando e frame usano lo stesso
+  stdout e Zellij legge tutto lo stdout scritto fin lì come comando (provato dal vivo su 0.47.0, ICH-691).
 
 ## Shell e comandi
 
