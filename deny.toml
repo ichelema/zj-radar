@@ -14,6 +14,12 @@ exclude-dev = true
 
 [advisories]
 version = 2
+ignore = [
+  # libsqlite3-sys 0.27 arrives through rusqlite 0.30 <- zellij-utils 0.46.0
+  # (zellij-tile's dependency); the patch is only in libsqlite3-sys 0.39 /
+  # rusqlite 0.41, out of our reach. Drop this entry when bumping zellij-tile.
+  { id = "RUSTSEC-2026-0459", reason = "transitive via zellij-utils 0.46.0; remove on the zellij-tile bump" },
+]
 
 # Every license below is present in the shipped tree today (cargo-deny warns
 # on unmatched allowances, keeping this list honest). All permissive or
