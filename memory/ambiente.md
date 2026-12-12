@@ -17,8 +17,12 @@ Progetto, macchine, produzione, Zellij installato, GitHub, CI, Linear e Hindsigh
 ## CI
 
 - `ci.yml` (job `checks`, `test-macos`, `msrv`, `hermetic`; `deny` solo nel cron notturno) e `release.yml` sono
-  attivi. `cancel-in-progress` vale fuori da `main`.
-- `e2e.yml` e `funnel.yml` sono `disabled_manually`: `e2e.yml` abilitato gira ogni notte e apre issue. Prima di un tag
+  attivi. `cancel-in-progress` vale fuori da `main`. Il job `deny` non gira mai sulle PR: un cambio a `Cargo.lock`
+  o a `deny.toml` si prova in locale con `cargo-deny` ([comandi.md](comandi.md), «Strumenti»).
+- Il fork ha le issue GitHub spente: dopo un fallimento notturno l'action `nightly-failure-issue` riceve il 410
+  «Issues has been disabled» e scrive solo un warning nel run (ICH-679). L'avviso resta l'email di GitHub e il
+  controllo della CI notturna alla ripresa.
+- `e2e.yml` e `funnel.yml` sono `disabled_manually`: `e2e.yml` abilitato gira ogni notte. Prima di un tag
   abilitali tutti e due (`release.yml` li chiama con `workflow_call`; non è controllato se un workflow disabilitato si
   può chiamare), poi disabilitali. In auto mode il classificatore nega `gh workflow disable` («CI Bypass»): lo esegue
   l'utente.

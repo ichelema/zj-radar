@@ -5,6 +5,11 @@ si chiude, rimuovi la sua voce. Una issue nuova parte solo con la conferma dell'
 
 ## Seguiti delle issue
 
+- **ICH-679**: il job `deny` è provato solo in locale; la prima run notturna dopo il merge `93260fa` non è ancora
+  controllata (in CI gira `cargo-deny` 0.22.2, in locale 0.22.3). Il wasm e la CLI in produzione (`9cf8faa`) hanno
+  ancora `serde_json` 1.0.150: il bump arriva con la prossima messa in produzione (regola 3). Preesistente, da
+  upstream: `listForRepo` dell'action restituisce anche le PR, quindi una PR aperta con il titolo
+  «nightly failure: CI» riceverebbe il commento. Non controllato chi riceve l'email dei fallimenti schedulati.
 - **ICH-692**: finding #4 LOW `PLAUSIBLE` lasciato aperto: con `track_commands true`, un agente lanciato come comando
   può arrivare come item Command dopo un Done visto e cancellare il kind ricordato. Il segno di un agente uscito
   mentre idle resta sulla shell finché Zellij non manda un item Command (limite accettato, scritto nelle docs).
