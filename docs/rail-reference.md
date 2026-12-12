@@ -75,7 +75,9 @@ marker itself is never dropped for the badge's sake.
 with a `═` rule), while any row is Running *animating* work (a job, not a
 steady-`▸` service), the rule swaps one `═` for a bold accent `◆` at column
 `now_tick % width`. It is a pure function of `now_tick`: it marches one column
-per render tick and disappears as soon as no row is Running. Fixtures below are
+per render tick and disappears as soon as no row is Running. With
+`session_tree true`, another session's agent at work beats the rule too
+(`BadgeEntry::animating`); the scenarios here have no peers. Fixtures below are
 captured at the harness's fixed `now_tick = 0`, so a Compact/Comfortable
 scenario with a Running row shows `◆═══════════════════════════════`.
 

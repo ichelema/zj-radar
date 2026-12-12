@@ -588,7 +588,8 @@ speeds or not at all (`PluginRuntime::desired_cadence`):
 - **Fast (1 Hz)** while there is tick-windowed work: the permission request
   still in flight; a spinning glyph (`TrackedObservation::animating`: Running
   and not steady); an active ping flash (two ticks after a pane flips to
-  Pending); a peer's spinner the rail drew (`PluginRuntime::peer_spin`, §9);
+  Pending); a peer's spinner or heartbeat the rail drew
+  (`PluginRuntime::peer_spin`, §9);
   a pending cross-session cycle selection awaiting its
   idle-commit; and the two ticks a rail waits after a toggle before it looks
   for its pair (§5, *The rail pair*).
@@ -748,8 +749,10 @@ grading.
 
 This session's own row is `Sessions::set_own`, fed with counts derived from
 the rail rows (`summary_counts`, by the same rule) whenever the radar
-generation moves. The local rail's rows, header
-badge, and footer stay tab-level summaries. Pure state in `sessions.rs`,
+generation moves. The local rail's rows and header
+badge stay tab-level summaries. With `session_tree` on, the footer tally
+adds each peer's `running` and `attention`, folded or not: one total, local
+tabs by headline plus peer panes by the badge rule (ICH-693). Pure state in `sessions.rs`,
 wiring in `runtime.rs`, render in `render.rs::render_session_badge`
 (headings) and `render_peer_children` (the `session_tree` tree).
 
@@ -803,6 +806,17 @@ everything written so far as the command. A spinner that leaves the screen
 (a cut, a fold, the work ending) arms nothing more: the fire already in
 flight lands, repaints nothing, and the chain ends. It adds no host read and
 no work to `Sessions::badge()`.
+
+The header heartbeat beats for a peer too (ICH-693): with `session_tree` on,
+a peer whose agent is at work drives the `◆` on the `═` rule, even folded or
+cut off below. `PeerSession::summary` sets `SessionSummary::animating` from
+every item when the push arrives, by the local glyph rule: a counted Running
+pane (so not a shell command) of a kind that is not steady. A collapsed peer
+reaches the render without its tree, so the render cannot derive it. The
+rule's `Line` then carries `PeerSpin::Eased`, and the timer path above keeps
+Fast armed while a paint shows it: never Frame, since the beat moves one
+column per tick. Cards density has no rule, so there a peer's work arms
+nothing. A mini draws no header.
 
 "On screen" is Zellij's word, and `Visible` is per pane, not per client. A
 tab one client left while another still views it stays visible to the first
