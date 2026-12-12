@@ -5,6 +5,12 @@ si chiude, rimuovi la sua voce. Una issue nuova parte solo con la conferma dell'
 
 ## Seguiti delle issue
 
+- **ICH-692**: finding #4 LOW `PLAUSIBLE` lasciato aperto: con `track_commands true`, un agente lanciato come comando
+  può arrivare come item Command dopo un Done visto e cancellare il kind ricordato. Il segno di un agente uscito
+  mentre idle resta sulla shell finché Zellij non manda un item Command (limite accettato, scritto nelle docs).
+  Mancano due test host: il ricordo raccolto con `session_tree` spento, e la catena `PeerSession::summary` →
+  `Sessions::update_global` (i test di `sessions.rs` costruiscono `pane_kinds` a mano). Non provati dal vivo un peer
+  senza client e un pane in un tab nascosto.
 - **ICH-693**: il doppio conteggio di un `zellij attach <peer>` annidato (limite documentato) è controllato solo sui
   sorgenti, non dal vivo. L'header `N!` conta solo i tab locali mentre il footer conta anche i peer: con un peer in
   attesa il footer dice `· 1 need you` e l'header non mostra `1!` (fuori perimetro della issue). Il battito dei peer

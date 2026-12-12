@@ -15,6 +15,13 @@ sono in [zellij.md](zellij.md).
   con `PeerSpin::Eased` e il percorso di ICH-691 arma Fast senza logica runtime nuova: un segnale animato nuovo di un
   peer basta marcarlo sulla `Line`. Il render filtra con `shows_peer_tree()`; il gate `show_trees` di
   `BadgeEntry::animating` serve solo a non ridisegnare un rail senza alberi, e un test lo fissa.
+- Kind di un agente idle di un peer (ICH-692): `PeerSession::summary` riempie `SessionSummary::pane_kinds` su tutti
+  gli item (`Some(kind)` per un `app` noto, `None` per un comando della shell o un `app` fuori da `kinds!`, niente per
+  un item senza `app`). `Sessions::update_global` lo travasa in `known_kinds` e lo svuota prima di salvare i peer;
+  `Sessions::badge` lo applica in un solo punto (`with_known_kinds`) alle righe idle `other`, da item o da anteprima.
+  Un dato nuovo per le righe dei peer va applicato lì: copre item e `merge`, e il confronto `before`/`after` di
+  `update_global` vede il cambio. Uno snapshot di render con il kind scritto a mano non protegge il ricordo: lo
+  proteggono lo unit di `sessions.rs` e l'e2e.
 - `frame_fire` salta `project`: ogni cosa che `project` tiene aggiornata va fatta anche lì (ora dell'evento in
   `last_now_epoch_s`, azzeramento del segno dello spinner su un rail che non disegna). `frame_fire` ridisegna solo se
   qualcosa gira a velocità piena (`fast_cadence`): vale anche per le righe locali.
@@ -185,6 +192,11 @@ sono in [zellij.md](zellij.md).
   Frame. Scartate: la regola unica (cambierebbe il footer locale) e la parte locale distinta dal totale. In `cards`
   non c'è battito. Il doppio conteggio di un `zellij attach <peer>` annidato è un limite documentato in
   `docs/using.md` e `docs/design.md`.
+- ICH-692 (scelta dell'utente del 12 dicembre 2026): il kind di un agente idle di un peer viene solo dal plugin, che
+  lo ricorda per istanza; nessun cambio nel fork di Zellij e nessuna issue per il fork. Limiti accettati e scritti in
+  `docs/using.md` e `docs/design.md` §9: un rail caricato dopo, o un agente mai visto attivo, mostra `○ ⦿`; un agente
+  uscito mentre idle tiene il segno finché Zellij non manda un item Command; una rinomina della sessione svuota i
+  ricordi. Scartata l'opzione fork (`detail.app` sugli Idle e pane Idle con `app` come item in `session_attention`).
 - ICH-656 e ICH-657: ogni pane terminale ha una riga, sempre attiva (niente opzione `all_panes`); un pane senza stato è
   una riga idle `○ ⦿ <titolo>` di tipo `Other`; la striscia `+N idle` resta invariata; i plugin sono esclusi.
 - Lingua di Linear, PR e commit: regola 2 di [regole.md](regole.md).

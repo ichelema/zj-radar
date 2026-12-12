@@ -60,6 +60,11 @@ il plugin e per le prove. Controlla un fatto sul sorgente prima di basarci un fi
   vale solo senza root (Opencode, pane child-only).
 - `session_attention` mette negli items anche pane Idle (watched, remembered; muted, Quiet e NewOutput arrivano Idle).
   `GlobalAttentionUpdate` non porta i record. Zellij non riporta mai Working per `vim` o un comando full-screen.
+- Un pane Idle ha `detail` vuoto (`resolve` in `tracker.rs`, ramo senza candidato): niente `app`, anche con un record
+  root o un Done visto. Un comando della shell diventa item solo se fallisce, se dura oltre `done_threshold_secs`
+  (default 10 s) con il pane non guardato, o mentre gira con `track_commands true`: un comando breve non lascia
+  nessun item per i peer (ICH-692, provato dal vivo). Una rinomina di sessione manda ai peer il nome vecchio a `None`
+  e poi il nome nuovo (`peers.rs`). L'inbox di `session-manager` con `show_quiet` elenca anche gli item idle.
 - Il testo di attention include già etichetta e progress (`working 40%: …`, `needs approval: …`) e viene troncato.
 - `Event::Visible` vale per plugin id, non per client: resta vero finché un client qualsiasi mostra il tab
   (`sync_plugin_visibility` in `zellij-server/src/screen.rs`). Il rail di un client che ha lasciato il tab non riceve
