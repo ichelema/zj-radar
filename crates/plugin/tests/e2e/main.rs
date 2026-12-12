@@ -1507,6 +1507,16 @@ fn an_expanded_peer_idle_agent_keeps_its_mark() {
     });
     eprintln!("[e2e] A's rail with the peer's agent idle (32 cols):\n{}", sidebar_region(&a.screen(), 32));
     assert!(idle, "the peer's idle agent never showed `○ ✳`. See the printed rail above.");
+
+    // A short shell command leaves Zellij no item for the pane, so the mark
+    // stays: the limit `docs/using.md` states.
+    b.run_in_shell("ls / >/dev/null");
+    let cleared = a.wait_until(Duration::from_secs(3), |s| !sidebar_region(&s.screen(), 32).contains("○ ✳"));
+    eprintln!(
+        "[e2e] A's rail after a short command in the peer's pane (32 cols):\n{}",
+        sidebar_region(&a.screen(), 32)
+    );
+    assert!(!cleared, "a short shell command cleared the idle agent's mark. See the printed rail above.");
     eprintln!("[e2e] PASS: the peer's idle agent keeps its mark");
 }
 

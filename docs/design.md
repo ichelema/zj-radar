@@ -737,10 +737,13 @@ or a program whose `app` names no kind, which means the agent left. `Sessions::u
 pane in `known_kinds`, and `Sessions::badge` gives it to the idle `other`
 rows, from an item or from the preview. It lives in memory, per rail: a rail
 loaded after the agent went idle, or an agent never seen active (only
-`state=idle`), shows `⦿` until the agent reports again, and an agent that
-exits while idle keeps its mark until a shell command runs in that pane or
-the session goes. The row stays idle, so it counts for nothing and gives way
-first under a cut.
+`state=idle`), shows `⦿` until the agent reports again. An agent that exits
+while idle keeps its mark until Zellij sends a shell-command item for that
+pane, which happens only for a command that fails or that runs past
+`done_threshold_secs` unseen, or for any running one with `track_commands`;
+a short command leaves no item. The kinds follow the session's name, so a
+rename, or a scan the peer misses, drops them. The row stays idle, so it
+counts for nothing and gives way first under a cut.
 
 The rule reads the pane's status, and the two sides read it from different
 places. Peers carry Zellij's status only: `GlobalAttentionUpdate` has no OSC
