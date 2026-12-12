@@ -874,7 +874,13 @@ impl PluginRuntime {
         // a commit clears `Sessions::wants_fast_cadence`, and the chain must
         // be free to decay to Slow on this same pass rather than one fire
         // late.
+        let had_selection = self.sessions.wants_fast_cadence();
         let session_commit = self.sessions.tick();
+        // A selection dropped without a commit (the cancel gesture, or a
+        // vanished session) leaves its bold on screen unless this fire
+        // repaints: nothing else may be ticking. A commit needs no repaint —
+        // the client leaves the session.
+        let selection_dropped = had_selection && !self.sessions.wants_fast_cadence() && session_commit.is_none();
         if let Some(CommitTarget { name, attention_tab_position, attention_pane_id }) = session_commit {
             effects.push(Effect::SwitchSession {
                 name,
@@ -895,6 +901,7 @@ impl PluginRuntime {
         // shows on the tick after its first repeat went out.
         let awaiting_permission = self.permission.is_requesting();
         let render = awaiting_permission
+            || selection_dropped
             || self.timer_should_continue()
             // A Slow fire exists to repaint `· Nm` tags — even when nothing
             // else changed, a `· Nm` tag may have moved.

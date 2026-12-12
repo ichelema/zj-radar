@@ -847,6 +847,28 @@ fn session_cycle_commits_via_switch_session_effect_on_idle_tick() {
 }
 
 #[test]
+fn session_cycle_cancel_on_current_repaints_on_the_idle_tick() {
+    // Nothing animates, so only the cancel itself can ask for the repaint
+    // that drops the current line's bold.
+    let mut rt = runtime_with_granted_permission();
+    rt.tabs_changed(vec![tab(0, "team", true)]);
+    rt.global_attention_changed(vec![fresh(r#"{"session_name":"zeta","running":0,"attention":0}"#)]);
+    let unselected = rt.render(12, 40);
+
+    rt.control_pipe("session-next"); // selects zeta
+    assert!(rt.control_pipe("session-next").render, "back on the current session: the cancel gesture");
+    rt.timer_fast(); // covers the taps: resets the deadline
+    let tick = rt.timer_fast(); // the quiet fire clears the selection
+    assert!(
+        !tick.effects.iter().any(|e| matches!(e, Effect::SwitchSession { .. })),
+        "a cancel commits nothing, got {:?}",
+        tick.effects
+    );
+    assert!(tick.render, "the fire that clears the selection must repaint the stale bold away");
+    assert_eq!(rt.render(12, 40), unselected, "the repainted frame carries no selection");
+}
+
+#[test]
 fn first_session_tap_on_a_short_rail_shows_the_selected_line() {
     // `work` sorts after nine peers and the rail is 8 rows: the first tap
     // wraps to `pa0`, which the overflow rule would hide.
