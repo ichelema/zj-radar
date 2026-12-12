@@ -4394,7 +4394,7 @@ fn the_cards_keep_their_gaps_when_the_rule_takes_the_last_one() {
     // gaps between the cards — the planner must not count the third gap.
     use crate::config::Density;
     let rows: Vec<TabRow> = (1..=3)
-        .map(|n| tab(n, format!("t{n}"), display(Status::Running, 0, 1, Some(pd(&format!("job{n}"), Status::Running)))))
+        .map(|n| tab(n, format!("t{n}"), display(Status::Running, 0, 1, Some(pd(format!("job{n}"), Status::Running)))))
         .collect();
     let badge = vec![badge_entry("work", true, 3, 0, None, false), badge_entry("zeta", false, 0, 0, None, false)];
     for density in [Density::Comfortable, Density::Cards] {
@@ -4449,7 +4449,7 @@ fn a_session_rule_never_hangs_on_the_last_row() {
     use crate::config::Density;
     let mut badge = vec![badge_entry("work", true, 0, 0, None, false)];
     badge.extend((0..6).map(|n| badge_entry(&format!("pz{n}"), false, 0, 0, None, false)));
-    let local = vec![tab(1, "local", display(Status::Running, 0, 1, Some(pd("localjob", Status::Running))))];
+    let local = [tab(1, "local", display(Status::Running, 0, 1, Some(pd("localjob", Status::Running))))];
     for density in [Density::Compact, Density::Comfortable, Density::Cards] {
         for rows in [&[][..], &local[..]] {
             for height in 3..=20 {
@@ -4462,7 +4462,7 @@ fn a_session_rule_never_hangs_on_the_last_row() {
                 };
                 let rail = render_rail(rows, &opts);
                 let muted_rule = format!("{}{}", opts.hues.sgr(Role::Muted), "─".repeat(32));
-                let last = rail.ansi.split('\n').last().unwrap_or_default();
+                let last = rail.ansi.split('\n').next_back().unwrap_or_default();
                 let case = format!("{density:?} local={} height={height}", rows.len());
                 assert!(!last.contains(&muted_rule), "{case}: a rule on the last row:\n{}", grid(&rail.ansi, 32));
                 assert_eq!(rail.line_count(), rail.targets.len(), "{case}: lockstep");
