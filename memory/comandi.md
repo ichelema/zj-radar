@@ -60,6 +60,9 @@ env -u HISTFILE just test-e2e  # dal vivo, circa 60 s; base: 34/34 dopo ICH-691
   Aspetta « RADAR» o `Allow?` con un until-loop su `tmux -L zjrs capture-pane -p -t a` (il `sleep` in primo piano da
   solo è bloccato), poi `tmux -L zjrs kill-server` e `zellij delete-session` con lo stesso `ZELLIJ_SOCKET_DIR`.
 - Senza grant, il prompt di Zellij compare nel pane del rail: prima `zellij action move-focus left`, poi `y`.
+- Stato di prova nella shell dell'utente: un `printf` OSC 7501 digitato nel pane non arriva al rail, perché il prompt
+  lancia comandi esterni e alla loro fine Zellij scarta i record transitori. Emetti lo stato da uno script che poi
+  resta in primo piano (`printf …; sleep 20`), come fa un agente vero (provato il 2026-12-12).
 - Una sessione `attach --create-background` senza client non mostra niente nei pane e non applica il layout dei tab
   nuovi: dai un client in una PTY
   (`sleep 30 | script -qfc "stty rows 40 cols 100; zellij ..." /dev/null`) o un client tmux.
