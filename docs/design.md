@@ -597,7 +597,8 @@ speeds or not at all (`PluginRuntime::desired_cadence`):
   something spins at full speed (animating and not yet eased,
   `RadarState::has_full_speed_spinner`, or a peer's full-speed spinner on
   screen). Each fire advances the render-only
-  `frame` clock and repaints; the full tick runs only once the fires'
+  `frame` clock and repaints (a fire that lands after the last full-speed
+  spinner stopped paints nothing); the full tick runs only once the fires'
   reported elapsed adds up to a second, so `tick` keeps meaning seconds.
   Only a Slow arm is ever topped up (to Fast or Frame): two sub-second fires
   in flight could not be told apart by elapsed, so a Fast↔Frame switch waits
@@ -778,15 +779,23 @@ and eases to the tick-paced blink after `EASE_AFTER_TICKS` seconds of work.
 The ease reads the wall clock against `SummaryPane::since_s`, the start
 Zellij reports. Zellij moves that start on every record update, so
 `Sessions::update_global` keeps the first one while the pane stays Running.
+That is the first start this instance saw, not the start of the work: a rail
+loaded later (a new tab) counts from the record's last update, and can spin
+at full speed a pane an older rail already shows eased. Two runs Zellij
+reports in one push (it debounces the peers) read as one Running pane, so
+the second run keeps the start of the first.
 
 A peer's work is no state of this session, so the timer ticks for it only
 while one of its spinning rows is on screen, and only the paint knows that:
 the height cut depends on the cards' heights. Each peer `Line` carries a
 `PeerSpin` (`Still`, `Eased`, `Full`), and `RenderedRail::peer_spin` is the
-liveliest one among the lines that survived every cut.
+liveliest one among the lines that survived every cut; a line too narrow to
+show its glyph counts as `Still`.
 `PluginRuntime::peer_spin` reads it from the last paint, and reads `Still`
 for a rail that does not paint or that no manifest placed on a screen
-(`placed`). It keeps Fast armed, and Frame while it is `Full` (§6). The
+(`placed`). A `project` pass on a rail that does not paint clears it, so a
+reveal never arms for a spinner that stopped while the rail was dark. It
+keeps Fast armed, and Frame while it is `Full` (§6). The
 paint comes after the event's `project` pass, so the wasm glue's `render`
 calls `arm_after_render` and runs its `SetTimeout` before it prints the
 frame: a host command and the frame share stdout, and Zellij reads
