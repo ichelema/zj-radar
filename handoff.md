@@ -8,9 +8,8 @@ Aggiornato il 2026-12-12. Questo file dice solo cosa fare nella prossima session
 - Ultimo merge su `main`: PR #39 (ICH-692, un agente idle di un peer conserva il segno del suo kind, ricordo per
   istanza nel plugin, senza fork), merge `9cf8faa`. Dopo il merge su `main` ci sono solo commit di memoria, di
   handoff e di metriche.
-- Nessuna issue in corso: nessun worktree di issue, nessuna PR aperta su `ichelema/zj-radar`. Controlla con
-  `git ls-remote --heads origin` che il branch remoto `improvments/ICH-692` non esista più: la sua eliminazione
-  aspettava la risposta dell'utente a Blast Radius. Se esiste ancora, dillo all'utente: è già unito in `main`.
+- Nessuna issue in corso: nessun worktree di issue, nessun branch di issue (anche il remoto `improvments/ICH-692` è
+  eliminato), nessuna PR aperta su `ichelema/zj-radar`.
 - Prossima in coda: ICH-679 (CI notturna rossa nel job `deny`), poi ICH-664 (pannello float)
   ([memory/piano.md](memory/piano.md)).
 - ICH-680 è Blocked e aspetta il merge di zellij#6102 (fix di ICH-678 nel fork Zellij, `dist` `608bd1661`).
@@ -18,9 +17,9 @@ Aggiornato il 2026-12-12. Questo file dice solo cosa fare nella prossima session
   `48940260407`) era in corso alla scrittura: controllala con `gh run view 48940260407 -R ichelema/zj-radar`.
   `just test-e2e` 36/36 su `040df80`. La CI notturna è rossa nel solo job `deny` (ultima run `48890606658` del
   2026-12-11): è ICH-679.
-- Produzione: né ICH-691, né ICH-693, né ICH-692 sono installate. Sulla VPS il plugin è la build release di `main`
-  `0ecb668` dal 2026-12-07. `/usr/local/bin/zellij` è dal 2026-12-08 la build di `dist` con il fix di ICH-678 (sha256
-  `3125a878…`). Sul PC il plugin resta `4cf11a0` finché non esegui lì `chezmoi git -- pull --ff-only` e
+- Produzione: sulla VPS il plugin è dal 2026-12-12 la build release di `main` `9cf8faa` (ICH-691, ICH-693, ICH-692;
+  dotfiles `67d863b`); `setup zellij --check` e la prova di fumo sono verdi. `/usr/local/bin/zellij` è dal 2026-12-08 la build di `dist` con il fix di ICH-678 (sha256
+  `3125a878…`). Sul PC il plugin resta vecchio finché non esegui lì `chezmoi git -- pull --ff-only` e
   `chezmoi apply ~/.config/zellij/plugins/zj_radar.wasm ~/.local/bin/zj-radar`.
 
 ## Prossimo passo
@@ -38,8 +37,6 @@ Aggiornato il 2026-12-12. Questo file dice solo cosa fare nella prossima session
 
 ## Decisioni che servono all'utente
 
-- ICH-691, ICH-693 e ICH-692, messa in produzione: installare o no la build di `main` con le tre issue sulla VPS e nei
-  dotfiles (regola 3).
 - ICH-691, limite dei due client ([memory/punti-aperti.md](memory/punti-aperti.md)): aprire o no una issue. Il rail
   di un client che ha lasciato un tab ancora guardato da un altro client gira a `spinner_fps` per lo spinner di un
   peer, e a 1 Hz per il battito di un peer.
