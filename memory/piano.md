@@ -9,7 +9,8 @@ Todo, una alla volta, con il workflow di [CLAUDE.md](../CLAUDE.md).
 | Ordine | Issue | Cosa |
 | --- | --- | --- |
 | 1 | ICH-679 | CI notturna rossa: job `deny` con 5 advisory RustSec (`cargo update` di `serde_json`, `url`, `libz-sys`; ignore motivato di RUSTSEC-2026-0459) e step della issue GitHub che fallisce con le issue spente (scelta dell'utente del 2026-12-08) |
-| 2 | ICH-664 | Pannello float con l'overview di agenti e sessioni, aperto da keybind; cambia un non-goal di `docs/design.md` §12, serve un ADR (scelta dell'utente del 2026-12-06) |
+| 2 | ICH-701 | Sidebar con `session_tree true`: tra due sessioni esattamente una riga, la linea `─` a tutta larghezza in `Role::Muted` (il grigio del bordo `│`); niente riga vuota dopo l'ultima card locale se segue una sessione (scelta dell'utente del 2026-12-12) |
+| 3 | ICH-664 | Pannello float con l'overview di agenti e sessioni, aperto da keybind; cambia un non-goal di `docs/design.md` §12, serve un ADR (scelta dell'utente del 2026-12-06) |
 
 Dopo la coda, cerca con l'utente fra le issue Todo e Backlog del progetto che non sono in Blocked. I seguiti possibili
 non aperti come issue sono in [punti-aperti.md](punti-aperti.md).
