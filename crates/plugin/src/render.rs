@@ -500,7 +500,8 @@ impl Line {
         Line { text, target, hotspot: None, bg, spin: PeerSpin::Still }
     }
 
-    /// Mark a peer tree line as animated — the one setter for the field.
+    /// Mark a line as animated for a peer (a tree line, or the header rule
+    /// a peer's agent beats) — the one setter for the field.
     fn with_spin(mut self, spin: PeerSpin) -> Self {
         self.spin = spin;
         self
@@ -559,13 +560,14 @@ impl RenderedRail {
         RenderedRail { ansi, targets, hotspots, peer_spin }
     }
 
-    /// The liveliest peer tree line this rail drew: a line a cut dropped does
-    /// not count.
+    /// The liveliest line this rail drew for a peer (a tree line, or the
+    /// header rule it beats): a line a cut dropped does not count.
     pub(crate) fn peer_spin(&self) -> PeerSpin {
         self.peer_spin
     }
 
-    /// Forget the peer spinner this rail drew, once the rail is off screen.
+    /// Forget the peer spinner or heartbeat this rail drew, once the rail is
+    /// off screen.
     pub(crate) fn clear_peer_spin(&mut self) {
         self.peer_spin = PeerSpin::Still;
     }

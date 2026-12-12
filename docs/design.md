@@ -804,8 +804,9 @@ calls `arm_after_render` and runs its `SetTimeout` before it prints the
 frame: a host command and the frame share stdout, and Zellij reads
 everything written so far as the command. A spinner that leaves the screen
 (a cut, a fold, the work ending) arms nothing more: the fire already in
-flight lands, repaints nothing, and the chain ends. It adds no host read and
-no work to `Sessions::badge()`.
+flight lands, repaints nothing, and the chain ends, unless the agent still
+beats the header rule (below): then that fire re-arms Fast. It adds no host
+read and no work to `Sessions::badge()`.
 
 The header heartbeat beats for a peer too (ICH-693): with `session_tree` on,
 a peer whose agent is at work drives the `◆` on the `═` rule, even folded or
@@ -815,8 +816,8 @@ pane (so not a shell command) of a kind that is not steady. A collapsed peer
 reaches the render without its tree, so the render cannot derive it. The
 rule's `Line` then carries `PeerSpin::Eased`, and the timer path above keeps
 Fast armed while a paint shows it: never Frame, since the beat moves one
-column per tick. Cards density has no rule, so there a peer's work arms
-nothing. A mini draws no header.
+column per tick. Cards density has no rule, so there is no beat: only a
+peer's tree lines on screen arm the timer. A mini draws no header.
 
 "On screen" is Zellij's word, and `Visible` is per pane, not per client. A
 tab one client left while another still views it stays visible to the first

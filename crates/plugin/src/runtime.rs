@@ -1740,8 +1740,9 @@ impl PluginRuntime {
 
     /// How the lines on screen animate for peers (tree lines, and the header
     /// rule a peer's agent beats): what the last paint drew
-    /// (`RenderedRail::peer_spin`), so a line the height cut dropped, a folded
-    /// peer's tree, `session_tree` off, Cards (no rule) and a mini all read `Still`. So does a rail
+    /// (`RenderedRail::peer_spin`), so a tree line the height cut dropped or a
+    /// fold hid adds nothing, and neither does the rule Cards does not draw;
+    /// `session_tree` off and a mini read `Still`. So does a rail
     /// that does not paint, or that no manifest has placed on a screen yet
     /// (`placed`): its last paint reached no one.
     fn peer_spin(&self) -> PeerSpin {
