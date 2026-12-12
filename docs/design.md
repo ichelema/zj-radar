@@ -729,6 +729,19 @@ A row's label is the attention text, or the pane title when the text is empty.
 With a cached preview, every other terminal pane of the peer gets an idle row
 too (*Peer previews*, below).
 
+An idle row with no kind of its own takes the agent kind its pane last
+reported (ICH-692). Zellij sends no `app` for an idle pane, a seen Done
+included, so `PeerSession::summary` lists each item's program in
+`pane_kinds`, over every item: the `app` kind, or `None` for a shell command,
+which means the agent left. `Sessions::update_global` keeps the last kind per
+pane in `known_kinds`, and `Sessions::badge` gives it to the idle `other`
+rows, from an item or from the preview. It lives in memory, per rail: a rail
+loaded after the agent went idle, or an agent never seen active (only
+`state=idle`), shows `⦿` until the agent reports again, and an agent that
+exits while idle keeps its mark until a shell command runs in that pane or
+the session goes. The row stays idle, so it counts for nothing and gives way
+first under a cut.
+
 The rule reads the pane's status, and the two sides read it from different
 places. Peers carry Zellij's status only: `GlobalAttentionUpdate` has no OSC
 7501 child records. This session's row reads its rail rows, where a pane with
