@@ -924,8 +924,14 @@ impl PluginRuntime {
     /// honors the visibility gate (a rail that went hidden mid-frame paints
     /// nothing; its re-arm then falls back to `Fast`). A fire that lands
     /// after the last full-speed spinner stopped or left the screen has no
-    /// frame to draw: it paints nothing either.
+    /// frame to draw: it paints nothing either. It skips `project`, so it
+    /// keeps that pass's two books itself: the event's clock, and the peer
+    /// spinner mark a rail off screen must not carry to its reveal.
     fn frame_fire(&mut self, now_epoch_s: u64) -> Outcome {
+        self.last_now_epoch_s = now_epoch_s;
+        if !self.paints() {
+            self.last_rendered.clear_peer_spin();
+        }
         let mut effects = Vec::new();
         self.arm_timer_if_needed(now_epoch_s, &mut effects);
         Outcome::with_effects(self.paints() && self.full_speed_spinner(), effects)

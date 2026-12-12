@@ -2028,20 +2028,52 @@ fn a_hidden_rail_stops_ticking_for_a_peer_spinner() {
 }
 
 #[test]
-fn a_reveal_arms_nothing_for_a_peer_spinner_that_stopped_in_the_dark() {
-    let mut rt = rail_with_working_peer("claude", crate::clock::now_epoch_s());
-    paint(&mut rt, 100);
-    rt.visibility_changed(false);
-    rt.timer_fast(); // the fire in flight lands and ends the chain
-    rt.global_attention_changed(vec![fresh(ZETA)]); // the peer's agent stops to ask
+fn a_reveal_arms_nothing_for_a_peer_spinner_that_left_in_the_dark() {
+    // Two ways out while the rail is hidden: the peer's agent stops to ask (an
+    // event `project` sees), or another rail folds the peer (a broadcast a
+    // hidden rail only records).
+    let leaves: [(&str, fn(&mut PluginRuntime)); 2] = [
+        ("stops", |rt| drop(rt.global_attention_changed(vec![fresh(ZETA)]))),
+        ("folds", |rt| drop(rt.control_pipe(&crate::control::Verb::session_fold("zeta", false, 2)))),
+    ];
+    // The 1 Hz chain, then the frame chain of the default `spinner_fps`.
+    for (spinner_fps, in_flight) in [(1, Cadence::Fast), (4, Cadence::Frame(4))] {
+        for (way, leave) in leaves {
+            let mut rt = rail_with_working_peer("claude", crate::clock::now_epoch_s());
+            rt.config.spinner_fps = spinner_fps;
+            paint(&mut rt, 100);
+            rt.visibility_changed(false);
+            fire(&mut rt, in_flight.seconds()); // the fire in flight lands and ends the chain
+            leave(&mut rt);
 
-    let reveal = rt.visibility_changed(true);
-    assert!(reveal.render, "the reveal repaints");
-    assert!(
-        !reveal.effects.iter().any(|e| matches!(e, Effect::SetTimeout(_))),
-        "the spinner of the last paint is gone, nothing to arm for: {:?}",
-        reveal.effects
-    );
+            let reveal = rt.visibility_changed(true);
+            assert!(reveal.render, "the reveal repaints");
+            assert!(
+                !reveal.effects.iter().any(|e| matches!(e, Effect::SetTimeout(_))),
+                "{way}, {in_flight:?}: the spinner of the last paint is gone, nothing to arm for: {:?}",
+                reveal.effects
+            );
+            assert!(paint(&mut rt, 100).is_empty(), "{way}, {in_flight:?}");
+            assert_eq!(rt.timer_chain.armed(), None, "{way}, {in_flight:?}");
+        }
+    }
+}
+
+#[test]
+fn the_arm_after_a_paint_reads_the_clock_of_the_frame_fire_before_it() {
+    // A peer's spinner on the frame chain, and a local wait one second short
+    // of saturating its `· Nm` tag.
+    let now = crate::clock::now_epoch_s();
+    let mut rt = rail_with_working_peer("claude", now);
+    rt.config.spinner_fps = 4;
+    seed_pending_wait(&mut rt, now - (crate::render::SATURATE_S - 1));
+    paint(&mut rt, 100);
+    rt.global_attention_changed(vec![fresh(ZETA)]); // the spinner stops
+    paint(&mut rt, 100);
+    // The frame fire in flight lands once the wait has saturated: nothing is left to tick for.
+    assert_eq!(rt.timer(FRAME_S, now + 2).effects, vec![]);
+    // A resize paints with no event before it: its arm sees that same clock,
+    // not the older one of the last `project` pass, where the wait still aged.
     assert!(paint(&mut rt, 100).is_empty());
     assert_eq!(rt.timer_chain.armed(), None);
 }
