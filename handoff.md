@@ -13,8 +13,8 @@ Aggiornato il 2026-12-12. Questo file dice solo cosa fare nella prossima session
 - Prossima in coda: ICH-679 (CI notturna rossa nel job `deny`), poi ICH-664 (pannello float)
   ([memory/piano.md](memory/piano.md)).
 - ICH-680 è Blocked e aspetta il merge di zellij#6102 (fix di ICH-678 nel fork Zellij, `dist` `608bd1661`).
-- Ultima suite: la CI della PR #39 su `040df80` è verde (run `48939799479`); la CI di `main` su `9cf8faa` (run
-  `48940260407`) era in corso alla scrittura: controllala con `gh run view 48940260407 -R ichelema/zj-radar`.
+- Ultima suite: la CI della PR #39 su `040df80` è verde (run `48939799479`); la CI di `main` su `9cf8faa` è verde (run
+  `48940260407`).
   `just test-e2e` 36/36 su `040df80`. La CI notturna è rossa nel solo job `deny` (ultima run `48890606658` del
   2026-12-11): è ICH-679.
 - Produzione: sulla VPS il plugin è dal 2026-12-12 la build release di `main` `9cf8faa` (ICH-691, ICH-693, ICH-692;
