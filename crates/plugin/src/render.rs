@@ -2194,11 +2194,16 @@ fn render_body(rows: &[TabRow], opts: &RenderOpts) -> Vec<Line> {
     };
 
     // Every session drawn after the first opens with the rule (tree on only).
+    // On the rail's last row the session under it is cut off (`render_rail`
+    // truncates from the bottom), so a blank row stands in for a rule that
+    // would split nothing.
     let rule = tree.then(|| paint_if_cards(section_rule(opts), cards, width, &rail));
+    let blank = paint_if_cards(bottom_filler(), cards, width, &rail);
     let mut sections = 0usize;
     let mut open_section = |flat: &mut Vec<Line>| {
         if sections > 0 {
-            flat.extend(rule.clone());
+            let last_row = flat.len() + 1 == opts.height;
+            flat.extend(rule.as_ref().map(|rule| if last_row { blank.clone() } else { rule.clone() }));
         }
         sections += 1;
     };

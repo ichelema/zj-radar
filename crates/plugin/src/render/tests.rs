@@ -4443,6 +4443,35 @@ fn the_last_cards_gap_goes_to_the_peer_tree_under_it() {
 }
 
 #[test]
+fn a_session_rule_never_hangs_on_the_last_row() {
+    // More sessions than rows: the rail is cut from the bottom, and a rule
+    // whose session under it is cut would split nothing.
+    use crate::config::Density;
+    let mut badge = vec![badge_entry("work", true, 0, 0, None, false)];
+    badge.extend((0..6).map(|n| badge_entry(&format!("pz{n}"), false, 0, 0, None, false)));
+    let local = vec![tab(1, "local", display(Status::Running, 0, 1, Some(pd("localjob", Status::Running))))];
+    for density in [Density::Compact, Density::Comfortable, Density::Cards] {
+        for rows in [&[][..], &local[..]] {
+            for height in 3..=20 {
+                let opts = RenderOpts {
+                    height,
+                    density,
+                    badge: badge.clone(),
+                    session_tree: true,
+                    ..ro_full(32, 0, density, GlyphSet::Plain)
+                };
+                let rail = render_rail(rows, &opts);
+                let muted_rule = format!("{}{}", opts.hues.sgr(Role::Muted), "─".repeat(32));
+                let last = rail.ansi.split('\n').last().unwrap_or_default();
+                let case = format!("{density:?} local={} height={height}", rows.len());
+                assert!(!last.contains(&muted_rule), "{case}: a rule on the last row:\n{}", grid(&rail.ansi, 32));
+                assert_eq!(rail.line_count(), rail.targets.len(), "{case}: lockstep");
+            }
+        }
+    }
+}
+
+#[test]
 fn a_single_session_draws_no_session_rule() {
     use crate::config::Density;
     let rows = vec![tab(1, "local", display(Status::Running, 0, 1, Some(pd("localjob", Status::Running))))];
