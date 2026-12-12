@@ -784,7 +784,12 @@ peers' trees on read, so their tree-only edges never repaint this rail. On,
 cached tab list when it has one (*Peer previews*, below). On screen, the current session's
 heading sits right above the local cards. Peers that sort before it render
 above that heading; peers that sort after it follow the cards and the idle
-strip. Each peer's heading carries its tree. Peer rows are the lowest-priority lines on the rail:
+strip. Each peer's heading carries its tree. One `section_rule` line, a
+full-width `─` in the border's `Role::Muted`, splits two consecutive sessions;
+it replaces the last card's gap when a peer follows the cards. The rules are
+reserved out of the body budget like the headings, and the overflow window that
+keeps the current heading on the rail counts two rows (heading and rule) per
+heading above it. Peer rows are the lowest-priority lines on the rail:
 they get only the height left after the planned cards and the bottom region
 (the footer), so a large peer can never fold a local
 tab or push the footer off. The live lines of later peers are held back

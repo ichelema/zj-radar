@@ -184,9 +184,10 @@ the header, just enough of the sessions sorting before yours are hidden to keep
 it on the last row (with `session_tree true`, on one of the last two rows), and
 lines past the bottom of the rail are cut. A session
 you are cycling to with `session-next` or `session-prev` stays on screen too,
-next to your own line, as long as the lines have room for two: if it would be
-hidden, it takes the first row when it sorts before yours and the last row when
-it sorts after.
+next to your own line, as long as the lines have room for two (three rows with
+`session_tree true`): if it would be hidden, it takes the first row when it
+sorts before yours and the last row (with `session_tree true`, one of the last
+two) when it sorts after.
 
 - **Click a line** to switch to that session, landing on a pane that needs
   you if it has one.
