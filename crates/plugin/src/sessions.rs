@@ -410,13 +410,9 @@ impl Sessions {
             let known = self.known_kinds.entry(peer.session_name.clone()).or_default();
             for (pane_id, kind) in std::mem::take(&mut peer.pane_kinds) {
                 match kind {
-                    Some(kind) => {
-                        known.insert(pane_id, kind);
-                    }
-                    None => {
-                        known.remove(&pane_id);
-                    }
-                }
+                    Some(kind) => known.insert(pane_id, kind),
+                    None => known.remove(&pane_id),
+                };
             }
         }
         self.peers = peers;
@@ -424,8 +420,7 @@ impl Sessions {
         let live = |name: &str| own == Some(name) || self.peers.iter().any(|p| p.session_name == name);
         self.expanded.retain(|name, _| live(name));
         self.previews.retain(|name, _| own != Some(name.as_str()) && live(name));
-        let peers = &self.peers;
-        self.known_kinds.retain(|name, _| peers.iter().any(|p| p.session_name == *name));
+        self.known_kinds.retain(|name, _| own != Some(name.as_str()) && live(name));
         self.badge() != before
     }
 
