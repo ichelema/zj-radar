@@ -107,8 +107,11 @@ Solo su richiesta dell'utente (regola 3):
 
 - `cargo-deny` non è installato: binario della release GitHub
   (`cargo-deny-<tag>-x86_64-unknown-linux-musl.tar.gz`) nello scratchpad, poi
-  `cargo-deny deny check advisories licenses sources`. `advisories` è rosso anche su `main` per RUSTSEC-2026-0459
-  (`libsqlite3-sys` via `zellij-utils`): non dipende da zj-radar.
+  `cargo-deny deny check advisories licenses sources` (0.22.3 passa dopo ICH-679; resta il warning `yanked` di
+  `pin-project-lite`). RUSTSEC-2026-0459 (`libsqlite3-sys` via `zellij-utils` 0.46.0) è ignorata in `deny.toml`:
+  togli la voce al bump di `zellij-tile`. Un'advisory nuova si chiude con `cargo update -p <crate>` solo se la versione
+  corretta è compatibile semver con i vincoli dell'albero (`cargo tree -i <crate>`); altrimenti serve il bump del
+  crate che la tira dentro, oppure un `ignore` motivato in `deny.toml`.
 - Demo: `./demo/record.sh --release` con `XDG_CACHE_HOME=<scratchpad>/demo-cache`, altrimenti lo script scrive il
   grant nel `permissions.kdl` reale.
 - Compilare Zellij (binario release solo sul PC: sulla VPS esaurisce le risorse, vedi [ambiente.md](ambiente.md)):

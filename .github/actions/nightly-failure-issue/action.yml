@@ -5,7 +5,9 @@ description: >
   workflow-file author, which is easy to miss. One open issue per workflow,
   matched by exact title: first failure opens it, repeats comment on it, and
   closing it re-arms the alert. Uses actions/github-script (not `gh`) so it
-  also works in bare containers like the funnel's ubuntu:24.04.
+  also works in bare containers like the funnel's ubuntu:24.04. In a repo
+  with issues disabled (this fork) the API answers 410: the step logs a
+  warning instead of failing, so the job stays red only for its real cause.
 
 inputs:
   token:
@@ -22,17 +24,22 @@ runs:
           const title = `nightly failure: ${context.workflow}`;
           const runUrl = `${process.env.GITHUB_SERVER_URL}/${context.repo.owner}/${context.repo.repo}/actions/runs/${context.runId}`;
           const body = `Scheduled **${context.workflow}** run failed: ${runUrl}`;
-          const { data: issues } = await github.rest.issues.listForRepo({
-            ...context.repo, state: 'open', per_page: 100,
-          });
-          const existing = issues.find(i => i.title === title);
-          if (existing) {
-            await github.rest.issues.createComment({
-              ...context.repo, issue_number: existing.number, body: `Still failing: ${runUrl}`,
+          try {
+            const { data: issues } = await github.rest.issues.listForRepo({
+              ...context.repo, state: 'open', per_page: 100,
             });
-          } else {
-            await github.rest.issues.create({
-              ...context.repo, title,
-              body: `${body}\n\nRepeat failures will be added as comments. Close this issue once the nightly is green again — a later failure re-opens a fresh one.`,
-            });
+            const existing = issues.find(i => i.title === title);
+            if (existing) {
+              await github.rest.issues.createComment({
+                ...context.repo, issue_number: existing.number, body: `Still failing: ${runUrl}`,
+              });
+            } else {
+              await github.rest.issues.create({
+                ...context.repo, title,
+                body: `${body}\n\nRepeat failures will be added as comments. Close this issue once the nightly is green again — a later failure re-opens a fresh one.`,
+              });
+            }
+          } catch (e) {
+            if (e.status !== 410 || !/issues has been disabled/i.test(e.message)) throw e;
+            core.warning(`Issues are disabled in this repository; no issue filed for: ${title} (${runUrl})`);
           }
