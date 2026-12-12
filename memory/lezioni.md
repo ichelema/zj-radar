@@ -5,6 +5,12 @@ sono in [zellij.md](zellij.md).
 
 ## Codice del plugin
 
+- Linea tra le sessioni (ICH-701): `render_body` la riserva nel budget come i titoli (`section_rules`). Quando segue un
+  peer, la linea prende il posto del gap dell'ultima card: `plan_layout` conta un gap per ogni card, quindi le card
+  pianificano con `body_budget + 1` e ripianificano sul budget normale se il piano non tiene il gap o ripiega la
+  striscia. Una riga che ne sostituisce un'altra va detta a `plan_layout`, altrimenti il piano perde una riga (finding
+  MEDIUM della review). `open_section` mette una riga vuota al posto di una linea che cade sull'ultima riga del rail,
+  perché `render_rail` taglia dal fondo. Con il tree, nella finestra di ICH-525 `room` conta slot di 2 righe.
 - Spinner dei peer (ICH-691): solo il disegno sa se una riga animata di un peer resta a schermo, perché il taglio
   dipende dalle altezze delle card. La riga porta `PeerSpin` (`Still`, `Eased`, `Full`), il frame lo riassume in
   `RenderedRail::peer_spin`, e `PluginRuntime::peer_spin` lo legge solo con `paints()` e `placed`.
@@ -153,6 +159,11 @@ sono in [zellij.md](zellij.md).
 - La skill `trinity:linear` lanciata con Skill gira come agente in background con i soli argomenti: mandale il brief
   completo con SendMessage, oppure usa direttamente `linear.py`. Il classificatore le ha bloccato `issueRelationCreate`.
 - `fc -W` dal prompt `!` di Claude Code non scrive niente: va scritto in una zsh interattiva.
+- `linear.py mutation` prende le variabili con `--variables '<json>'` o `--variables @file.json`: con un flag
+  sbagliato esce senza mandare la mutation.
+- Le copie fatte con `git archive` hanno la data del commit: con una `target/` condivisa cargo può riusare il binario
+  di test di un'altra copia, e il confronto con `main` risulta nullo. Fai `touch` dei sorgenti o usa una `target/`
+  nuova (review di ICH-701).
 
 ## Scelte di design chiuse
 
@@ -199,4 +210,9 @@ sono in [zellij.md](zellij.md).
   ricordi. Scartata l'opzione fork (`detail.app` sugli Idle e pane Idle con `app` come item in `session_attention`).
 - ICH-656 e ICH-657: ogni pane terminale ha una riga, sempre attiva (niente opzione `all_panes`); un pane senza stato è
   una riga idle `○ ⦿ <titolo>` di tipo `Other`; la striscia `+N idle` resta invariata; i plugin sono esclusi.
+- ICH-701 (scelte dell'utente del 2026-12-12): con `session_tree true` e almeno due sessioni, tra due sessioni
+  esattamente una riga, la linea `─` a tutta larghezza in `Role::Muted` (il grigio del bordo), in ogni densità; il gap
+  dopo l'ultima card sparisce se segue un peer. Scartate riga vuota più linea (2 righe) e linea fra due righe vuote
+  (3 righe). Con la striscia `+N idle` il gap sopra la striscia resta e la linea va sotto; la riga vuota in fondo
+  all'albero resta; sopra la corrente ogni titolo costa 2 righe, quindi la corrente può stare sulla penultima riga.
 - Lingua di Linear, PR e commit: regola 2 di [regole.md](regole.md).

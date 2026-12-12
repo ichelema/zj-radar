@@ -5,6 +5,11 @@ si chiude, rimuovi la sua voce. Una issue nuova parte solo con la conferma dell'
 
 ## Seguiti delle issue
 
+- **ICH-701**: con molte sessioni le linee tra le sessioni, riservate come i titoli, tolgono righe alle card locali e
+  al footer: in `compact` a 20 righe, con 8 peer compressi, non resta nessuna card locale, mentre su `main` restavano
+  tutte (candidato della review confutato perché conforme al criterio 3 e al piano). È una scelta di prodotto da
+  proporre all'utente, vicina al difetto sospetto «le card locali scendono». Non provate dal vivo la resa della linea
+  accanto al bordo `│` in un tema reale; l'e2e non controlla la linea.
 - **ICH-679**: il job `deny` è provato solo in locale; la prima run notturna dopo il merge `93260fa` non è ancora
   controllata (in CI gira `cargo-deny` 0.22.2, in locale 0.22.3). Il wasm e la CLI in produzione (`9cf8faa`) hanno
   ancora `serde_json` 1.0.150: il bump arriva con la prossima messa in produzione (regola 3). Preesistente, da
