@@ -949,7 +949,7 @@ fn a_global_attention_peer_click_focuses_its_waiting_pane() {
     assert!(rt.global_attention_changed(vec![peer.summary()]).render);
     rt.render(100, 80);
     assert_eq!(
-        rt.mouse_click(4, 2).effects,
+        rt.mouse_click(5, 2).effects,
         vec![Effect::SwitchSession { name: "zeta".into(), tab_position: None, pane_id: Some(7) }]
     );
 }
@@ -957,8 +957,8 @@ fn a_global_attention_peer_click_focuses_its_waiting_pane() {
 #[test]
 fn session_tree_moves_peer_lines_below_the_local_cards() {
     // Same bookkeeping as `clicking_a_session_line_emits_switch_session`, tree
-    // on: line 0 = title, 1 = rule, 2 = own "work" heading, 3 = local tab,
-    // 4 = peer "zeta" heading (clickable).
+    // on: line 0 = title, 1 = rule, 2 = own "work" heading, 3 = local tab, 4 = session rule,
+    // 5 = peer "zeta" heading (clickable).
     let mut rt = runtime_with_granted_permission();
     rt.config.session_tree = true;
     rt.tabs_changed(vec![tab(0, "team", false)]);
@@ -968,7 +968,7 @@ fn session_tree_moves_peer_lines_below_the_local_cards() {
     rt.render(100, 80);
 
     assert_eq!(rt.mouse_click(2, 2), Outcome::default(), "own heading name is click-inert");
-    let peer_click = rt.mouse_click(4, 2);
+    let peer_click = rt.mouse_click(5, 2);
     assert_eq!(
         peer_click.effects,
         vec![Effect::SwitchSession { name: "zeta".into(), tab_position: Some(2), pane_id: None }]
@@ -978,7 +978,8 @@ fn session_tree_moves_peer_lines_below_the_local_cards() {
 #[test]
 fn session_tree_puts_a_peer_sorting_first_above_the_own_heading() {
     // Name order: "alpha" < "work". Line 0 = title, 1 = rule, 2 = peer
-    // "alpha" heading (clickable), 3 = own "work" heading, 4 = local tab.
+    // "alpha" heading (clickable), 3 = session rule, 4 = own "work" heading,
+    // 5 = local tab.
     let mut rt = runtime_with_granted_permission();
     rt.config.session_tree = true;
     rt.tabs_changed(vec![tab(0, "team", false)]);
@@ -991,12 +992,13 @@ fn session_tree_puts_a_peer_sorting_first_above_the_own_heading() {
         rt.mouse_click(2, 2).effects,
         vec![Effect::SwitchSession { name: "alpha".into(), tab_position: Some(2), pane_id: None }]
     );
-    assert_eq!(rt.mouse_click(3, 2), Outcome::default(), "own heading name is click-inert");
+    assert_eq!(rt.mouse_click(3, 2), Outcome::default(), "the session rule is click-inert");
+    assert_eq!(rt.mouse_click(4, 2), Outcome::default(), "own heading name is click-inert");
 }
 
 /// A session-tree rail: own "work" with one local tab "team", and a "zeta"
 /// peer whose tree holds tab "api" with pane "review-pane". Lines: 0 title,
-/// 1 rule, 2 own heading, 3 local tab, 4 "zeta" heading.
+/// 1 rule, 2 own heading, 3 local tab, 4 session rule, 5 "zeta" heading.
 fn tree_rail() -> PluginRuntime {
     let mut rt = runtime_with_granted_permission();
     rt.config.session_tree = true;
@@ -1027,7 +1029,7 @@ fn fold_broadcast(outcome: Outcome) -> ((String, bool), String) {
 fn the_fold_button_folds_this_rail_and_broadcasts_the_state() {
     let mut rt = tree_rail();
     assert!(!rt.render(100, 80).contains("review-pane"), "a peer starts collapsed");
-    let click = rt.mouse_click(4, 0);
+    let click = rt.mouse_click(5, 0);
     assert!(click.render);
     assert_eq!(fold_broadcast(click).0, ("zeta".to_string(), true));
     assert!(rt.render(100, 80).contains("review-pane"), "the click unfolds the peer at once");
@@ -1057,7 +1059,7 @@ fn every_rail_of_the_session_takes_the_broadcast_fold() {
     let mut other = tree_rail();
     other.visibility_changed(false); // another tab's rail: hidden
     let payloads: Vec<String> =
-        [clicked.mouse_click(4, 0), clicked.mouse_click(2, 0)].into_iter().map(|o| fold_broadcast(o).1).collect();
+        [clicked.mouse_click(5, 0), clicked.mouse_click(2, 0)].into_iter().map(|o| fold_broadcast(o).1).collect();
     for payload in &payloads {
         assert!(!other.control_pipe(payload).render, "the hidden rail records {payload:?} without painting");
         assert!(!clicked.control_pipe(payload).render, "the echo on the clicked rail is a no-op");
@@ -1094,7 +1096,7 @@ fn zeta_preview(tabs: &[(&str, &[u32])]) -> Option<Vec<crate::sessions::PreviewT
 fn an_expanded_peer_lists_its_idle_tabs_from_the_preview() {
     let mut rt = tree_rail();
     rt.render(100, 80);
-    let click = rt.mouse_click(4, 0);
+    let click = rt.mouse_click(5, 0);
     assert_eq!(preview_requests(&click), ["zeta"], "the expand asks for the peer's tabs");
     assert!(!rt.render(100, 80).contains("shell-only"), "the items' tree until the answer");
 
@@ -1105,20 +1107,20 @@ fn an_expanded_peer_lists_its_idle_tabs_from_the_preview() {
     let at = |needle: &str| ansi.find(needle).unwrap_or_else(|| panic!("{needle:?} missing: {ansi:?}"));
     assert!(at("shell-only") < at("p3") && at("p3") < at("api"), "a previewed pane shows by title: {ansi:?}");
     assert!(at("api") < at("review-pane"), "Zellij's order: {ansi:?}");
-    // Lines: 4 "zeta" heading, 5 the idle tab, 6 its previewed pane, 7 "api",
-    // 8 its pane, 9 the plugin-only tab.
+    // Lines: 5 "zeta" heading, 6 the idle tab, 7 its previewed pane, 8 "api",
+    // 9 its pane, 10 the plugin-only tab.
     assert_eq!(
-        rt.mouse_click(5, 4).effects,
+        rt.mouse_click(6, 4).effects,
         vec![Effect::SwitchSession { name: "zeta".into(), tab_position: None, pane_id: Some(3) }],
         "an idle tab focuses its previewed first pane, so a moved tab still lands right"
     );
     assert_eq!(
-        rt.mouse_click(6, 6).effects,
+        rt.mouse_click(7, 6).effects,
         vec![Effect::SwitchSession { name: "zeta".into(), tab_position: None, pane_id: Some(3) }],
         "a pane with no item switches to the peer and focuses that pane"
     );
     assert_eq!(
-        rt.mouse_click(9, 4).effects,
+        rt.mouse_click(10, 4).effects,
         vec![Effect::SwitchSession { name: "zeta".into(), tab_position: Some(2), pane_id: None }],
         "a tab with no terminal pane falls back to its Zellij position"
     );
@@ -1133,7 +1135,7 @@ fn previews_are_asked_only_on_expand_reveal_or_an_unexplained_push() {
     let mut hidden = tree_rail();
     hidden.visibility_changed(false);
 
-    let click = clicked.mouse_click(4, 0);
+    let click = clicked.mouse_click(5, 0);
     assert_eq!(preview_requests(&click), ["zeta"]);
     let payload = fold_broadcast(click).1;
     assert!(preview_requests(&clicked.control_pipe(&payload)).is_empty(), "the echo does not ask twice");
@@ -1164,7 +1166,7 @@ fn autocompact_false_on_the_config_pipe_expands_the_peers_and_asks_their_preview
     assert!(rt.render(100, 80).contains("review-pane"), "the peer shows its tree");
     assert!(preview_requests(&rt.config_pipe(r#"{"autocompact":false}"#)).is_empty(), "no change, no ask");
 
-    assert_eq!(fold_broadcast(rt.mouse_click(4, 0)).0, ("zeta".to_string(), false), "the button still collapses");
+    assert_eq!(fold_broadcast(rt.mouse_click(5, 0)).0, ("zeta".to_string(), false), "the button still collapses");
     assert!(!rt.render(100, 80).contains("review-pane"));
 }
 

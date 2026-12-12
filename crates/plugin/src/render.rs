@@ -2060,7 +2060,13 @@ fn render_body(rows: &[TabRow], opts: &RenderOpts) -> Vec<Line> {
     // under the header, drop the earliest of them: the `•` line then lands
     // on the last row instead of falling off the rail. Each heading drops
     // with its own target, so lockstep holds.
-    let room = opts.height.saturating_sub(header_lines(opts.header, opts.density, has_content));
+    //
+    // With the peer tree drawn, consecutive sessions are split by one
+    // `section_rule` line, so each heading above the current one costs two
+    // rows: `room` counts heading slots, not rows.
+    let tree = opts.shows_peer_tree();
+    let rows_under_header = opts.height.saturating_sub(header_lines(opts.header, opts.density, has_content));
+    let room = if tree { rows_under_header.div_ceil(2) } else { rows_under_header };
     let mut skip = current.filter(|&i| room > 0 && i >= room).map_or(0, |i| i + 1 - room);
     // A pending cycle selection the overflow would hide (needs two rows: with
     // one, `•` wins) keeps its row: above the current line it takes the first
@@ -2113,17 +2119,35 @@ fn render_body(rows: &[TabRow], opts: &RenderOpts) -> Vec<Line> {
             (block, meta)
         })
         .unzip();
-    let body_budget = opts
-        .height
-        .saturating_sub(header_lines(opts.header, opts.density, has_content))
-        .saturating_sub(badge_heading_lines);
-    let (plan, strip_folded, spacing) = plan_layout(&metas, body_budget, opts.density);
+    // One `section_rule` between consecutive sessions, reserved like the
+    // headings. The local section is the current heading plus its cards; it
+    // has neither while folded before the own name is known.
+    let local_section = !top_badge.is_empty() || !card_rows.is_empty();
+    let section_rules =
+        if tree { (peers_above.len() + usize::from(local_section) + peer_headings.len()).saturating_sub(1) } else { 0 };
+    let body_budget = rows_under_header.saturating_sub(badge_heading_lines + section_rules);
+    // A peer right under the last card takes a rule instead of that card's
+    // gap, and the rule is already reserved: the cards plan with that gap's
+    // row back. With the idle strip in between the gap stays above the
+    // strip, and with no gap at all there is nothing to give back, so they
+    // plan again on the plain budget.
+    let peer_follows = tree && !peer_headings.is_empty();
+    let drops_gap = |(plan, strip_folded, spacing): &(Vec<(usize, usize)>, usize, CardSpacing)| {
+        peer_follows && *strip_folded == 0 && spacing.gap > 0 && !plan.is_empty()
+    };
+    let mut planned = plan_layout(&metas, body_budget + usize::from(peer_follows), opts.density);
+    if peer_follows && !drops_gap(&planned) {
+        planned = plan_layout(&metas, body_budget, opts.density);
+    }
+    let drop_last_gap = drops_gap(&planned);
+    let (plan, strip_folded, spacing) = planned;
     // Peer children are the lowest-priority lines on the rail: they get only
     // what the planned cards (+ gaps + idle strip) and the footer leave
     // over, so a peer's tree can never fold a local tab or push the footer
     // off the rail.
-    let cards_lines =
-        plan.iter().map(|&(_, b)| b).sum::<usize>() + spacing.gap * plan.len() + usize::from(strip_folded > 0);
+    let cards_lines = plan.iter().map(|&(_, b)| b).sum::<usize>() + spacing.gap * plan.len()
+        - usize::from(drop_last_gap)
+        + usize::from(strip_folded > 0);
     let mut child_budget = body_budget.saturating_sub(cards_lines + footer_len(opts));
     let overflow = plan.len() < card_rows.len();
     // Drives the header-rule heartbeat — a plain `any()`, not a
@@ -2169,10 +2193,31 @@ fn render_body(rows: &[TabRow], opts: &RenderOpts) -> Vec<Line> {
             .collect::<Vec<_>>()
     };
 
+    // Every session drawn after the first opens with the rule (tree on only).
+    // On the rail's last row the session under it is cut off (`render_rail`
+    // truncates from the bottom), so a blank row stands in for a rule that
+    // would split nothing.
+    let rule = tree.then(|| paint_if_cards(section_rule(opts), cards, width, &rail));
+    let blank = paint_if_cards(bottom_filler(), cards, width, &rail);
+    let mut sections = 0usize;
+    let mut open_section = |flat: &mut Vec<Line>| {
+        if sections > 0 {
+            let last_row = flat.len() + 1 == opts.height;
+            flat.extend(rule.as_ref().map(|rule| if last_row { blank.clone() } else { rule.clone() }));
+        }
+        sections += 1;
+    };
+
     // Tree on: the peers sorting before the current session, then the
     // current session heading its own live tab cards, then the peers after
     // it (below). Tree off: the whole compact badge block, as before the tree.
-    flat.extend(peers_above.into_iter().flat_map(&mut peer_block));
+    for block in peers_above {
+        open_section(&mut flat);
+        flat.extend(peer_block(block));
+    }
+    if !top_badge.is_empty() || !plan.is_empty() || strip_folded > 0 {
+        open_section(&mut flat);
+    }
     for line in top_badge {
         flat.push(paint_if_cards(line, cards, width, &rail));
     }
@@ -2183,7 +2228,7 @@ fn render_body(rows: &[TabRow], opts: &RenderOpts) -> Vec<Line> {
     let focused_child = tc_bg(opts.theme.surface_active);
     let mut gap = paint_if_cards(Line::new("\n".to_string(), None, LineBg::Rail), cards, width, &rail);
     gap.bg = LineBg::None;
-    for &(i, budget) in &plan {
+    for (n, &(i, budget)) in plan.iter().enumerate() {
         let row = &card_rows[i];
         // Resolve a raw line's surface through the one `Surfaces` map by
         // consuming the complete `Line`. Metadata such as targets and hotspots
@@ -2236,7 +2281,8 @@ fn render_body(rows: &[TabRow], opts: &RenderOpts) -> Vec<Line> {
         }
 
         // gap external separation (dark panel base in Cards).
-        for _ in 0..spacing.gap {
+        let gaps = if drop_last_gap && n + 1 == plan.len() { 0 } else { spacing.gap };
+        for _ in 0..gaps {
             flat.push(gap.clone());
         }
     }
@@ -2247,7 +2293,10 @@ fn render_body(rows: &[TabRow], opts: &RenderOpts) -> Vec<Line> {
         flat.push(paint_if_cards(line, cards, width, &rail));
     }
 
-    flat.extend(peer_headings.into_iter().flat_map(&mut peer_block));
+    for block in peer_headings {
+        open_section(&mut flat);
+        flat.extend(peer_block(block));
+    }
     if let Some(line) = badge_spacer {
         flat.push(paint_if_cards(line, cards, width, &rail));
     }
@@ -2271,6 +2320,12 @@ pub(crate) fn body_line_count(rows: &[TabRow], opts: &RenderOpts) -> usize {
 /// One filler line: blank, rail-based, click-inert: the bottom region's pad.
 fn bottom_filler() -> Line {
     Line::new("\n".to_string(), None, LineBg::Rail)
+}
+
+/// The line between two sessions of the peer tree: a full-width `─` in the
+/// border's muted gray, click-inert.
+fn section_rule(opts: &RenderOpts) -> Line {
+    Line::new(format!("{}\n", Seg::new(opts.hues.sgr(Role::Muted), "─".repeat(opts.width))), None, LineBg::Rail)
 }
 
 /// The footer's top rule: a full-width ghost-colored `─` line.

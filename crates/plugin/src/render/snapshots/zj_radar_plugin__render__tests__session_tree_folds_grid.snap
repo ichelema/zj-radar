@@ -5,17 +5,17 @@ expression: text
  RADAR                        ·1
 ◆═══════════════════════════════
 ▸ alpha 1⠋
+────────────────────────────────
 ▾ work 1⠋
  ⠋ 1 local
  └ ⠋ ✳ localjob
-
+────────────────────────────────
 ▾ zeta
   ├ ○ edit
     └ ○ ⦿ ~/src
   └ ⠋ build
     ├ ● ✴ done: fixed
     └ ⠋ $ cargo run
-
 
 
 

@@ -4330,6 +4330,165 @@ fn session_tree_keeps_the_name_order_around_the_local_cards() {
     insta::assert_snapshot!("session_tree_current_in_the_middle_grid", text);
 }
 
+#[test]
+fn one_muted_rule_and_nothing_else_splits_two_sessions_of_the_tree() {
+    // alpha → beta (peer → peer), beta → work (peer → current), work → zeta
+    // (current → peer): in every density exactly one line between two
+    // sessions, a full-width `─` in the border's muted gray, click-inert. The
+    // gap between the local cards stays; the one after the last card goes.
+    use crate::config::Density;
+    let rows = vec![
+        tab(1, "one", display(Status::Running, 0, 1, Some(pd("job1", Status::Running)))),
+        tab(2, "two", display(Status::Running, 0, 1, Some(pd("job2", Status::Running)))),
+    ];
+    let badge = vec![
+        peer_with_tree("alpha", 1, 1),
+        peer_with_tree("beta", 1, 1),
+        badge_entry("work", true, 2, 0, None, false),
+        peer_with_tree("zeta", 1, 1),
+    ];
+    for density in [Density::Compact, Density::Comfortable, Density::Cards] {
+        for session_tree in [true, false] {
+            let opts = RenderOpts {
+                height: 40,
+                density,
+                badge: badge.clone(),
+                session_tree,
+                ..ro_full(32, 0, density, GlyphSet::Plain)
+            };
+            let rail = render_rail(&rows, &opts);
+            let text = super::test_util::grid(&rail.ansi, 32);
+            let grid: Vec<&str> = text.lines().collect();
+            let raw: Vec<&str> = rail.ansi.split('\n').collect();
+            let case = format!("{density:?} tree={session_tree}");
+            assert_eq!(rail.line_count(), rail.targets.len(), "{case}: lockstep");
+            let muted = opts.hues.sgr(Role::Muted);
+            let rules: Vec<usize> = (0..raw.len())
+                .filter(|&i| raw[i].contains(&format!("{muted}{}", "─".repeat(32))) && grid[i].trim() == "─".repeat(32))
+                .collect();
+            if !session_tree {
+                assert!(rules.is_empty(), "{case}: no session rule with the tree off:\n{text}");
+                continue;
+            }
+            let heading = |name: &str| {
+                grid.iter()
+                    .position(|l| l.starts_with(&format!("▾ {name}")) || l.starts_with(&format!("▸ {name}")))
+                    .unwrap_or_else(|| panic!("{case}: {name} missing:\n{text}"))
+            };
+            let expected: Vec<usize> = ["beta", "work", "zeta"].iter().map(|n| heading(n) - 1).collect();
+            assert_eq!(rules, expected, "{case}: one rule right above each session but the first:\n{text}");
+            for &r in &rules {
+                assert!(rail.targets[r].is_none() && rail.hotspots[r].is_none(), "{case}: the rule is click-inert");
+                assert!(!grid[r - 1].trim().is_empty(), "{case}: nothing but the rule between sessions:\n{text}");
+            }
+            let gap_between_cards = grid[heading("work")..heading("zeta")].iter().any(|l| l.trim().is_empty());
+            assert_eq!(gap_between_cards, density != Density::Compact, "{case}: the card gap stays:\n{text}");
+        }
+    }
+}
+
+#[test]
+fn the_cards_keep_their_gaps_when_the_rule_takes_the_last_one() {
+    // Three 2-line cards with a peer under them: the rule replaces the last
+    // card's gap, so a body budget of 8 rows (3 cards + 2 gaps) keeps both
+    // gaps between the cards — the planner must not count the third gap.
+    use crate::config::Density;
+    let rows: Vec<TabRow> = (1..=3)
+        .map(|n| tab(n, format!("t{n}"), display(Status::Running, 0, 1, Some(pd(format!("job{n}"), Status::Running)))))
+        .collect();
+    let badge = vec![badge_entry("work", true, 3, 0, None, false), badge_entry("zeta", false, 0, 0, None, false)];
+    for density in [Density::Comfortable, Density::Cards] {
+        // Header, `▾ work` + `▾ zeta` + the badge's trailing blank, one rule, 8 body rows.
+        let height = header_lines(true, density, true) + 3 + 1 + 8;
+        let opts = RenderOpts {
+            height,
+            density,
+            badge: badge.clone(),
+            session_tree: true,
+            ..ro_full(32, 0, density, GlyphSet::Plain)
+        };
+        let rail = render_rail(&rows, &opts);
+        let text = super::test_util::grid(&rail.ansi, 32);
+        let lines: Vec<&str> = text.lines().collect();
+        let at =
+            |needle: &str| lines.iter().position(|l| l.contains(needle)).unwrap_or_else(|| panic!("{needle}:\n{text}"));
+        let gaps = lines[at("job1")..at("job3")].iter().filter(|l| l.trim().is_empty()).count();
+        assert_eq!(gaps, 2, "{density:?}: both gaps between the cards stay:\n{text}");
+        assert_eq!(lines[at("zeta") - 1].trim(), "─".repeat(32), "{density:?}: the rule takes the last gap:\n{text}");
+        assert_eq!(rail.line_count(), height, "{density:?}");
+    }
+}
+
+#[test]
+fn the_last_cards_gap_goes_to_the_peer_tree_under_it() {
+    // Comfortable: header (2), `▾ work`, one 2-line card whose gap the rule
+    // takes, the rule, `▾ zeta` with its 2-line tree, the badge's trailing
+    // blank, footer (3). At exactly that height the whole tree shows: the
+    // dropped gap's row went to the peer.
+    let rows = vec![tab(1, "local", display(Status::Running, 0, 1, Some(pd("localjob", Status::Running))))];
+    let badge = vec![badge_entry("work", true, 1, 0, None, false), peer_with_tree("zeta", 1, 1)];
+    let height = 2 + 1 + 2 + 1 + 1 + 2 + 1 + 3;
+    let opts = RenderOpts {
+        height,
+        density: crate::config::Density::Comfortable,
+        badge,
+        session_tree: true,
+        ..ro_full(32, 0, crate::config::Density::Comfortable, GlyphSet::Plain)
+    };
+    let rail = render_rail(&rows, &opts);
+    let text = super::test_util::grid(&rail.ansi, 32);
+    assert!(text.contains("t0") && text.contains("a0.0"), "the whole peer tree shows:\n{text}");
+    assert!(text.contains("alt-[n] jump"), "the footer stays:\n{text}");
+    assert_eq!(rail.line_count(), height);
+}
+
+#[test]
+fn a_session_rule_never_hangs_on_the_last_row() {
+    // More sessions than rows: the rail is cut from the bottom, and a rule
+    // whose session under it is cut would split nothing.
+    use crate::config::Density;
+    let mut badge = vec![badge_entry("work", true, 0, 0, None, false)];
+    badge.extend((0..6).map(|n| badge_entry(&format!("pz{n}"), false, 0, 0, None, false)));
+    let local = [tab(1, "local", display(Status::Running, 0, 1, Some(pd("localjob", Status::Running))))];
+    for density in [Density::Compact, Density::Comfortable, Density::Cards] {
+        for rows in [&[][..], &local[..]] {
+            for height in 3..=20 {
+                let opts = RenderOpts {
+                    height,
+                    density,
+                    badge: badge.clone(),
+                    session_tree: true,
+                    ..ro_full(32, 0, density, GlyphSet::Plain)
+                };
+                let rail = render_rail(rows, &opts);
+                let muted_rule = format!("{}{}", opts.hues.sgr(Role::Muted), "─".repeat(32));
+                let last = rail.ansi.split('\n').next_back().unwrap_or_default();
+                let case = format!("{density:?} local={} height={height}", rows.len());
+                assert!(!last.contains(&muted_rule), "{case}: a rule on the last row:\n{}", grid(&rail.ansi, 32));
+                assert_eq!(rail.line_count(), rail.targets.len(), "{case}: lockstep");
+            }
+        }
+    }
+}
+
+#[test]
+fn a_single_session_draws_no_session_rule() {
+    use crate::config::Density;
+    let rows = vec![tab(1, "local", display(Status::Running, 0, 1, Some(pd("localjob", Status::Running))))];
+    for density in [Density::Compact, Density::Comfortable, Density::Cards] {
+        let opts = RenderOpts {
+            height: 20,
+            density,
+            badge: vec![badge_entry("work", true, 1, 0, None, false)],
+            session_tree: true,
+            ..ro_full(32, 0, density, GlyphSet::Plain)
+        };
+        let alone = render_rail(&rows, &opts).ansi;
+        let off = render_rail(&rows, &RenderOpts { session_tree: false, ..opts.clone() }).ansi;
+        assert_eq!(alone, off, "{density:?}: one session renders as with the tree off");
+    }
+}
+
 /// A peer's expanded tree with every kind of pane `GlobalAttentionUpdate`
 /// sends: an idle shell (labelled by its pane title), a Done agent and a
 /// running shell command.
@@ -4482,13 +4641,19 @@ fn the_current_line_survives_more_earlier_sessions_than_the_rail_has_rows() {
                 let row = row.unwrap_or_else(|| panic!("{case}: the current line fell off the rail:\n{text}"));
                 assert!(rail.targets[row].is_none(), "{case}: the current line stays click-inert:\n{text}");
                 // Only the earliest headings give way, and only as many as
-                // needed: either none is hidden, or `• work` sits on the last row.
+                // needed: either none is hidden, or one more would not fit
+                // above `• work` — a heading takes one row, two with the
+                // tree's rule under it.
                 let shown: Vec<usize> = (0..8).filter(|n| text.contains(&format!("pa{n}"))).collect();
                 assert!(
                     shown.iter().copied().eq(8 - shown.len()..8),
                     "{case}: the earliest headings give way:\n{text}"
                 );
-                assert!(shown.len() == 8 || row == height - 1, "{case}: no more headings hidden than needed:\n{text}");
+                let heading_rows = if session_tree { 2 } else { 1 };
+                assert!(
+                    shown.len() == 8 || row + heading_rows >= height,
+                    "{case}: no more headings hidden than needed:\n{text}"
+                );
             }
         }
     }
@@ -4539,7 +4704,9 @@ fn a_pending_selection_among_hidden_headings_stays_on_the_rail_with_the_current_
                     |line: &str, name: &str| line.split_whitespace().find(|w| !matches!(*w, "▸" | "▾")) == Some(name);
                 let header = header_lines(true, density, true);
                 for height in header + 1..=14 {
-                    let room = height - header;
+                    // Heading slots: with the tree each heading but the
+                    // first has a rule above it.
+                    let room = if session_tree { (height - header).div_ceil(2) } else { height - header };
                     let (_, plain) = render(height, None);
                     for selected in (0..names.len()).filter(|&i| i != current) {
                         let (rail, text) = render(height, Some(selected));
@@ -4585,6 +4752,21 @@ fn idle_strip_sits_under_the_local_cards_not_the_peer_tree() {
     let strip = text.find("idle ▾").unwrap_or_else(|| panic!("expected an idle strip:\n{text}"));
     let peer = text.find("peer").unwrap_or_else(|| panic!("peer heading missing:\n{text}"));
     assert!(strip < peer, "the strip summarizes local tabs, so it precedes the peer tree:\n{text}");
+    // The session rule follows the strip, not the cards above it.
+    let lines: Vec<&str> = text.lines().collect();
+    let at = lines.iter().position(|l| l.contains("idle ▾")).unwrap();
+    assert_eq!(lines[at + 1].trim(), "─".repeat(32), "the session rule right under the strip:\n{text}");
+    assert!(lines[at + 2].contains("peer"), "then the peer heading:\n{text}");
+
+    // With a card kept above the strip, the card keeps its gap.
+    let mut rows = rows;
+    rows.insert(0, tab(0, "busy", display(Status::Running, 0, 1, Some(pd("busyjob", Status::Running)))));
+    let text = super::test_util::grid(&render_rail(&rows, &opts).ansi, 32);
+    let lines: Vec<&str> = text.lines().collect();
+    let at = lines.iter().position(|l| l.contains("idle ▾")).unwrap_or_else(|| panic!("no idle strip:\n{text}"));
+    assert!(lines[..at].iter().any(|l| l.contains("busyjob")), "the busy card is kept:\n{text}");
+    assert!(lines[at - 1].trim().is_empty(), "the gap stays above the strip:\n{text}");
+    assert_eq!(lines[at + 1].trim(), "─".repeat(32), "the session rule right under the strip:\n{text}");
 }
 
 #[test]
