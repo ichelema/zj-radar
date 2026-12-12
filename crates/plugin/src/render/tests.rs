@@ -4388,6 +4388,61 @@ fn one_muted_rule_and_nothing_else_splits_two_sessions_of_the_tree() {
 }
 
 #[test]
+fn the_cards_keep_their_gaps_when_the_rule_takes_the_last_one() {
+    // Three 2-line cards with a peer under them: the rule replaces the last
+    // card's gap, so a body budget of 8 rows (3 cards + 2 gaps) keeps both
+    // gaps between the cards — the planner must not count the third gap.
+    use crate::config::Density;
+    let rows: Vec<TabRow> = (1..=3)
+        .map(|n| tab(n, format!("t{n}"), display(Status::Running, 0, 1, Some(pd(&format!("job{n}"), Status::Running)))))
+        .collect();
+    let badge = vec![badge_entry("work", true, 3, 0, None, false), badge_entry("zeta", false, 0, 0, None, false)];
+    for density in [Density::Comfortable, Density::Cards] {
+        // Header, `▾ work` + `▾ zeta` + the badge's trailing blank, one rule, 8 body rows.
+        let height = header_lines(true, density, true) + 3 + 1 + 8;
+        let opts = RenderOpts {
+            height,
+            density,
+            badge: badge.clone(),
+            session_tree: true,
+            ..ro_full(32, 0, density, GlyphSet::Plain)
+        };
+        let rail = render_rail(&rows, &opts);
+        let text = super::test_util::grid(&rail.ansi, 32);
+        let lines: Vec<&str> = text.lines().collect();
+        let at =
+            |needle: &str| lines.iter().position(|l| l.contains(needle)).unwrap_or_else(|| panic!("{needle}:\n{text}"));
+        let gaps = lines[at("job1")..at("job3")].iter().filter(|l| l.trim().is_empty()).count();
+        assert_eq!(gaps, 2, "{density:?}: both gaps between the cards stay:\n{text}");
+        assert_eq!(lines[at("zeta") - 1].trim(), "─".repeat(32), "{density:?}: the rule takes the last gap:\n{text}");
+        assert_eq!(rail.line_count(), height, "{density:?}");
+    }
+}
+
+#[test]
+fn the_last_cards_gap_goes_to_the_peer_tree_under_it() {
+    // Comfortable: header (2), `▾ work`, one 2-line card whose gap the rule
+    // takes, the rule, `▾ zeta` with its 2-line tree, the badge's trailing
+    // blank, footer (3). At exactly that height the whole tree shows: the
+    // dropped gap's row went to the peer.
+    let rows = vec![tab(1, "local", display(Status::Running, 0, 1, Some(pd("localjob", Status::Running))))];
+    let badge = vec![badge_entry("work", true, 1, 0, None, false), peer_with_tree("zeta", 1, 1)];
+    let height = 2 + 1 + 2 + 1 + 1 + 2 + 1 + 3;
+    let opts = RenderOpts {
+        height,
+        density: crate::config::Density::Comfortable,
+        badge,
+        session_tree: true,
+        ..ro_full(32, 0, crate::config::Density::Comfortable, GlyphSet::Plain)
+    };
+    let rail = render_rail(&rows, &opts);
+    let text = super::test_util::grid(&rail.ansi, 32);
+    assert!(text.contains("t0") && text.contains("a0.0"), "the whole peer tree shows:\n{text}");
+    assert!(text.contains("alt-[n] jump"), "the footer stays:\n{text}");
+    assert_eq!(rail.line_count(), height);
+}
+
+#[test]
 fn a_single_session_draws_no_session_rule() {
     use crate::config::Density;
     let rows = vec![tab(1, "local", display(Status::Running, 0, 1, Some(pd("localjob", Status::Running))))];

@@ -2126,10 +2126,21 @@ fn render_body(rows: &[TabRow], opts: &RenderOpts) -> Vec<Line> {
     let section_rules =
         if tree { (peers_above.len() + usize::from(local_section) + peer_headings.len()).saturating_sub(1) } else { 0 };
     let body_budget = rows_under_header.saturating_sub(badge_heading_lines + section_rules);
-    let (plan, strip_folded, spacing) = plan_layout(&metas, body_budget, opts.density);
     // A peer right under the last card takes a rule instead of that card's
-    // gap; with the idle strip in between, the gap stays above the strip.
-    let drop_last_gap = tree && !peer_headings.is_empty() && strip_folded == 0 && spacing.gap > 0 && !plan.is_empty();
+    // gap, and the rule is already reserved: the cards plan with that gap's
+    // row back. With the idle strip in between the gap stays above the
+    // strip, and with no gap at all there is nothing to give back, so they
+    // plan again on the plain budget.
+    let peer_follows = tree && !peer_headings.is_empty();
+    let drops_gap = |(plan, strip_folded, spacing): &(Vec<(usize, usize)>, usize, CardSpacing)| {
+        peer_follows && *strip_folded == 0 && spacing.gap > 0 && !plan.is_empty()
+    };
+    let mut planned = plan_layout(&metas, body_budget + usize::from(peer_follows), opts.density);
+    if peer_follows && !drops_gap(&planned) {
+        planned = plan_layout(&metas, body_budget, opts.density);
+    }
+    let drop_last_gap = drops_gap(&planned);
+    let (plan, strip_folded, spacing) = planned;
     // Peer children are the lowest-priority lines on the rail: they get only
     // what the planned cards (+ gaps + idle strip) and the footer leave
     // over, so a peer's tree can never fold a local tab or push the footer
