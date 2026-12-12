@@ -793,9 +793,9 @@ liveliest one among the lines that survived every cut; a line too narrow to
 show its glyph counts as `Still`.
 `PluginRuntime::peer_spin` reads it from the last paint, and reads `Still`
 for a rail that does not paint or that no manifest placed on a screen
-(`placed`). A `project` pass on a rail that does not paint clears it, so a
-reveal never arms for a spinner that stopped while the rail was dark. It
-keeps Fast armed, and Frame while it is `Full` (§6). The
+(`placed`). A `project` pass or a frame fire on a rail that does not paint
+clears it, so a reveal never arms for a spinner that left while the rail
+was dark. It keeps Fast armed, and Frame while it is `Full` (§6). The
 paint comes after the event's `project` pass, so the wasm glue's `render`
 calls `arm_after_render` and runs its `SetTimeout` before it prints the
 frame: a host command and the frame share stdout, and Zellij reads
@@ -803,6 +803,12 @@ everything written so far as the command. A spinner that leaves the screen
 (a cut, a fold, the work ending) arms nothing more: the fire already in
 flight lands, repaints nothing, and the chain ends. It adds no host read and
 no work to `Sessions::badge()`.
+
+"On screen" is Zellij's word, and `Visible` is per pane, not per client. A
+tab one client left while another still views it stays visible to the first
+client's instance: with a peer's spinner on it, that instance keeps ticking
+at `spinner_fps` for a rail its client does not see. A local spinner has the
+same limit (`fast_cadence` reads the same `paints()`).
 
 **Folds (`session_tree` on).** Every heading starts with a one-cell
 `HotspotAction::ToggleSession` button in the marker column: `▸` collapsed,
