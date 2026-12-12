@@ -836,6 +836,7 @@ fn session_cycle_commits_via_switch_session_effect_on_idle_tick() {
         "the fire covering the tap must not commit, got {:?}",
         covering.effects
     );
+    assert!(!covering.render, "a still-pending selection asks for no repaint");
     let tick = rt.timer_fast(); // the next, quiet Fast tick
     assert!(
         tick.effects.iter().any(|e| matches!(
@@ -844,6 +845,7 @@ fn session_cycle_commits_via_switch_session_effect_on_idle_tick() {
         "idle tick commits the pending selection, got {:?}",
         tick.effects
     );
+    assert!(!tick.render, "a commit asks for no repaint: the client leaves the session");
 }
 
 #[test]
@@ -857,7 +859,7 @@ fn session_cycle_cancel_on_current_repaints_on_the_idle_tick() {
 
     rt.control_pipe("session-next"); // selects zeta
     assert!(rt.control_pipe("session-next").render, "back on the current session: the cancel gesture");
-    rt.timer_fast(); // covers the taps: resets the deadline
+    assert!(!rt.timer_fast().render, "the fire covering the taps resets the deadline, no repaint");
     let tick = rt.timer_fast(); // the quiet fire clears the selection
     assert!(
         !tick.effects.iter().any(|e| matches!(e, Effect::SwitchSession { .. })),
@@ -866,6 +868,27 @@ fn session_cycle_cancel_on_current_repaints_on_the_idle_tick() {
     );
     assert!(tick.render, "the fire that clears the selection must repaint the stale bold away");
     assert_eq!(rt.render(12, 40), unselected, "the repainted frame carries no selection");
+}
+
+#[test]
+fn session_cycle_selection_of_a_vanished_session_repaints_on_the_idle_tick() {
+    // Same rule as the cancel: a selection dropped without a commit repaints.
+    let mut rt = runtime_with_granted_permission();
+    rt.tabs_changed(vec![tab(0, "team", true)]);
+    rt.global_attention_changed(vec![fresh(r#"{"session_name":"zeta","running":0,"attention":0}"#)]);
+    rt.control_pipe("session-next"); // selects zeta
+    rt.global_attention_changed(Vec::new()); // zeta's session closes
+    let without_zeta = rt.render(12, 40);
+
+    rt.timer_fast(); // covers the tap
+    let tick = rt.timer_fast(); // the quiet fire drops the vanished selection
+    assert!(
+        !tick.effects.iter().any(|e| matches!(e, Effect::SwitchSession { .. })),
+        "a vanished selection commits nothing, got {:?}",
+        tick.effects
+    );
+    assert!(tick.render, "the fire that drops the selection repaints");
+    assert_eq!(rt.render(12, 40), without_zeta);
 }
 
 #[test]
