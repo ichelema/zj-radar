@@ -678,7 +678,7 @@ fn spine_role(status: Status) -> Role {
 }
 
 /// The rendered col-0 spine cell: status-hued `▌` on the active tab, a plain
-/// space otherwise. The one call path from `spine_role` to emitted ANSI — the
+/// space otherwise. The one call path for the spine cell — the
 /// three colored spine sites (line-1 header, task lines, child prefix)
 /// all route through here, so the color rule can't be applied at one site and
 /// forgotten at another. (The SGR-free width closures keep their own literal
