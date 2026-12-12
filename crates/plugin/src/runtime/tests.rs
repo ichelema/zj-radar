@@ -2032,7 +2032,8 @@ fn a_reveal_arms_nothing_for_a_peer_spinner_that_left_in_the_dark() {
     // Two ways out while the rail is hidden: the peer's agent stops to ask (an
     // event `project` sees), or another rail folds the peer (a broadcast a
     // hidden rail only records).
-    let leaves: [(&str, fn(&mut PluginRuntime)); 2] = [
+    type Leave = fn(&mut PluginRuntime);
+    let leaves: [(&str, Leave); 2] = [
         ("stops", |rt| drop(rt.global_attention_changed(vec![fresh(ZETA)]))),
         ("folds", |rt| drop(rt.control_pipe(&crate::control::Verb::session_fold("zeta", false, 2)))),
     ];
