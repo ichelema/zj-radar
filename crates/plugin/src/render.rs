@@ -1922,7 +1922,7 @@ fn render_peer_children(entry: &BadgeEntry, budget: usize, opts: &RenderOpts) ->
             };
             let tab_position = if pane_id.is_some() { None } else { Some(tab.position) };
             let target = RailTarget { pane_id, ..RailTarget::for_session(entry.name.clone(), tab_position) };
-            let (text, spin) = match pane {
+            let (text, glyph, spin) = match pane {
                 None => {
                     let connector = if Some(t) == last_tab { "└" } else { "├" };
                     // The most severe pane picks the glyph; among Running
@@ -1949,7 +1949,7 @@ fn render_peer_children(entry: &BadgeEntry, budget: usize, opts: &RenderOpts) ->
                             )
                         })
                     };
-                    (text, spin)
+                    (text, glyph, spin)
                 }
                 Some(p) => {
                     let pane = &tab.panes[p];
@@ -1975,9 +1975,11 @@ fn render_peer_children(entry: &BadgeEntry, budget: usize, opts: &RenderOpts) ->
                             )
                         })
                     };
-                    (text, spin)
+                    (text, glyph, spin)
                 }
             };
+            // A line too narrow for its glyph draws no spinner to tick for.
+            let spin = if text.contains(glyph) { spin } else { PeerSpin::Still };
             Line::new(text, Some(target), LineBg::Rail).with_spin(spin)
         })
         .collect()

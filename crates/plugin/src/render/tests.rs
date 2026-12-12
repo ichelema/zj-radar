@@ -3999,6 +3999,21 @@ fn a_peer_tab_line_spins_with_its_liveliest_running_pane() {
     assert_eq!(tab_line(&[agent, ("claude", "pending", "")]), ("  └ ◆ api\n".to_string(), PeerSpin::Still));
 }
 
+#[test]
+fn a_peer_line_reports_its_spinner_only_while_the_glyph_fits() {
+    let peer = peer_with_panes(&[("claude", "running", "work")]);
+    let spinner = crate::status::working_spin(0);
+    let mut cut = 0;
+    for width in 0..14 {
+        for line in render_peer_children(&peer, usize::MAX, &ro(width, 0)) {
+            let drawn = line.text.contains(spinner);
+            cut += usize::from(!drawn);
+            assert_eq!(line.spin == PeerSpin::Full, drawn, "width {width}: {:?}", line.text);
+        }
+    }
+    assert!(cut > 0, "some width cuts the glyph off");
+}
+
 /// ICH-691: the rail reports a peer's spinner only when it drew the line, so
 /// the timer never ticks for a line a cut dropped, a rail with the tree off,
 /// or a mini.
