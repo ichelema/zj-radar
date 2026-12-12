@@ -4826,7 +4826,7 @@ fn current_line_marker_and_label_render_in_its_role_and_peers_carry_no_marker() 
 
 /// The raw ANSI line of the rendered rail that holds `needle`.
 fn ansi_line_with(rows: &[TabRow], opts: &RenderOpts, needle: &str) -> String {
-    let ansi = render_rail(rows, opts).ansi;
+    let ansi = render(rows, opts);
     ansi.lines().find(|l| l.contains(needle)).unwrap_or_else(|| panic!("no line with {needle}:\n{ansi}")).to_string()
 }
 
