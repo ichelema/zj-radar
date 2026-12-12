@@ -1397,27 +1397,43 @@ fn an_expanded_peer_working_pane_spins_in_its_status_color() {
     b.emit_program_status(&osc("working", "peer-job"));
     a.run_action(&["pipe", "--name", "zj_radar.cmd.v1", "--", &format!("session-expand 1 {}", b.name)]);
 
-    // The peer's pane line is the only one with the Claude mark; its spinner
-    // is the braille cell on it. `(glyph, bold, glyph fg, label fg)`.
-    let spinner = |s: &ZellijSession| {
+    // Every pane line with the Claude mark and a spinner on it, top to bottom:
+    // the braille cell as `(glyph, bold, glyph fg, label fg)`. Only the peer's
+    // line qualifies until A gets work of its own.
+    let spinners = |s: &ZellijSession| -> Vec<(char, bool, vt100::Color, vt100::Color)> {
         let screen = s.screen();
-        let row = sidebar_row_index(&screen, 32, "✳")? as u16;
-        (0..32u16).find_map(|col| {
-            let cell = screen.cell(row, col)?;
-            let glyph = cell.contents().chars().next().filter(|c| ('\u{2800}'..='\u{28ff}').contains(c))?;
-            Some((glyph, cell.bold(), cell.fgcolor(), screen.cell(row, col + 4)?.fgcolor()))
-        })
+        let rail = sidebar_region(&screen, 32);
+        let marked = rail.lines().enumerate().filter(|(_, line)| line.contains('✳')).map(|(row, _)| row as u16);
+        marked
+            .filter_map(|row| {
+                (0..32u16).find_map(|col| {
+                    let cell = screen.cell(row, col)?;
+                    let glyph = cell.contents().chars().next().filter(|c| ('\u{2800}'..='\u{28ff}').contains(c))?;
+                    Some((glyph, cell.bold(), cell.fgcolor(), screen.cell(row, col + 4)?.fgcolor()))
+                })
+            })
+            .collect()
     };
-    let shown = a.wait_until(Duration::from_secs(10), |s| spinner(s).is_some());
+    let shown = a.wait_until(Duration::from_secs(10), |s| spinners(s).len() == 1);
     eprintln!("[e2e] A's rail (32 cols):\n{}", sidebar_region(&a.screen(), 32));
     assert!(shown, "A's rail never drew the peer's working pane line. See the printed rail above.");
 
-    let (first, bold, glyph_fg, label_fg) = spinner(&a).unwrap();
+    let (first, bold, glyph_fg, label_fg) = spinners(&a)[0];
     assert!(bold, "the glyph of a working peer pane is bold, like a local one");
     assert_ne!(glyph_fg, label_fg, "the glyph takes the status color, not the label's dim");
 
-    let moved = a.wait_until(Duration::from_secs(10), |s| spinner(s).is_some_and(|(glyph, ..)| glyph != first));
+    let moved =
+        a.wait_until(Duration::from_secs(10), |s| spinners(s).first().is_some_and(|&(glyph, ..)| glyph != first));
     assert!(moved, "the peer's spinner never left {first:?}: nothing armed A's timer after the paint");
+
+    // The exact hue is a local working glyph's. A's own agent starts only
+    // now, so the glyph that moved above was the peer's doing alone.
+    a.emit_program_status(&osc("working", "own-job"));
+    let both = a.wait_until(Duration::from_secs(10), |s| spinners(s).len() == 2);
+    eprintln!("[e2e] A's rail with its own agent (32 cols):\n{}", sidebar_region(&a.screen(), 32));
+    assert!(both, "A's rail never drew its own working pane line next to the peer's. See the printed rail above.");
+    let hues: Vec<vt100::Color> = spinners(&a).iter().map(|&(_, _, fg, _)| fg).collect();
+    assert_eq!(hues[0], hues[1], "the peer's glyph takes the hue of a local working glyph");
     eprintln!("[e2e] PASS: the peer's working pane spins in its status color");
 }
 
