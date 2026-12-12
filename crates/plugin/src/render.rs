@@ -2183,11 +2183,11 @@ fn render_body(rows: &[TabRow], opts: &RenderOpts) -> Vec<Line> {
     };
 
     // Every session drawn after the first opens with the rule (tree on only).
-    let rule = paint_if_cards(section_rule(opts), cards, width, &rail);
+    let rule = tree.then(|| paint_if_cards(section_rule(opts), cards, width, &rail));
     let mut sections = 0usize;
     let mut open_section = |flat: &mut Vec<Line>| {
-        if tree && sections > 0 {
-            flat.push(rule.clone());
+        if sections > 0 {
+            flat.extend(rule.clone());
         }
         sections += 1;
     };
