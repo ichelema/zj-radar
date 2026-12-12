@@ -1,0 +1,14 @@
+---
+source: crates/plugin/src/render/tests.rs
+expression: text
+---
+ RADAR                        ·1
+═════◆══════════════════════════
+▾ zqa
+ ○ 1 t1
+▸ zqb 1⠋
+▸ zqc 1⠋
+
+────────────────────────────────
+2 working
+alt-[n] jump

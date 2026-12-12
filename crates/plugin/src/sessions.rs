@@ -245,6 +245,12 @@ pub(crate) struct SessionSummary {
     pub attention: usize,
     pub attention_tab_position: Option<usize>,
     pub tabs: Vec<SummaryTab>,
+    /// A peer pane whose glyph spins: Running, not a shell command, and not
+    /// a steady kind (`Kind::is_steady`), the rule of
+    /// `TrackedObservation::animating`. Taken over every item, so a folded or
+    /// capped tree keeps it; the header heartbeat runs on it. Always false
+    /// for the own row: the local rows drive the local heartbeat.
+    pub animating: bool,
 }
 
 /// A row in the shared ordering: a [`SessionSummary`] (own or peer) plus whether
@@ -272,6 +278,10 @@ pub(crate) struct BadgeEntry {
     /// session no local cards. Always false with `session_tree` off.
     pub collapsed: bool,
     pub tabs: Vec<SummaryTab>,
+    /// The summary's [`animating`](SessionSummary::animating), folded or
+    /// not. Always false without peer trees (`session_tree` off, or a mini),
+    /// so a peer's spin edge never repaints a rail that does not count it.
+    pub animating: bool,
 }
 
 /// Where a committed cycle gesture lands — enough for the runtime to switch
@@ -602,6 +612,7 @@ impl Sessions {
                             None => s.summary.tabs.clone(),
                         }
                     },
+                    animating: self.show_trees && s.summary.animating,
                 }
             })
             .collect()
@@ -1135,6 +1146,7 @@ mod tests {
             attention: 0,
             attention_tab_position: None,
             tabs: vec![],
+            animating: false,
         }
     }
     fn summary(name: &str, running: usize, attention: usize) -> SessionSummary {
@@ -1326,6 +1338,7 @@ mod tests {
             attention: 0,
             attention_tab_position: None,
             tabs: vec![],
+            animating: false,
         };
         assert!(s.set_own(p.clone()), "first own-count report changes the badge");
         assert!(!s.set_own(p), "an identical report is not a change");

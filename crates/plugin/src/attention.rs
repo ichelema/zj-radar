@@ -200,18 +200,24 @@ impl PeerSession {
     /// The peer as the badge's [`SessionSummary`], tabs in first-seen item order.
     /// Counts take every [`reported`](crate::sessions::reported) item; the tree takes every item Zellij
     /// sent (idle and running commands included) and stops at `MAX_TABS` ×
-    /// `MAX_PANES_PER_TAB`.
+    /// `MAX_PANES_PER_TAB`. `animating` takes every item too: a counted
+    /// Running pane (so not a shell command) of a kind that is not steady.
     /// Tab positions are ordinals, not Zellij positions: peer clicks focus a
     /// pane by id instead (`render_peer_children`).
     pub(crate) fn summary(self) -> SessionSummary {
         use crate::payload::sanitize;
-        let (mut running, mut attention) = (0, 0);
+        let (mut running, mut attention, mut animating) = (0, 0, false);
         let mut tabs: Vec<(usize, SummaryTab)> = Vec::new();
         for item in self.items {
             let a = item.attention;
             let command = a.source == Source::Command;
             let (r, w) = counts(a.status, command);
             (running, attention) = (running + r, attention + w);
+            let kind = match a.source {
+                Source::Command => command_kind(&a.text),
+                Source::Program | Source::Other => a.app.as_deref().map_or(Kind::Other, kind_for_app),
+            };
+            animating |= r > 0 && !kind.is_steady();
             let i = match tabs.iter().position(|(id, _)| *id == item.tab_id) {
                 Some(i) => i,
                 None if tabs.len() < MAX_TABS => {
@@ -224,10 +230,6 @@ impl PeerSession {
                     tabs.len() - 1
                 }
                 None => continue,
-            };
-            let kind = match a.source {
-                Source::Command => command_kind(&a.text),
-                Source::Program | Source::Other => a.app.as_deref().map_or(Kind::Other, kind_for_app),
             };
             let panes = &mut tabs[i].1.panes;
             if panes.len() < MAX_PANES_PER_TAB {
@@ -246,6 +248,7 @@ impl PeerSession {
             attention,
             attention_tab_position: None,
             tabs: tabs.into_iter().map(|(_, tab)| tab).collect(),
+            animating,
         }
     }
 }
@@ -299,6 +302,29 @@ mod tests {
             .summary();
         let starts: Vec<u64> = p.tabs[0].panes.iter().map(|p| p.since_s).collect();
         assert_eq!(starts, [90, 0]);
+    }
+
+    /// ICH-693: a peer animates for the local glyph rule, over every item —
+    /// an agent at work does, steady work, a shell command and a waiting
+    /// agent do not, and a pane past the tree's caps still counts.
+    #[test]
+    fn a_peer_animates_only_for_a_pane_whose_glyph_spins() {
+        let animating = |items: Vec<PeerItem>| PeerSession { name: "work".into(), items }.summary().animating;
+        let one = |source, app, status, text| vec![peer_item(1, 1, source, app, status, text)];
+        assert!(animating(one(Source::Program, Some("claude-code"), Status::Running, "x")), "an agent at work");
+        assert!(animating(one(Source::Program, None, Status::Running, "x")), "a program with no app");
+        for app in ["server", "remote"] {
+            assert!(!animating(one(Source::Program, Some(app), Status::Running, "x")), "{app}");
+        }
+        assert!(!animating(one(Source::Command, None, Status::Running, "cargo build")), "a shell command");
+        assert!(!animating(one(Source::Program, Some("claude-code"), Status::Pending, "x")), "a waiting agent");
+
+        let mut items: Vec<PeerItem> =
+            (0..MAX_TABS).map(|t| peer_item(t as u32, t, Source::Program, None, Status::Idle, "")).collect();
+        items.push(peer_item(99, MAX_TABS, Source::Program, Some("claude-code"), Status::Running, "x"));
+        let p = PeerSession { name: "work".into(), items }.summary();
+        assert_eq!(p.tabs.len(), MAX_TABS, "setup: the working pane's tab is past the cap");
+        assert!(p.animating, "a pane past the caps");
     }
 
     fn peer_item(

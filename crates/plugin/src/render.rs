@@ -463,15 +463,16 @@ struct Line {
     spin: PeerSpin,
 }
 
-/// How a peer tree line animates. It rides on the [`Line`], so only a line
-/// that survives every cut reaches [`RenderedRail::peer_spin`], which is what
-/// keeps the timer armed for a peer (`PluginRuntime::peer_spin`). Local lines
-/// stay `Still` here: the timer counts them from `RadarState`.
+/// How a line animates for a peer's work: a peer tree line, or the header
+/// rule while a peer's agent beats it (ICH-693). It rides on the [`Line`], so
+/// only a line that survives every cut reaches [`RenderedRail::peer_spin`],
+/// which is what keeps the timer armed for a peer (`PluginRuntime::peer_spin`).
+/// Local lines stay `Still` here: the timer counts them from `RadarState`.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord)]
 pub(crate) enum PeerSpin {
     #[default]
     Still,
-    /// The eased blink: it moves with the tick.
+    /// The eased blink, or the header heartbeat: it moves with the tick.
     Eased,
     /// The full-speed spinner: it moves with every `spinner_fps` frame.
     Full,
@@ -1626,7 +1627,8 @@ fn target_for_row(row: &TabRow) -> RailTarget {
 /// Comfortable density (Cards has no `═` rule to carry it) the rule swaps one
 /// `═` for a `◆` (`Role::Accent`, bold) at column `now_tick % width`, a pure
 /// function of the render tick — see [`header_rule`] and [`render_body`]'s
-/// call site for how `working` is derived from `rows`.
+/// call site for how `working` is derived from `rows`. With the session tree
+/// drawn, a peer's agent at work (`BadgeEntry::animating`) beats it too.
 fn render_header(rows: &[TabRow], opts: &RenderOpts, overflow: bool, has_content: bool, working: bool) -> Vec<Line> {
     if !opts.header || !has_content {
         return vec![];
@@ -1687,11 +1689,20 @@ fn render_header(rows: &[TabRow], opts: &RenderOpts, overflow: bool, has_content
     let mut lines = vec![Line::new(title_line, None, LineBg::Rail).with_hotspot(hotspot)];
     // Header line 2: rule across the full width — only in non-Cards densities.
     if opts.density != Density::Cards {
-        lines.push(Line::new(
-            format!("{}\n", header_rule(opts.width, opts.now_tick, working, accent)),
-            None,
-            LineBg::Rail,
-        ));
+        // A peer's agent at work beats the rule too (ICH-693), folded or cut
+        // off below. The rule then carries the peer mark: no local state
+        // explains its motion, so only a paint that puts it on screen keeps
+        // the timer armed (`PluginRuntime::peer_spin`), at the tick's pace.
+        let peer_working = opts.shows_peer_tree() && opts.badge.iter().any(|e| e.animating);
+        let spin = if peer_working { PeerSpin::Eased } else { PeerSpin::Still };
+        lines.push(
+            Line::new(
+                format!("{}\n", header_rule(opts.width, opts.now_tick, working || peer_working, accent)),
+                None,
+                LineBg::Rail,
+            )
+            .with_spin(spin),
+        );
     }
     // The one fact `header_lines` states independently (it must, for the body
     // budget — see its doc) re-checked against what was actually emitted.
@@ -2127,7 +2138,8 @@ fn render_body(rows: &[TabRow], opts: &RenderOpts) -> Vec<Line> {
     // would only teleport once per Slow fire — motion promises bounded work
     // (`docs/activity-model.md` §1). The footer tally deliberately stays
     // Status-only — "1 working" for an up dev server is honest English, and
-    // a count is not an animation.
+    // a count is not an animation. This is the local half: `render_header`
+    // adds the peers' agents from the badge.
     let working = rows.iter().any(|r| r.display.status == Status::Running && r.display.animating);
 
     let mut flat: Vec<Line> = Vec::new();
@@ -2274,7 +2286,10 @@ fn footer_hint(opts: &RenderOpts) -> Line {
 }
 
 /// The footer's tally line: `{n} working · {m} need you`. `n` counts
-/// `Status::Running` rows; `m` counts `Status::needs_you` rows (loud + bold —
+/// `Status::Running` rows; `m` counts `Status::needs_you` rows. With the
+/// session tree drawn (`shows_peer_tree`), each peer's session row adds its
+/// `running` and `attention` (ICH-693): one total, local tabs by headline plus
+/// peer panes by the badge rule, folded peers included. Loud + bold for `m` —
 /// and the ` · {m} need you` segment only exists when `m > 0`: a zero is
 /// noise, not signal, so the line recedes to just `{n} working`). No spinner:
 /// the count is the information, and motion for "something is running" already
@@ -2291,8 +2306,10 @@ fn footer_hint(opts: &RenderOpts) -> Line {
 fn footer_tally(rows: &[TabRow], opts: &RenderOpts) -> Line {
     let width = opts.width;
     let idle = tc_fg(opts.theme.idle_text);
-    let working = rows.iter().filter(|r| r.display.status == Status::Running).count();
-    let need_you = rows.iter().filter(|r| r.display.status.needs_you()).count();
+    let peers = opts.badge.iter().filter(|e| opts.shows_peer_tree() && !e.is_current);
+    let (peer_working, peer_need_you) = peers.fold((0, 0), |(r, a), e| (r + e.running, a + e.attention));
+    let working = rows.iter().filter(|r| r.display.status == Status::Running).count() + peer_working;
+    let need_you = rows.iter().filter(|r| r.display.status.needs_you()).count() + peer_need_you;
     let (mut text, tally_w) = if need_you == 0 {
         let tally = format!("{working} working");
         let text = truncate(&tally, width);
