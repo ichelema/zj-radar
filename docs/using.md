@@ -174,7 +174,9 @@ Bindings for all five, and for changing options from a key, are in
 Run more than one Zellij session on the same machine and each rail grows one
 line per session, sorted by name (ignoring case), your own session included: switching
 session or a change in attention never moves a line. Each line shows the session name with its working and needs-you
-pane counts. Every session counts the same way: an agent that works or waits,
+pane counts. Your own line starts with `•` and takes the color of the active
+tab's `▌` bar: the accent color, or the attention color while that tab waits
+for you or failed. Every session counts the same way: an agent that works or waits,
 and a shell command that failed, count; a shell command that is still running
 (`cargo test`, a dev server) does not, and neither does a muted pane. One
 exception: a working Opencode pane counts only in its own session, because
@@ -196,7 +198,7 @@ two) when it sorts after.
   your own tabs; each other session sits in its place. A thin gray line, the
   color of the rail's border, separates two sessions. Every session line
   starts with a fold button, `▸` (collapsed) or `▾` (expanded), in place of
-  the `•` marker; your own button stays in the accent color. Click the
+  the `•` marker; your own line keeps the color of the `▌` bar. Click the
   button to expand or collapse that session; click the name to switch, as
   before. Other sessions start collapsed and yours expanded; with
   `autocompact false` ([configuration](configuration.md#options)) every
