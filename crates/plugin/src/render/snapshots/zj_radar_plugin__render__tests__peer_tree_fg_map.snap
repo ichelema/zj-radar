@@ -1,0 +1,10 @@
+---
+source: crates/plugin/src/render/tests.rs
+expression: "fg_map(&tree.ansi, 30)"
+---
+default "  └" rgb(240,80,90) "✗" rgb(117,123,138) "api"
+default "    ├" rgb(230,200,60) "⠋" rgb(146,153,169) "✳" rgb(146,153,169) "work"
+default "    ├" rgb(250,150,50) "◆" rgb(146,153,169) "✳" rgb(250,150,50) "ask"
+default "    ├" rgb(90,210,120) "●" rgb(146,153,169) "✳" rgb(146,153,169) "ok"
+default "    ├" rgb(240,80,90) "✗" rgb(146,153,169) "✳" rgb(146,153,169) "boom"
+default "    └" rgb(117,123,138) "○ ✳ rest"

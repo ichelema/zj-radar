@@ -3895,19 +3895,33 @@ fn peer_with_panes(panes: &[(&str, &str, &str)]) -> BadgeEntry {
     peer
 }
 
+/// [`peer_with_panes`] with one Claude pane per status.
+fn peer_with_every_status() -> BadgeEntry {
+    peer_with_panes(&[
+        ("claude", "running", "work"),
+        ("claude", "pending", "ask"),
+        ("claude", "done", "ok"),
+        ("claude", "error", "boom"),
+        ("claude", "idle", "rest"),
+    ])
+}
+
+/// ICH-691: which color each token of a peer's tree takes, under a theme
+/// whose hues all differ.
+#[test]
+fn snapshot_peer_tree_colors() {
+    let opts = RenderOpts { hues: Rc::new(truecolor_palette().hues()), ..ro(30, 0) };
+    let tree = RenderedRail::from_lines(render_peer_children(&peer_with_every_status(), usize::MAX, &opts));
+    insta::assert_snapshot!("peer_tree_fg_map", fg_map(&tree.ansi, 30));
+}
+
 /// ICH-691: a peer pane line takes the local pane line's colors (the glyph in
 /// the status hue and bold, the mark and the text in the stronger dim, a
 /// Pending text in the attention hue); the tab line colors its glyph alone;
 /// an idle line stays `idle_text`.
 #[test]
 fn peer_lines_take_the_status_colors_of_local_pane_lines() {
-    let peer = peer_with_panes(&[
-        ("claude", "running", "work"),
-        ("claude", "pending", "ask"),
-        ("claude", "done", "ok"),
-        ("claude", "error", "boom"),
-        ("claude", "idle", "rest"),
-    ]);
+    let peer = peer_with_every_status();
     let opts = ro(40, 0);
     let text: Vec<String> = render_peer_children(&peer, usize::MAX, &opts).into_iter().map(|l| l.text).collect();
     let hue = |role| opts.hues.sgr(role);
