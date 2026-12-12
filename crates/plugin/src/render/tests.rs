@@ -4835,22 +4835,25 @@ fn current_session_line_wears_the_active_tab_spine_color() {
     // The current session's line — marker and label — takes the color of the
     // active tab's `▌` spine (`spine_role`): attention while that tab waits
     // or errors, with the session tree on (`▾`) and off (`•`). Peers keep
-    // their idle labels.
-    let attention = Role::Attention.ansi();
-    let accent = Role::Accent.ansi();
+    // their idle labels. Theme hues, so the color must come from `opts.hues`
+    // like the spine's, not from the ANSI-16 fallback.
+    let hues = Rc::new(truecolor_palette().hues());
+    let attention = hues.sgr(Role::Attention).to_string();
+    let accent = hues.sgr(Role::Accent).to_string();
+    assert_ne!(attention, Role::Attention.ansi(), "theme hues differ from the ANSI-16 fallback");
     for status in [Status::Pending, Status::Error] {
         let rows =
             vec![TabRow { active: true, ..tab(1, "local", display(status, 0, 0, Some(pd("localjob", status)))) }];
         for (session_tree, marker) in [(false, "•"), (true, "▾")] {
             let badge =
                 vec![badge_entry("work", true, 1, 0, None, false), badge_entry("zeta", false, 0, 1, Some(0), false)];
-            let opts = RenderOpts { height: 40, session_tree, badge, ..ro(32, 0) };
+            let opts = RenderOpts { height: 40, session_tree, badge, hues: hues.clone(), ..ro(32, 0) };
             let idle = tc_fg(opts.theme.idle_text);
             let current = ansi_line_with(&rows, &opts, "work");
             let case = format!("{status:?}, session_tree {session_tree}");
             assert!(current.contains(&format!("{attention}{marker}")), "{case}: marker in attention, got {current:?}");
             assert!(current.contains(&format!("{attention}work")), "{case}: label in attention, got {current:?}");
-            assert!(!current.contains(accent), "{case}: the current line has one color, got {current:?}");
+            assert!(!current.contains(&accent), "{case}: the current line has one color, got {current:?}");
             let peer = ansi_line_with(&rows, &opts, "zeta");
             assert!(peer.contains(&format!("{idle}zeta")), "{case}: peer label stays idle, got {peer:?}");
         }
