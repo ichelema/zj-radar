@@ -106,7 +106,8 @@ count gains `▲`. A card squeezed further drops its idle pane rows first.
 **Footer.** With two or more spare lines the rail pins a rule and a tally to the
 bottom: `N working`, plus `· M need you` when M is nonzero. With
 `session_tree true` the tally adds the counts on the other sessions' lines,
-folded or not: one total for every session. With
+folded or not: one total for every session. A pane of yours running
+`zellij attach` to another session counts that session's work twice. With
 [`show_mode true`](configuration.md#options) the tally line also carries the
 current Zellij mode (`NORMAL`, `LOCKED`, …) flush right.
 

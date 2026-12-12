@@ -752,7 +752,12 @@ the rail rows (`summary_counts`, by the same rule) whenever the radar
 generation moves. The local rail's rows and header
 badge stay tab-level summaries. With `session_tree` on, the footer tally
 adds each peer's `running` and `attention`, folded or not: one total, local
-tabs by headline plus peer panes by the badge rule (ICH-693). Pure state in `sessions.rs`,
+tabs by headline plus peer panes by the badge rule (ICH-693). A known
+limit: a local pane that runs `zellij attach <peer>` counts that peer's
+work twice. The nested client forwards the peer's aggregate status to its
+pane as OSC 7501 `app=zellij` (a Running `Kind::Remote` tab here), and the
+peer's own row counts it again; the rail cannot tell which session a nested
+client shows. Pure state in `sessions.rs`,
 wiring in `runtime.rs`, render in `render.rs::render_session_badge`
 (headings) and `render_peer_children` (the `session_tree` tree).
 
