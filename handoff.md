@@ -7,9 +7,8 @@ Aggiornato il 2026-12-12. Questo file dice solo cosa fare nella prossima session
 
 - Ultimo merge su `main`: PR #43 (ICH-710, la rail si ridisegna nel fire che toglie la selezione del ciclo senza
   commit), merge `ea1383d`. Dopo il merge su `main` ci sono solo commit di memoria, di metriche e di handoff.
-- Nessuna issue in corso: nessun worktree di issue, nessun branch locale di issue, nessuna PR aperta su
-  `ichelema/zj-radar`. Il branch remoto `bug/ICH-710` (`cbd59b3`, già unito) può essere ancora presente:
-  l'eliminazione è rimasta in coda nell'hook Blast Radius.
+- Nessuna issue in corso: nessun worktree di issue, nessun branch di issue (anche il remoto `bug/ICH-710` è
+  eliminato), nessuna PR aperta su `ichelema/zj-radar`.
 - Prossima in coda: ICH-664 (pannello float), l'unica della coda ([memory/piano.md](memory/piano.md)).
 - ICH-680 è Blocked e aspetta il merge di zellij#6102 (fix di ICH-678 nel fork Zellij, `dist` `608bd1661`).
 - Ultima suite: la CI di `main` su `ea1383d` (run `49017365356`) era in coda alla chiusura. La run su `c2d7d2f`
@@ -29,18 +28,15 @@ Aggiornato il 2026-12-12. Questo file dice solo cosa fare nella prossima session
 2. Controlla la CI di `main` su `ea1383d` (run `49017365356`). Se `test-macos` è `cancelled` senza step, leggi la
    causa nelle annotazioni ([memory/ambiente.md](memory/ambiente.md), «CI») e rilancia con
    `gh run rerun 49017365356 --failed -R ichelema/zj-radar`. Le run su `c2d7d2f` e `cbbe6d6` non servono più.
-3. Controlla se il branch remoto `bug/ICH-710` esiste ancora (`git ls-remote --heads origin refs/heads/bug/ICH-710`).
-   Se c'è ed è ancora `cbd59b3`, chiedi all'utente di eliminarlo:
-   `git push --force-with-lease="refs/heads/bug/ICH-710:cbd59b386a11653837c1aad5467957151923c614" origin ":refs/heads/bug/ICH-710"`.
-4. Controlla il job `deny` nella prima run notturna di `ci.yml` dopo il merge `93260fa`
+3. Controlla il job `deny` nella prima run notturna di `ci.yml` dopo il merge `93260fa`
    (`gh run list -R ichelema/zj-radar --event schedule -L 1`). Se è verde, scrivilo in un commento su ICH-679 e
    togli la prima frase della voce ICH-679 da [memory/punti-aperti.md](memory/punti-aperti.md). Se è rosso, leggi il
    log: un'advisory nuova del database RustSec non è un difetto di ICH-679.
-5. Leggi ICH-664 per intero (non ha commenti): cambia un non-goal di `docs/design.md` §12 (la issue dice §13) e
+4. Leggi ICH-664 per intero (non ha commenti): cambia un non-goal di `docs/design.md` §12 (la issue dice §13) e
    serve un ADR, ma nel repository non c'è ancora una cartella per gli ADR. Il clone di zaag citato dalla issue
    (`/Dati/Sviluppo/Progetti/Vendor/zaag`) non esiste sulla VPS. Fai il recall in Hindsight su ICH-664 (pannello
    float, overview di agenti e sessioni, keybind, `Panel`, ADR) e leggi le pagine «Decisions» e «Conventions».
-6. Proponi il comando e fermati:
+5. Proponi il comando e fermati:
 
    ```text
    /trinity:workflow:1_create-worktree main ICH-664
