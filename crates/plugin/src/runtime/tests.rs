@@ -2205,6 +2205,21 @@ fn a_peer_heartbeat_the_rail_does_not_show_never_arms_the_timer() {
     unarmed(&mut rt, "a rail no manifest placed");
 }
 
+/// A rail that keeps no peer trees keeps the flag out of its badge too, so a
+/// peer's animating edge never repaints it (`Sessions::badge`).
+#[test]
+fn a_rail_without_peer_trees_keeps_the_peer_flag_out_of_its_badge() {
+    for (session_tree, mini) in [(false, false), (true, true)] {
+        let mut rt = runtime_with_granted_permission();
+        rt.config.session_tree = session_tree;
+        rt.config.mini = mini;
+        rt.global_attention_changed(vec![zeta_at_work(true)]);
+        assert!(rt.sessions.badge().iter().all(|e| !e.animating), "session_tree {session_tree}, mini {mini}");
+    }
+    let rt = rail_with_folded_peer_at_work(true);
+    assert!(rt.sessions.badge().iter().any(|e| e.animating), "a full session-tree rail keeps it");
+}
+
 #[test]
 fn a_hidden_rail_stops_ticking_for_a_peer_heartbeat() {
     let mut rt = rail_with_folded_peer_at_work(true);
