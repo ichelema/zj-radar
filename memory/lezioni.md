@@ -90,6 +90,10 @@ sono in [zellij.md](zellij.md).
   l'e2e con il layout di default non vede il battito.
 - Un test e2e sul colore di una riga di un peer confronta il colore del glifo con quello di un agente locale al
   lavoro nella stessa sessione, non con un valore scritto a mano: il tema decide il colore.
+- Colore di un ruolo nei test di render (ICH-702, review): `ro()` usa `Hues::default()`, dove `hues.sgr(role)` è
+  uguale a `role.ansi()`. Un test che confronta con `Role::X.ansi()` passa anche se il codice ignora il tema. Per
+  fissare che un colore venga da `opts.hues`, rendi con `Rc::new(truecolor_palette().hues())` e confronta con
+  `hues.sgr(...)`.
 - Un bordo dello stato (Done → Idle visto) si prova solo consegnando i due stati: una fixture che consegna solo lo
   stato finale passa anche sul codice vecchio (ICH-660, review). Il Done visto reale è attention Idle con source
   `Other` e record root `Done` conservato: una fixture senza record dà osservazione `None`, non una riga Idle.
@@ -215,4 +219,10 @@ sono in [zellij.md](zellij.md).
   dopo l'ultima card sparisce se segue un peer. Scartate riga vuota più linea (2 righe) e linea fra due righe vuote
   (3 righe). Con la striscia `+N idle` il gap sopra la striscia resta e la linea va sotto; la riga vuota in fondo
   all'albero resta; sopra la corrente ogni titolo costa 2 righe, quindi la corrente può stare sulla penultima riga.
+- ICH-702 (scelte dell'utente del 2026-12-12): con almeno due sessioni la riga della sessione corrente del badge,
+  segno e titolo, ha un colore solo, quello dello spine `▌` del tab attivo locale (`spine_role`: accent, attention
+  con il tab Pending o Error), con `session_tree` acceso e spento. Senza tab attivo resta accent. La corrente
+  selezionata dal ciclo è in grassetto nello stesso colore. I peer restano in `idle_text`. Scartati: sempre
+  `Role::Accent` e il colore solo con `session_tree true`. `render_body` ricava il colore dai `rows`, già nella
+  `RenderKey`.
 - Lingua di Linear, PR e commit: regola 2 di [regole.md](regole.md).

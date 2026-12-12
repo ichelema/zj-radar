@@ -78,6 +78,11 @@ env -u HISTFILE just test-e2e  # dal vivo, circa 60 s; base: 36/36 dopo ICH-701
   lo Zellij senza fix l'esito è casuale.
 - Prima di riusare il nome di una sessione dopo `tmux kill-server`:
   `zellij kill-all-sessions -y; zellij delete-all-sessions -y` con lo stesso ambiente.
+- Colori della rail dal vivo (ICH-702): `tmux -L <s> capture-pane -e -p` dà le SGR truecolor `38;2;r;g;b` che Zellij
+  emette; leggile con `perl` (`grep -E` non riconosce `\x1b`) e confronta una riga con la cella `▌` dello stesso
+  frame, non con un valore fisso. Un agente finto come pane `command="bash"` con `agent.sh <ctl>` (`tail -n0 -F` più
+  un `printf` OSC 7501 per riga) tiene il primo piano costante. `session_tree` si accende dal vivo con
+  `zellij -s <s> pipe --name zj_radar.config.v1 -- '{"session_tree":true}'`.
 - Ricetta dell'ambiente dal vivo (le cartelle dello scratchpad delle sessioni vecchie non esistono più): una cartella
   con `run.sh <sessione>` e `layout.kdl` (tab «uno» e «due»), il wasm copiato in `radar.wasm` dopo la build, i permessi
   pre-concessi in `cache/zellij/permissions.kdl` (compreso `ReadPaneContents`), e

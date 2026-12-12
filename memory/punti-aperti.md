@@ -5,6 +5,10 @@ si chiude, rimuovi la sua voce. Una issue nuova parte solo con la conferma dell'
 
 ## Seguiti delle issue
 
+- **ICH-702**: l'e2e non controlla il colore della riga corrente del badge (solo i test host e la prova dal vivo del
+  2026-12-12). Lo stato Error del tab attivo non si vede dal vivo, perché Zellij segna subito come visto l'errore di un
+  pane a schermo: lo coprono solo i test host. La corrente compressa (`▸`) con il tab Pending è provata solo dal
+  probe della review, non da un test del repository.
 - **ICH-701**: con molte sessioni le linee tra le sessioni, riservate come i titoli, tolgono righe alle card locali e
   al footer: in `compact` a 20 righe, con 8 peer compressi, non resta nessuna card locale, mentre su `main` restavano
   tutte (candidato della review confutato perché conforme al criterio 3 e al piano). È una scelta di prodotto da

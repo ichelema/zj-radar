@@ -8,8 +8,8 @@ Todo, una alla volta, con il workflow di [CLAUDE.md](../CLAUDE.md).
 
 | Ordine | Issue | Cosa |
 | --- | --- | --- |
-| 1 | ICH-702 | Badge delle sessioni: titolo e segno della sessione corrente nel colore di `spine_role` del tab attivo locale (`Role::Accent`, `Role::Attention` se Pending o Error), con `session_tree` acceso e spento (scelte dell'utente del 2026-12-12) |
-| 2 | ICH-664 | Pannello float con l'overview di agenti e sessioni, aperto da keybind; cambia un non-goal di `docs/design.md` §12, serve un ADR (scelta dell'utente del 2026-12-06) |
+| 1 | ICH-664 | Pannello float con l'overview di agenti e sessioni, aperto da keybind; cambia un non-goal di `docs/design.md` §12, serve un ADR (scelta dell'utente del 2026-12-06) |
+| 2 | ICH-710 | Bug: dopo l'annullamento del ciclo `session-next` sulla sessione corrente la rail non si ridisegna e il grassetto resta fino all'evento successivo (fire del timer in `runtime.rs`); trovato dal vivo con ICH-702, c'è già su `main` |
 
 Dopo la coda, cerca con l'utente fra le issue Todo e Backlog del progetto che non sono in Blocked. I seguiti possibili
 non aperti come issue sono in [punti-aperti.md](punti-aperti.md).
