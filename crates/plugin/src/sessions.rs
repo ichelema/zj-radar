@@ -192,6 +192,23 @@ fn merge(items: &[SummaryTab], preview: &[PreviewTab]) -> Vec<SummaryTab> {
     tabs
 }
 
+/// An idle row with no kind of its own (an item without `app`, or a pane only
+/// the preview lists) takes the agent kind its pane last reported (ICH-692):
+/// Zellij sends no `app` for an idle pane. The row stays idle, so it counts
+/// for nothing and still gives way first under a cut.
+fn with_known_kinds(mut tabs: Vec<SummaryTab>, known: Option<&BTreeMap<u32, String>>) -> Vec<SummaryTab> {
+    let Some(known) = known.filter(|k| !k.is_empty()) else { return tabs };
+    let (idle, other) = (Status::Idle.as_wire(), crate::kind::Kind::Other.as_source());
+    for pane in tabs.iter_mut().flat_map(|t| &mut t.panes) {
+        if pane.status == idle && pane.kind == other {
+            if let Some(kind) = pane.pane_id.and_then(|id| known.get(&id)) {
+                pane.kind.clone_from(kind);
+            }
+        }
+    }
+    tabs
+}
+
 /// The badge's counting rule, for this session's row and every peer: a pane
 /// counts unless it is Idle (a muted pane arrives Idle) or a
 /// running shell command, which may run for hours (a dev server, a long build).
@@ -251,6 +268,12 @@ pub(crate) struct SessionSummary {
     /// capped tree keeps it; the header heartbeat runs on it. Always false
     /// for the own row: the local rows drive the local heartbeat.
     pub animating: bool,
+    /// What each item says about the program in its pane, over every item
+    /// like `animating`: `Some(kind)` for a program whose `app` names a kind,
+    /// `None` for a shell command (no agent runs there now). Zellij sends no
+    /// `app` for an idle pane, so `Sessions` keeps the last kind per pane
+    /// for the idle row (`known_kinds`). Empty for the own row.
+    pub pane_kinds: Vec<(u32, Option<String>)>,
 }
 
 /// A row in the shared ordering: a [`SessionSummary`] (own or peer) plus whether
@@ -349,6 +372,11 @@ pub(crate) struct Sessions {
     expanded: BTreeMap<String, (bool, u64)>,
     /// Each live peer's `SessionPreview` state, once asked for (ICH-649).
     previews: BTreeMap<String, PeerPreview>,
+    /// Each live peer's last agent kind by pane id, from its `pane_kinds`
+    /// (ICH-692). Memory only, per rail: a rail loaded after the agent went
+    /// idle has none, until the agent reports again. Zellij does not reuse
+    /// a pane id within a session, so a closed pane needs no eviction.
+    known_kinds: BTreeMap<String, BTreeMap<u32, String>>,
 }
 
 impl Sessions {
@@ -378,11 +406,26 @@ impl Sessions {
                 }
             }
         }
+        for peer in &mut peers {
+            let known = self.known_kinds.entry(peer.session_name.clone()).or_default();
+            for (pane_id, kind) in std::mem::take(&mut peer.pane_kinds) {
+                match kind {
+                    Some(kind) => {
+                        known.insert(pane_id, kind);
+                    }
+                    None => {
+                        known.remove(&pane_id);
+                    }
+                }
+            }
+        }
         self.peers = peers;
         let own = self.own.as_ref().map(|o| o.session_name.as_str());
         let live = |name: &str| own == Some(name) || self.peers.iter().any(|p| p.session_name == name);
         self.expanded.retain(|name, _| live(name));
         self.previews.retain(|name, _| own != Some(name.as_str()) && live(name));
+        let peers = &self.peers;
+        self.known_kinds.retain(|name, _| peers.iter().any(|p| p.session_name == *name));
         self.badge() != before
     }
 
@@ -607,10 +650,11 @@ impl Sessions {
                     tabs: if s.is_current || !self.show_trees || collapsed {
                         Vec::new()
                     } else {
-                        match self.previews.get(name).and_then(|p| p.tabs.as_deref()) {
+                        let tabs = match self.previews.get(name).and_then(|p| p.tabs.as_deref()) {
                             Some(preview) => merge(&s.summary.tabs, preview),
                             None => s.summary.tabs.clone(),
-                        }
+                        };
+                        with_known_kinds(tabs, self.known_kinds.get(name))
                     },
                     animating: self.show_trees && s.summary.animating,
                 }
@@ -695,6 +739,83 @@ mod tests {
         s.update_global(vec![peer("pending", 0)]);
         s.update_global(vec![peer("running", 200)]);
         assert_eq!(since(&s), 200, "a new run starts over");
+    }
+
+    /// `alpha` with one tab `t` of `panes`, each `(pane id, kind, status)`.
+    fn peer_kinds(panes: &[(u32, &str, &str)], pane_kinds: &[(u32, Option<&str>)]) -> SessionSummary {
+        SessionSummary {
+            session_name: "alpha".into(),
+            tabs: vec![SummaryTab {
+                name: "t".into(),
+                panes: panes
+                    .iter()
+                    .map(|&(id, kind, status)| SummaryPane {
+                        pane_id: Some(id),
+                        kind: kind.into(),
+                        status: status.into(),
+                        ..Default::default()
+                    })
+                    .collect(),
+                ..Default::default()
+            }],
+            pane_kinds: pane_kinds.iter().map(|&(id, kind)| (id, kind.map(Into::into))).collect(),
+            ..Default::default()
+        }
+    }
+
+    /// `alpha` expanded with trees on, current session `work`, no peer yet.
+    fn trees_on() -> Sessions {
+        let mut s = Sessions::default();
+        s.set_show_trees(true);
+        s.set_own(own("work"));
+        s.set_expanded("alpha", true, 1);
+        s
+    }
+
+    fn row_kinds(s: &Sessions) -> Vec<(u32, String)> {
+        let entry = s.badge().into_iter().find(|e| e.name == "alpha").unwrap();
+        entry.tabs.iter().flat_map(|t| &t.panes).map(|p| (p.pane_id.unwrap(), p.kind.clone())).collect()
+    }
+
+    /// ICH-692: Zellij sends no `app` for an idle pane, so a peer's idle
+    /// agent keeps the kind its pane last reported, on an item and on a row
+    /// only the preview lists; an idle shell stays `other`, and nothing counts.
+    #[test]
+    fn an_idle_peer_agent_keeps_the_kind_its_pane_last_reported() {
+        let mut s = trees_on();
+        s.update_global(vec![peer_kinds(&[(3, "claude", "running")], &[(3, Some("claude"))])]);
+        assert!(
+            s.update_global(vec![peer_kinds(&[(3, "other", "idle"), (4, "other", "idle")], &[])]),
+            "the agent going idle repaints"
+        );
+        assert_eq!(row_kinds(&s), [(3, "claude".into()), (4, "other".into())], "an item with no app");
+
+        s.update_global(vec![peer_kinds(&[], &[])]);
+        assert_eq!(s.preview_requests(PreviewTrigger::Expand("alpha"), 0), ["alpha"]);
+        assert!(s.preview_arrived("alpha", Some(preview(&[("t", &[3, 4])]))));
+        assert_eq!(row_kinds(&s), [(3, "claude".into()), (4, "other".into())], "a row only the preview lists");
+        let alpha = s.badge().into_iter().find(|e| e.name == "alpha").unwrap();
+        assert_eq!((alpha.running, alpha.attention), (0, 0), "an idle agent counts for nothing");
+    }
+
+    /// ICH-692: a shell command in the pane means the agent left, and a
+    /// session gone from the report forgets every pane; neither keeps a mark.
+    #[test]
+    fn a_shell_command_or_a_gone_session_forgets_the_kind() {
+        let mut s = trees_on();
+        let at_work = || peer_kinds(&[(3, "claude", "running")], &[(3, Some("claude"))]);
+        let idle = || peer_kinds(&[(3, "other", "idle")], &[]);
+
+        s.update_global(vec![at_work()]);
+        s.update_global(vec![peer_kinds(&[(3, "command", "running")], &[(3, None)])]);
+        s.update_global(vec![idle()]);
+        assert_eq!(row_kinds(&s), [(3, "other".into())], "after a shell command");
+
+        s.update_global(vec![at_work()]);
+        s.update_global(vec![]);
+        s.update_global(vec![idle()]);
+        s.set_expanded("alpha", true, 2); // a gone peer loses its fold too
+        assert_eq!(row_kinds(&s), [(3, "other".into())], "after the session left the report");
     }
 
     fn global_peer(name: &str, needs_you_pane: Option<u32>) -> SessionSummary {
@@ -1147,6 +1268,7 @@ mod tests {
             attention_tab_position: None,
             tabs: vec![],
             animating: false,
+            pane_kinds: vec![],
         }
     }
     fn summary(name: &str, running: usize, attention: usize) -> SessionSummary {
@@ -1339,6 +1461,7 @@ mod tests {
             attention_tab_position: None,
             tabs: vec![],
             animating: false,
+            pane_kinds: vec![],
         };
         assert!(s.set_own(p.clone()), "first own-count report changes the badge");
         assert!(!s.set_own(p), "an identical report is not a change");

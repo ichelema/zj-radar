@@ -1,0 +1,7 @@
+---
+source: crates/plugin/src/render/tests.rs
+expression: "grid(&tree.ansi, 30)"
+---
+  └ ○ api
+    ├ ○ ✳ bash agent
+    └ ○ ⦿ bash shell

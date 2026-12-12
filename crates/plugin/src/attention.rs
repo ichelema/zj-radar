@@ -202,11 +202,13 @@ impl PeerSession {
     /// sent (idle and running commands included) and stops at `MAX_TABS` ×
     /// `MAX_PANES_PER_TAB`. `animating` takes every item too: a counted
     /// Running pane (so not a shell command) of a kind that is not steady.
+    /// `pane_kinds` takes every item as well.
     /// Tab positions are ordinals, not Zellij positions: peer clicks focus a
     /// pane by id instead (`render_peer_children`).
     pub(crate) fn summary(self) -> SessionSummary {
         use crate::payload::sanitize;
         let (mut running, mut attention, mut animating) = (0, 0, false);
+        let mut pane_kinds = Vec::new();
         let mut tabs: Vec<(usize, SummaryTab)> = Vec::new();
         for item in self.items {
             let a = item.attention;
@@ -218,6 +220,11 @@ impl PeerSession {
                 Source::Program | Source::Other => a.app.as_deref().map_or(Kind::Other, kind_for_app),
             };
             animating |= r > 0 && !kind.is_steady();
+            if command {
+                pane_kinds.push((item.pane_id, None));
+            } else if kind != Kind::Other {
+                pane_kinds.push((item.pane_id, Some(kind.as_source().to_string())));
+            }
             let i = match tabs.iter().position(|(id, _)| *id == item.tab_id) {
                 Some(i) => i,
                 None if tabs.len() < MAX_TABS => {
@@ -249,6 +256,7 @@ impl PeerSession {
             attention_tab_position: None,
             tabs: tabs.into_iter().map(|(_, tab)| tab).collect(),
             animating,
+            pane_kinds,
         }
     }
 }
@@ -325,6 +333,21 @@ mod tests {
         let p = PeerSession { name: "work".into(), items }.summary();
         assert_eq!(p.tabs.len(), MAX_TABS, "setup: the working pane's tab is past the cap");
         assert!(p.animating, "a pane past the caps");
+    }
+
+    /// ICH-692: `pane_kinds` takes every item, past the tree's caps too: an
+    /// agent's kind, `None` for a shell command, nothing for a program whose
+    /// `app` names no kind (or an idle pane, which Zellij sends without one).
+    #[test]
+    fn pane_kinds_take_every_item() {
+        let mut items: Vec<PeerItem> =
+            (0..MAX_TABS).map(|t| peer_item(t as u32, t, Source::Program, None, Status::Idle, "")).collect();
+        items.push(peer_item(97, MAX_TABS, Source::Program, Some("vim"), Status::Running, "x"));
+        items.push(peer_item(98, MAX_TABS, Source::Command, None, Status::Running, "cargo build"));
+        items.push(peer_item(99, MAX_TABS, Source::Program, Some("claude-code"), Status::Running, "x"));
+        let p = PeerSession { name: "work".into(), items }.summary();
+        assert_eq!(p.tabs.len(), MAX_TABS, "setup: the last panes' tab is past the cap");
+        assert_eq!(p.pane_kinds, [(98, None), (99, Some("claude".to_string()))]);
     }
 
     fn peer_item(
