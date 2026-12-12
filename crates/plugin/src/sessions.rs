@@ -270,7 +270,8 @@ pub(crate) struct SessionSummary {
     pub animating: bool,
     /// What each item says about the program in its pane, over every item
     /// like `animating`: `Some(kind)` for a program whose `app` names a kind,
-    /// `None` for a shell command (no agent runs there now). Zellij sends no
+    /// `None` for a shell command or another program (no agent runs there
+    /// now); an item with no `app` says nothing. Zellij sends no
     /// `app` for an idle pane, so `Sessions` keeps the last kind per pane
     /// for the idle row (`known_kinds`). Empty for the own row.
     pub pane_kinds: Vec<(u32, Option<String>)>,

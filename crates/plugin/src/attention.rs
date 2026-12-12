@@ -222,8 +222,9 @@ impl PeerSession {
             animating |= r > 0 && !kind.is_steady();
             if command {
                 pane_kinds.push((item.pane_id, None));
-            } else if kind != Kind::Other {
-                pane_kinds.push((item.pane_id, Some(kind.as_source().to_string())));
+            } else if a.app.is_some() {
+                // An `app` outside the `kinds!` table is a program too: it replaces the agent.
+                pane_kinds.push((item.pane_id, (kind != Kind::Other).then(|| kind.as_source().to_string())));
             }
             let i = match tabs.iter().position(|(id, _)| *id == item.tab_id) {
                 Some(i) => i,
@@ -336,8 +337,9 @@ mod tests {
     }
 
     /// ICH-692: `pane_kinds` takes every item, past the tree's caps too: an
-    /// agent's kind, `None` for a shell command, nothing for a program whose
-    /// `app` names no kind (or an idle pane, which Zellij sends without one).
+    /// agent's kind, `None` for a shell command or a program whose `app`
+    /// names no kind, nothing for an item with no `app` (an idle pane, which
+    /// Zellij sends without one).
     #[test]
     fn pane_kinds_take_every_item() {
         let mut items: Vec<PeerItem> =
@@ -347,7 +349,7 @@ mod tests {
         items.push(peer_item(99, MAX_TABS, Source::Program, Some("claude-code"), Status::Running, "x"));
         let p = PeerSession { name: "work".into(), items }.summary();
         assert_eq!(p.tabs.len(), MAX_TABS, "setup: the last panes' tab is past the cap");
-        assert_eq!(p.pane_kinds, [(98, None), (99, Some("claude".to_string()))]);
+        assert_eq!(p.pane_kinds, [(97, None), (98, None), (99, Some("claude".to_string()))]);
     }
 
     fn peer_item(

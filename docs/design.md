@@ -732,8 +732,8 @@ too (*Peer previews*, below).
 An idle row with no kind of its own takes the agent kind its pane last
 reported (ICH-692). Zellij sends no `app` for an idle pane, a seen Done
 included, so `PeerSession::summary` lists each item's program in
-`pane_kinds`, over every item: the `app` kind, or `None` for a shell command,
-which means the agent left. `Sessions::update_global` keeps the last kind per
+`pane_kinds`, over every item: the `app` kind, or `None` for a shell command
+or a program whose `app` names no kind, which means the agent left. `Sessions::update_global` keeps the last kind per
 pane in `known_kinds`, and `Sessions::badge` gives it to the idle `other`
 rows, from an item or from the preview. It lives in memory, per rail: a rail
 loaded after the agent went idle, or an agent never seen active (only
