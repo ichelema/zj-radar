@@ -40,6 +40,6 @@ runs:
               });
             }
           } catch (e) {
-            if (e.status !== 410) throw e;
+            if (e.status !== 410 || !/issues has been disabled/i.test(e.message)) throw e;
             core.warning(`Issues are disabled in this repository; no issue filed for: ${title} (${runUrl})`);
           }
