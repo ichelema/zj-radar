@@ -1473,6 +1473,53 @@ fn the_footer_counts_a_peer_agent_at_work() {
     eprintln!("[e2e] PASS: the footer counts a peer's agent at work");
 }
 
+/// ICH-692: an expanded peer's agent that goes idle keeps its Claude mark,
+/// `○ ✳`, not a shell's `○ ⦿`: Zellij sends no `app` for an idle pane, so
+/// A's rail keeps the kind it saw while the agent worked.
+#[test]
+#[ignore = "e2e: requires zellij + built wasm; run via `just test-e2e`"]
+fn an_expanded_peer_idle_agent_keeps_its_mark() {
+    use std::time::Duration;
+
+    let wasm = plugin_wasm_path();
+    assert!(
+        wasm.exists(),
+        "Plugin wasm not found at {wasm:?}. Build it:\n  cargo build --release --target wasm32-wasip1 -p zj-radar-plugin"
+    );
+    let temp_home = pre_grant_permissions(&wasm);
+    let pid = std::process::id();
+    let layout = sidebar_layout(&wasm);
+    let tree_layout = layout.replacen(".wasm\"", ".wasm\" { session_tree true; }", 1);
+    assert_ne!(tree_layout, layout, "the rail's plugin node must take the option");
+
+    let a = ZellijSession::start(&format!("zjr_idle_a_{pid}"), &tree_layout, &wasm, temp_home);
+    let b = a.start_sibling(&format!("zjr_idle_b_{pid}"), &layout);
+    b.emit_program_status(&osc("working", "peer-job"));
+    a.run_action(&["pipe", "--name", "zj_radar.cmd.v1", "--", &format!("session-expand 1 {}", b.name)]);
+    let working = a.wait_until(Duration::from_secs(10), |s| sidebar_region(&s.screen(), 32).contains("peer-job"));
+    eprintln!("[e2e] A's rail with the peer at work (32 cols):\n{}", sidebar_region(&a.screen(), 32));
+    assert!(working, "A's rail never drew the peer's working agent. See the printed rail above.");
+
+    b.emit_program_status("state=idle:app=claude-code");
+    let idle = a.wait_until(Duration::from_secs(10), |s| {
+        let rail = sidebar_region(&s.screen(), 32);
+        !rail.contains("peer-job") && rail.contains("○ ✳")
+    });
+    eprintln!("[e2e] A's rail with the peer's agent idle (32 cols):\n{}", sidebar_region(&a.screen(), 32));
+    assert!(idle, "the peer's idle agent never showed `○ ✳`. See the printed rail above.");
+
+    // A short shell command leaves Zellij no item for the pane, so the mark
+    // stays: the limit `docs/using.md` states.
+    b.run_in_shell("ls / >/dev/null");
+    let cleared = a.wait_until(Duration::from_secs(3), |s| !sidebar_region(&s.screen(), 32).contains("○ ✳"));
+    eprintln!(
+        "[e2e] A's rail after a short command in the peer's pane (32 cols):\n{}",
+        sidebar_region(&a.screen(), 32)
+    );
+    assert!(!cleared, "a short shell command cleared the idle agent's mark. See the printed rail above.");
+    eprintln!("[e2e] PASS: the peer's idle agent keeps its mark");
+}
+
 /// Two clients on one session (ICH-452). Zellij gives each client its own
 /// rail instance and hands a keybind's `MessagePlugin` to all of them, naming
 /// no client; only the presser's instances get `InputReceived`. A keybind

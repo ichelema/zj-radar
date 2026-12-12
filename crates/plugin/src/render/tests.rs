@@ -4022,6 +4022,15 @@ fn snapshot_peer_tree_colors() {
     insta::assert_snapshot!("peer_tree_fg_map", fg_map(&tree.ansi, 30));
 }
 
+/// ICH-692: an idle agent of a peer keeps its kind's mark (the kind
+/// `Sessions` remembered for its pane); an idle shell keeps `⦿`.
+#[test]
+fn snapshot_peer_tree_idle_agent_and_idle_shell() {
+    let peer = peer_with_panes(&[("claude", "idle", "bash agent"), ("other", "idle", "bash shell")]);
+    let tree = RenderedRail::from_lines(render_peer_children(&peer, usize::MAX, &ro(30, 0)));
+    insta::assert_snapshot!("peer_tree_idle_agent_and_idle_shell_grid", grid(&tree.ansi, 30));
+}
+
 /// ICH-691: a peer pane line takes the local pane line's colors (the glyph in
 /// the status hue and bold, the mark and the text in the stronger dim, a
 /// Pending text in the attention hue); the tab line colors its glyph alone;

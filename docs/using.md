@@ -220,6 +220,17 @@ it sorts after.
   session, or a pane retitled, can show late, at the next expand or tab
   switch, when no agent or command in it changes state. The counts on the
   line do not change.
+  An idle agent keeps its mark (`○ ✳` for Claude Code) once the rail has
+  seen it at work, waiting, done or failed: Zellij sends no program name for
+  an idle pane, so each rail remembers the last one per pane, in memory. A
+  rail opened after the agent went idle (a new tab, a restart), or an agent
+  never seen active, shows `○ ⦿` until the agent reports again. An agent
+  that exits while idle keeps its mark, even on the shell left in its pane,
+  until Zellij reports a shell command there: one that fails, or one that
+  runs past `done_threshold_secs` (10 s) while no client shows the pane, or
+  any running one with `track_commands true`. A short command does not
+  clear it. Renaming that session drops every mark it kept, like a rail
+  opened later.
   Collapsing your own session hides your tab cards (and the `+N idle` line);
   the header and the footer stay. The fold state is shared by
   every rail of the session, so a tab switch shows the same state; it lives

@@ -503,7 +503,7 @@ impl ZellijSession {
     /// vanishes. A developer's zsh running external commands at startup did
     /// exactly that to a test's first status (ICH-471). The probes cannot see
     /// it, since builtins like `echo` and `printf` never become the foreground.
-    fn run_in_shell(&self, line: &str) {
+    pub fn run_in_shell(&self, line: &str) {
         self.wait_for_shell();
         self.type_line(line);
         self.wait_for_shell();
