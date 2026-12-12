@@ -564,6 +564,11 @@ impl RenderedRail {
         self.peer_spin
     }
 
+    /// Forget the peer spinner this rail drew, once the rail is off screen.
+    pub(crate) fn clear_peer_spin(&mut self) {
+        self.peer_spin = PeerSpin::Still;
+    }
+
     /// Build a targetless panel face from raw ANSI, clamped to `height` lines
     /// and with the final newline popped — the same discipline `from_lines`
     /// applies to the rail. Without the clamp+pop a face taller than the pane

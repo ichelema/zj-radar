@@ -1842,6 +1842,10 @@ impl PluginRuntime {
         // `visibility_changed(true)` repaints on reveal.
         if !self.paints() {
             render = false;
+            // What the last paint drew is off screen. The next paint says
+            // anew whether a peer's spinner shows (`arm_after_render`), so a
+            // reveal never arms for one that stopped while the rail was dark.
+            self.last_rendered.clear_peer_spin();
         }
         if !c.cwd_bootstrap.is_empty() {
             fx.push(Effect::ResolveCwd { pane_ids: c.cwd_bootstrap });

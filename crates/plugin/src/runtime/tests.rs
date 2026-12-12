@@ -2028,6 +2028,25 @@ fn a_hidden_rail_stops_ticking_for_a_peer_spinner() {
 }
 
 #[test]
+fn a_reveal_arms_nothing_for_a_peer_spinner_that_stopped_in_the_dark() {
+    let mut rt = rail_with_working_peer("claude", crate::clock::now_epoch_s());
+    paint(&mut rt, 100);
+    rt.visibility_changed(false);
+    rt.timer_fast(); // the fire in flight lands and ends the chain
+    rt.global_attention_changed(vec![fresh(ZETA)]); // the peer's agent stops to ask
+
+    let reveal = rt.visibility_changed(true);
+    assert!(reveal.render, "the reveal repaints");
+    assert!(
+        !reveal.effects.iter().any(|e| matches!(e, Effect::SetTimeout(_))),
+        "the spinner of the last paint is gone, nothing to arm for: {:?}",
+        reveal.effects
+    );
+    assert!(paint(&mut rt, 100).is_empty());
+    assert_eq!(rt.timer_chain.armed(), None);
+}
+
+#[test]
 fn the_timer_stands_down_once_the_peer_spinner_leaves_the_screen() {
     // The 1 Hz chain, then the frame chain of the default `spinner_fps`.
     for (spinner_fps, in_flight) in [(1, Cadence::Fast), (4, Cadence::Frame(4))] {
