@@ -1738,9 +1738,11 @@ impl PluginRuntime {
         self.radar.has_full_speed_spinner(self.tick) || self.peer_spin() == PeerSpin::Full
     }
 
-    /// How the peer tree lines on screen animate: what the last paint drew
-    /// (`RenderedRail::peer_spin`), so a line the height cut dropped, a folded
-    /// peer, `session_tree` off and a mini all read `Still`. So does a rail
+    /// How the lines on screen animate for peers (tree lines, and the header
+    /// rule a peer's agent beats): what the last paint drew
+    /// (`RenderedRail::peer_spin`), so a tree line the height cut dropped or a
+    /// fold hid adds nothing, and neither does the rule Cards does not draw;
+    /// `session_tree` off and a mini read `Still`. So does a rail
     /// that does not paint, or that no manifest has placed on a screen yet
     /// (`placed`): its last paint reached no one.
     fn peer_spin(&self) -> PeerSpin {
@@ -1781,9 +1783,9 @@ impl PluginRuntime {
     /// - **an active ping flash** (`RadarState::has_active_flash`) — the
     ///   flip-to-pending glance-catcher is a two-tick visual, not a card fact,
     ///   so nothing else here would otherwise keep the timer awake for it;
-    /// - **a peer's spinner on screen** ([`peer_spin`](Self::peer_spin)) — a
-    ///   peer's work is no state of this session, so it ticks only for the
-    ///   lines the rail drew.
+    /// - **a peer's spinner or header heartbeat on screen**
+    ///   ([`peer_spin`](Self::peer_spin)) — a peer's work is no state of this
+    ///   session, so it ticks only for the lines the rail drew.
     fn timer_should_continue(&self) -> bool {
         self.radar.needs_fast_ticks() || self.radar.has_active_flash(self.tick) || self.peer_spin() != PeerSpin::Still
     }

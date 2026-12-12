@@ -1905,10 +1905,12 @@ fn fast_to_frame_never_tops_up_a_second_sub_second_chain() {
 // ── peer spinners (ICH-691) ──────────────────────────────────────────────────
 
 /// The "zeta" peer with one Running pane of `kind` in its tab "api", at work
-/// since `since_s`.
+/// since `since_s`. It animates as `PeerSession::summary` would set it: unless
+/// the kind is steady.
 fn working_zeta(kind: &str, since_s: u64) -> SessionSummary {
+    let animating = !crate::kind::Kind::from_source(kind).is_steady();
     fresh(&format!(
-        r#"{{"session_name":"zeta","running":1,"attention":0,"tabs":[{{"position":0,"name":"api",
+        r#"{{"session_name":"zeta","running":1,"attention":0,"animating":{animating},"tabs":[{{"position":0,"name":"api",
             "panes":[{{"pane_id":7,"kind":"{kind}","status":"running","label":"build it","since_s":{since_s}}}]}}]}}"#
     ))
 }
@@ -1983,7 +1985,10 @@ fn a_peer_spinner_the_rail_does_not_show_never_arms_the_timer() {
     rt.global_attention_changed(vec![working_zeta("claude", now)]);
     unarmed(&mut rt, 100, "`session_tree` off");
 
+    // Cards from here on where the peer still works off screen: it draws no
+    // `═` rule, so no header heartbeat (ICH-693) arms in the tree's stead.
     let mut rt = rail_with_working_peer("claude", now);
+    rt.config.density = Density::Cards;
     rt.sessions.set_expanded("zeta", false, 2);
     unarmed(&mut rt, 100, "a collapsed peer");
 
@@ -2001,6 +2006,7 @@ fn a_peer_spinner_the_rail_does_not_show_never_arms_the_timer() {
 
     // The height cut: the peer's heading shows, its tree does not.
     let mut rt = rail_with_working_peer("claude", now);
+    rt.config.density = Density::Cards;
     let cut = (1..20)
         .find(|&rows| {
             let ansi = rt.render(rows, 80);
@@ -2041,6 +2047,8 @@ fn a_reveal_arms_nothing_for_a_peer_spinner_that_left_in_the_dark() {
     for (spinner_fps, in_flight) in [(1, Cadence::Fast), (4, Cadence::Frame(4))] {
         for (way, leave) in leaves {
             let mut rt = rail_with_working_peer("claude", crate::clock::now_epoch_s());
+            // Cards: a folded peer still at work beats no `═` rule (ICH-693).
+            rt.config.density = Density::Cards;
             rt.config.spinner_fps = spinner_fps;
             paint(&mut rt, 100);
             rt.visibility_changed(false);
@@ -2105,6 +2113,126 @@ fn a_peer_spinner_tops_up_a_slow_armed_timer() {
     rt.tabs_changed(vec![tab(0, "team", false)]);
     assert_eq!(rt.timer_chain.armed(), Some(Cadence::Slow), "setup: only the wait tag ticks");
     assert_eq!(paint(&mut rt, 100), vec![Effect::SetTimeout(Cadence::Fast)]);
+}
+
+// ── peer heartbeat (ICH-693) ─────────────────────────────────────────────────
+
+/// "zeta" at work: an agent animates, a service does not.
+fn zeta_at_work(animating: bool) -> SessionSummary {
+    working_zeta(if animating { "claude" } else { "server" }, crate::clock::now_epoch_s())
+}
+
+/// A session-tree rail on screen (the shared config is Compact: it has the
+/// `═` rule) with [`zeta_at_work`] folded, as peers start: only the header
+/// heartbeat can show its work. Nothing is painted yet.
+fn rail_with_folded_peer_at_work(animating: bool) -> PluginRuntime {
+    let mut rt = runtime_with_granted_permission();
+    rt.config.session_tree = true;
+    rt.tabs_changed(vec![tab(0, "team", false)]);
+    rt.global_attention_changed(vec![zeta_at_work(animating)]);
+    rt
+}
+
+#[test]
+fn a_folded_peer_at_work_beats_the_header_once_a_second() {
+    let mut rt = rail_with_folded_peer_at_work(true);
+    // The heartbeat moves with the tick: a frame between ticks would not move it.
+    rt.config.spinner_fps = 4;
+    let first = rt.render(100, 80);
+    assert!(first.contains('◆') && !first.contains("build it"), "setup: a beat, and the peer folded:\n{first}");
+    assert_eq!(rt.arm_after_render(), vec![Effect::SetTimeout(Cadence::Fast)]);
+
+    let tick = rt.timer_fast();
+    assert!(tick.render, "the tick repaints the heartbeat");
+    assert_eq!(tick.effects, vec![Effect::SetTimeout(Cadence::Fast)]);
+    assert_ne!(rt.render(100, 80), first, "the ◆ moved");
+}
+
+#[test]
+fn a_working_peer_folded_or_cut_hands_the_timer_to_the_heartbeat() {
+    let now = crate::clock::now_epoch_s();
+    // The fold: the frame in flight lands and re-arms at the beat's pace.
+    let mut rt = rail_with_working_peer("claude", now);
+    rt.config.spinner_fps = 4;
+    assert_eq!(paint(&mut rt, 100), vec![Effect::SetTimeout(Cadence::Frame(4))]);
+    rt.sessions.set_expanded("zeta", false, 2);
+    assert!(paint(&mut rt, 100).is_empty(), "the chain is armed already");
+    let landed = fire(&mut rt, FRAME_S);
+    assert!(!landed.render, "no spinner frame left to draw");
+    assert_eq!(landed.effects, vec![Effect::SetTimeout(Cadence::Fast)]);
+    let tick = rt.timer_fast();
+    assert!(tick.render, "each tick moves the beat");
+    assert_eq!(tick.effects, vec![Effect::SetTimeout(Cadence::Fast)]);
+
+    // The height cut: the tree goes, the rule stays.
+    let mut rt = rail_with_working_peer("claude", now);
+    rt.config.spinner_fps = 4;
+    let cut = (1..20)
+        .find(|&rows| {
+            let ansi = rt.render(rows, 80);
+            ansi.contains("zeta") && !ansi.contains("api")
+        })
+        .expect("some height cuts the tree under its heading");
+    assert_eq!(paint(&mut rt, cut), vec![Effect::SetTimeout(Cadence::Fast)]);
+}
+
+#[test]
+fn a_peer_heartbeat_the_rail_does_not_show_never_arms_the_timer() {
+    let unarmed = |rt: &mut PluginRuntime, why: &str| {
+        assert!(paint(rt, 100).is_empty(), "{why}");
+        assert_eq!(rt.timer_chain.armed(), None, "{why}");
+    };
+    unarmed(&mut rail_with_folded_peer_at_work(false), "a peer's steady work");
+
+    let mut rt = runtime_with_granted_permission();
+    rt.tabs_changed(vec![tab(0, "team", false)]);
+    rt.global_attention_changed(vec![zeta_at_work(true)]);
+    unarmed(&mut rt, "`session_tree` off");
+
+    let mut rt = rail_with_folded_peer_at_work(true);
+    rt.config.density = Density::Cards;
+    unarmed(&mut rt, "cards: no rule to beat");
+
+    let mut rt = rail_with_folded_peer_at_work(true);
+    rt.config.mini = true;
+    unarmed(&mut rt, "a mini rail");
+
+    // A fresh rail in a background tab: no manifest placed it on a screen.
+    let mut rt = runtime_with_granted_permission();
+    rt.config.session_tree = true;
+    rt.global_attention_changed(vec![zeta_at_work(true)]);
+    assert!(rt.render(100, 80).contains('◆'), "setup: the frame holds the beat");
+    unarmed(&mut rt, "a rail no manifest placed");
+}
+
+/// A rail that keeps no peer trees keeps the flag out of its badge too, so a
+/// peer's animating edge never repaints it (`Sessions::badge`).
+#[test]
+fn a_rail_without_peer_trees_keeps_the_peer_flag_out_of_its_badge() {
+    for (session_tree, mini) in [(false, false), (true, true)] {
+        let mut rt = runtime_with_granted_permission();
+        rt.config.session_tree = session_tree;
+        rt.config.mini = mini;
+        rt.global_attention_changed(vec![zeta_at_work(true)]);
+        assert!(rt.sessions.badge().iter().all(|e| !e.animating), "session_tree {session_tree}, mini {mini}");
+    }
+    let rt = rail_with_folded_peer_at_work(true);
+    assert!(rt.sessions.badge().iter().any(|e| e.animating), "a full session-tree rail keeps it");
+}
+
+#[test]
+fn a_hidden_rail_stops_ticking_for_a_peer_heartbeat() {
+    let mut rt = rail_with_folded_peer_at_work(true);
+    paint(&mut rt, 100);
+    rt.visibility_changed(false);
+    let tick = rt.timer_fast();
+    assert!(!tick.render, "a hidden rail paints nothing");
+    assert_eq!(tick.effects, vec![], "and a beat no one sees arms nothing");
+    assert_eq!(rt.timer_chain.armed(), None);
+
+    assert!(rt.visibility_changed(true).render, "the reveal repaints");
+    paint(&mut rt, 100);
+    assert_eq!(rt.timer_chain.armed(), Some(Cadence::Fast), "and the beat ticks again");
 }
 
 #[test]

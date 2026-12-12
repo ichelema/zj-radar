@@ -26,7 +26,9 @@ and Zellij tracks shell commands on its own.
 
 **Header.** ` RADAR` plus `·N` tabs. When a tab needs you, `N!` appears in
 bold. While anything is working, a `◆` marches along the rule once a second
-(compact and comfortable densities only).
+(compact and comfortable densities only). With
+[`session_tree true`](#cross-session-badge) an agent at work in another session
+counts too; a service, a remote session or a shell command there does not.
 
 **Tab rows.** Column 0 is the spine: `▌` marks the focused tab. The glyph is
 the tab's dominant status, most urgent first: `✗` error, `◆` needs you, `⠋`
@@ -103,6 +105,9 @@ count gains `▲`. A card squeezed further drops its idle pane rows first.
 
 **Footer.** With two or more spare lines the rail pins a rule and a tally to the
 bottom: `N working`, plus `· M need you` when M is nonzero. With
+`session_tree true` the tally adds the counts on the other sessions' lines,
+folded or not: one total for every session. A pane of yours running
+`zellij attach` to another session counts that session's work twice. With
 [`show_mode true`](configuration.md#options) the tally line also carries the
 current Zellij mode (`NORMAL`, `LOCKED`, …) flush right.
 
@@ -204,7 +209,7 @@ it sorts after.
   spins as it does in your own tabs (`spinner_fps`, easing to a slow blink
   after ten minutes of work), and a service or a remote session holds the
   steady `▸`. The rail ticks for another session only while one of its
-  spinning rows is on screen.
+  spinning rows, or the header heartbeat its agents drive, is on screen.
   Zellij does not report idle panes it never saw active, so the rail
   also asks Zellij for that session's tab list when you expand it or the
   rail comes back on screen (or, for a session expanded by `autocompact

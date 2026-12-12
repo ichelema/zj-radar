@@ -2995,6 +2995,112 @@ fn tally_renders_zero_working_and_is_spinner_free() {
     assert!(!tally.contains('⠋'), "tally is spinner-free: {:?}", tally);
 }
 
+// ── Footer and heartbeat with peers (ICH-693) ───────────────────────────────
+
+/// One local Running tab (`work`, the current session) between two peers:
+/// `alpha` with two agents at work, `zeta` with one pane waiting on the user.
+fn local_job_and_peers() -> (Vec<TabRow>, Vec<BadgeEntry>) {
+    let rows = vec![tab(1, "local", display(Status::Running, 0, 1, Some(pd("localjob", Status::Running))))];
+    let badge = vec![
+        badge_entry("alpha", false, 2, 0, None, false),
+        badge_entry("work", true, 1, 0, None, false),
+        badge_entry("zeta", false, 0, 1, None, false),
+    ];
+    (rows, badge)
+}
+
+/// The footer's tally line, with room for the footer under the content.
+fn tally_line(rows: &[TabRow], opts: RenderOpts) -> String {
+    let opts = RenderOpts { height: tight(rows, opts.clone()).height + 3, ..opts };
+    let s = render(rows, &opts);
+    let lines: Vec<&str> = s.lines().collect();
+    strip_sgr(lines[lines.len() - 2]).trim().to_string()
+}
+
+#[test]
+fn footer_adds_the_peers_working_and_waiting_counts() {
+    let (rows, badge) = local_job_and_peers();
+    let opts = RenderOpts { badge, session_tree: true, ..ro(32, 0) };
+    // One total: the local tab plus each peer's session row, the current
+    // session's own row skipped (its tabs are the local rows).
+    assert_eq!(tally_line(&rows, opts), "3 working · 1 need you");
+}
+
+#[test]
+fn footer_counts_a_folded_peer_like_an_expanded_one() {
+    let (rows, _) = local_job_and_peers();
+    let expanded = peer_with_tree("zeta", 1, 2);
+    let folded = BadgeEntry { collapsed: true, tabs: vec![], ..expanded.clone() };
+    for (peer, how) in [(expanded, "expanded"), (folded, "folded")] {
+        let badge = vec![badge_entry("work", true, 1, 0, None, false), peer];
+        let opts = RenderOpts { badge, session_tree: true, ..ro(32, 0) };
+        assert_eq!(tally_line(&rows, opts), "3 working", "{how}");
+    }
+}
+
+#[test]
+fn footer_keeps_to_the_local_tabs_without_the_session_tree() {
+    let (rows, badge) = local_job_and_peers();
+    let opts = RenderOpts { badge, session_tree: false, ..ro(32, 0) };
+    assert_eq!(tally_line(&rows, opts), "1 working");
+}
+
+#[test]
+fn footer_with_peers_truncates_on_a_narrow_rail() {
+    let (rows, badge) = local_job_and_peers();
+    let opts = RenderOpts { badge, session_tree: true, ..ro(12, 0) };
+    let tally = tally_line(&rows, opts);
+    assert!(tally.starts_with("3 working"), "{tally:?}");
+    assert!(UnicodeWidthStr::width(tally.as_str()) <= 12, "{tally:?}");
+}
+
+/// An idle local tab and the peer `zeta` with one agent at work, folded:
+/// nothing on the rail but the heartbeat can show that work.
+fn idle_rail_with_peer(animating: bool) -> (Vec<TabRow>, Vec<BadgeEntry>) {
+    let zeta = BadgeEntry { collapsed: true, animating, ..badge_entry("zeta", false, 1, 0, None, false) };
+    (vec![idle_row(1)], vec![badge_entry("work", true, 0, 0, None, false), zeta])
+}
+
+#[test]
+fn a_peer_agent_at_work_beats_the_header_alone() {
+    let (rows, badge) = idle_rail_with_peer(true);
+    let rail = render_rail(&rows, &RenderOpts { badge, session_tree: true, ..ro(10, 3) });
+    let rule = strip_sgr(rail.ansi.lines().nth(1).unwrap());
+    assert_eq!(rule.chars().position(|c| c == '◆'), Some(3), "{rule:?}");
+    // The rule carries the peer mark: the runtime ticks for it once a
+    // second, never at the spinner's frame rate.
+    assert_eq!(rail.peer_spin(), PeerSpin::Eased);
+}
+
+#[test]
+fn no_peer_heartbeat_for_steady_work_without_the_tree_or_in_cards() {
+    let still = |rows: &[TabRow], opts: RenderOpts, why: &str| {
+        let rail = render_rail(rows, &opts);
+        assert!(!rail.ansi.contains('◆'), "{why}: {}", rail.ansi);
+        assert_eq!(rail.peer_spin(), PeerSpin::Still, "{why}");
+    };
+    // A service, a remote session or a shell command: running, not animating.
+    let (rows, badge) = idle_rail_with_peer(false);
+    still(&rows, RenderOpts { badge, session_tree: true, ..ro(10, 3) }, "a peer's steady work");
+    let (rows, badge) = idle_rail_with_peer(true);
+    still(&rows, RenderOpts { badge: badge.clone(), session_tree: false, ..ro(10, 3) }, "`session_tree` off");
+    still(&rows, RenderOpts { badge, session_tree: true, ..ro_cards(10, 20) }, "cards: no rule to beat");
+}
+
+#[test]
+fn snapshot_peers_at_work_beat_the_header_and_fill_the_footer() {
+    // The issue's frame: the current session idle, two folded peers each
+    // with an agent at work.
+    let peer =
+        |name: &str| BadgeEntry { collapsed: true, animating: true, ..badge_entry(name, false, 1, 0, None, false) };
+    let badge = vec![badge_entry("zqa", true, 0, 0, None, false), peer("zqb"), peer("zqc")];
+    let rows = vec![idle_row(1)];
+    let opts = RenderOpts { badge, session_tree: true, ..ro(32, 5) };
+    let opts = RenderOpts { height: tight(&rows, opts.clone()).height + 3, ..opts };
+    let text = super::test_util::grid(&render_rail(&rows, &opts).ansi, 32);
+    insta::assert_snapshot!("peers_at_work_beat_the_header_and_fill_the_footer_grid", text);
+}
+
 #[test]
 fn cards_never_lose_budget_to_the_bottom_region() {
     // Many URGENT (never idle-foldable) rows, tight height → the overflow
@@ -3782,6 +3888,7 @@ fn badge_entry(
         selected,
         collapsed: false,
         tabs: vec![],
+        animating: false,
     }
 }
 
