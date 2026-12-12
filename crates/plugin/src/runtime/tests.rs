@@ -2029,16 +2029,20 @@ fn a_hidden_rail_stops_ticking_for_a_peer_spinner() {
 
 #[test]
 fn the_timer_stands_down_once_the_peer_spinner_leaves_the_screen() {
-    let mut rt = rail_with_working_peer("claude", crate::clock::now_epoch_s());
-    paint(&mut rt, 100);
-    // The peer's agent stops to ask: the event repaints, the paint drops the spinner.
-    assert!(rt.global_attention_changed(vec![fresh(ZETA)]).render);
-    assert!(paint(&mut rt, 100).is_empty());
-    // Zellij cannot cancel the fire in flight: it lands, repaints nothing and re-arms nothing.
-    let tick = rt.timer_fast();
-    assert!(!tick.render);
-    assert_eq!(tick.effects, vec![]);
-    assert_eq!(rt.timer_chain.armed(), None);
+    // The 1 Hz chain, then the frame chain of the default `spinner_fps`.
+    for (spinner_fps, in_flight) in [(1, Cadence::Fast), (4, Cadence::Frame(4))] {
+        let mut rt = rail_with_working_peer("claude", crate::clock::now_epoch_s());
+        rt.config.spinner_fps = spinner_fps;
+        assert_eq!(paint(&mut rt, 100), vec![Effect::SetTimeout(in_flight)]);
+        // The peer's agent stops to ask: the event repaints, the paint drops the spinner.
+        assert!(rt.global_attention_changed(vec![fresh(ZETA)]).render);
+        assert!(paint(&mut rt, 100).is_empty());
+        // Zellij cannot cancel the fire in flight: it lands, repaints nothing and re-arms nothing.
+        let landed = fire(&mut rt, in_flight.seconds());
+        assert!(!landed.render, "{in_flight:?}");
+        assert_eq!(landed.effects, vec![], "{in_flight:?}");
+        assert_eq!(rt.timer_chain.armed(), None, "{in_flight:?}");
+    }
 }
 
 #[test]

@@ -922,11 +922,13 @@ impl PluginRuntime {
     /// and just re-arm and repaint. The repaint bypasses `project`'s rows-diff
     /// gate by construction — the rows are identical, the frame is not — and
     /// honors the visibility gate (a rail that went hidden mid-frame paints
-    /// nothing; its re-arm then falls back to `Fast`).
+    /// nothing; its re-arm then falls back to `Fast`). A fire that lands
+    /// after the last full-speed spinner stopped or left the screen has no
+    /// frame to draw: it paints nothing either.
     fn frame_fire(&mut self, now_epoch_s: u64) -> Outcome {
         let mut effects = Vec::new();
         self.arm_timer_if_needed(now_epoch_s, &mut effects);
-        Outcome::with_effects(self.paints(), effects)
+        Outcome::with_effects(self.paints() && self.full_speed_spinner(), effects)
     }
 
     /// Whether a paint would reach anyone: this rail is on screen (`hidden`)
@@ -1717,12 +1719,17 @@ impl PluginRuntime {
     /// spinner), and something spinning at full speed — else plain `Fast`.
     fn fast_cadence(&self) -> Cadence {
         let fps = self.config.spinner_fps;
-        let full_speed = self.radar.has_full_speed_spinner(self.tick) || self.peer_spin() == PeerSpin::Full;
-        if fps > 1 && self.paints() && self.permission.granted() && full_speed {
+        if fps > 1 && self.paints() && self.permission.granted() && self.full_speed_spinner() {
             Cadence::Frame(fps)
         } else {
             Cadence::Fast
         }
+    }
+
+    /// Something spins at full speed, the one thing a frame between ticks
+    /// moves: a local spinner not yet eased, or a peer's on screen.
+    fn full_speed_spinner(&self) -> bool {
+        self.radar.has_full_speed_spinner(self.tick) || self.peer_spin() == PeerSpin::Full
     }
 
     /// How the peer tree lines on screen animate: what the last paint drew
