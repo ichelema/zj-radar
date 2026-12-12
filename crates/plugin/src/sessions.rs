@@ -176,6 +176,7 @@ fn merge(items: &[SummaryTab], preview: &[PreviewTab]) -> Vec<SummaryTab> {
                         kind: crate::kind::Kind::Other.as_source().to_string(),
                         status: Status::Idle.as_wire().to_string(),
                         label: crate::rollup::title_label(&p.title).to_string(),
+                        since_s: 0,
                     });
                 }
                 None => {}
@@ -229,6 +230,9 @@ pub(crate) struct SummaryPane {
     pub kind: String,
     pub status: String,
     pub label: String,
+    /// When a Running pane's work started, in epoch seconds: the peer tree's
+    /// spinner eases on it (`render::EASE_AFTER_TICKS`). 0 for any other status.
+    pub since_s: u64,
 }
 
 /// What the badge knows about one session (own or peer): its name and counts,
@@ -341,8 +345,29 @@ impl Sessions {
     /// Replace the peer set with every other session Zellij reports
     /// (`attention::PeerSession::summary`). Returns whether the badge changed.
     /// A peer gone from the report loses its fold and its preview.
-    pub(crate) fn update_global(&mut self, peers: Vec<SessionSummary>) -> bool {
+    pub(crate) fn update_global(&mut self, mut peers: Vec<SessionSummary>) -> bool {
         let before = self.badge();
+        // A pane still Running keeps the start it was first seen with: Zellij
+        // moves it on every record update, and the spinner's ease counts from
+        // the start of the work, as `NativePane::observation` keeps
+        // `last_change_tick` for a local pane.
+        let running = Status::Running.as_wire();
+        for peer in &mut peers {
+            let Some(old) = self.peers.iter().find(|p| p.session_name == peer.session_name) else { continue };
+            // One index per peer: a lookup per pane stays cheap at the tree's caps.
+            let started: BTreeMap<u32, u64> = old
+                .tabs
+                .iter()
+                .flat_map(|t| &t.panes)
+                .filter(|p| p.status == running)
+                .filter_map(|p| Some((p.pane_id?, p.since_s)))
+                .collect();
+            for pane in peer.tabs.iter_mut().flat_map(|t| &mut t.panes).filter(|p| p.status == running) {
+                if let Some(&since_s) = pane.pane_id.and_then(|id| started.get(&id)) {
+                    pane.since_s = since_s;
+                }
+            }
+        }
         self.peers = peers;
         let own = self.own.as_ref().map(|o| o.session_name.as_str());
         let live = |name: &str| own == Some(name) || self.peers.iter().any(|p| p.session_name == name);
@@ -634,6 +659,33 @@ mod tests {
         serde_json::from_value(json).unwrap()
     }
 
+    /// ICH-691: Zellij moves a record's start on every update, so a pane
+    /// still Running keeps the first one, and a start that moved alone
+    /// repaints nothing.
+    #[test]
+    fn a_peer_pane_still_running_keeps_its_first_start() {
+        let peer = |status: &str, since_s| SessionSummary {
+            session_name: "alpha".into(),
+            tabs: vec![SummaryTab {
+                panes: vec![SummaryPane { pane_id: Some(7), status: status.into(), since_s, ..Default::default() }],
+                ..Default::default()
+            }],
+            ..Default::default()
+        };
+        let mut s = Sessions::default();
+        s.set_show_trees(true);
+        s.set_expanded("alpha", true, 1);
+        let since = |s: &Sessions| s.badge()[0].tabs[0].panes[0].since_s;
+
+        assert!(s.update_global(vec![peer("running", 100)]));
+        assert!(!s.update_global(vec![peer("running", 160)]), "a moved start alone changes no line");
+        assert_eq!(since(&s), 100);
+
+        s.update_global(vec![peer("pending", 0)]);
+        s.update_global(vec![peer("running", 200)]);
+        assert_eq!(since(&s), 200, "a new run starts over");
+    }
+
     fn global_peer(name: &str, needs_you_pane: Option<u32>) -> SessionSummary {
         let panes = needs_you_pane
             .map(|id| SummaryPane {
@@ -855,7 +907,13 @@ mod tests {
         );
         let entry = s.badge().into_iter().find(|e| e.name == "alpha").unwrap();
         assert_eq!(entry.tabs[1].panes[0].status, "running", "the state is still the item's");
-        let idle = SummaryPane { pane_id: Some(5), kind: "other".into(), status: "idle".into(), label: "p5".into() };
+        let idle = SummaryPane {
+            pane_id: Some(5),
+            kind: "other".into(),
+            status: "idle".into(),
+            label: "p5".into(),
+            since_s: 0,
+        };
         assert_eq!(entry.tabs[1].panes[2], idle, "a pane only the preview lists is an idle row with its title");
         let counts = |b: &[BadgeEntry]| b.iter().map(|e| (e.running, e.attention)).collect::<Vec<_>>();
         assert_eq!(counts(&s.badge()), counts(&before), "a preview never moves the counts");

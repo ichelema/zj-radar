@@ -1902,6 +1902,211 @@ fn fast_to_frame_never_tops_up_a_second_sub_second_chain() {
     assert!(out.effects.contains(&Effect::SetTimeout(Cadence::Frame(4))), "the live fire switches cadence");
 }
 
+// ── peer spinners (ICH-691) ──────────────────────────────────────────────────
+
+/// The "zeta" peer with one Running pane of `kind` in its tab "api", at work
+/// since `since_s`.
+fn working_zeta(kind: &str, since_s: u64) -> SessionSummary {
+    fresh(&format!(
+        r#"{{"session_name":"zeta","running":1,"attention":0,"tabs":[{{"position":0,"name":"api",
+            "panes":[{{"pane_id":7,"kind":"{kind}","status":"running","label":"build it","since_s":{since_s}}}]}}]}}"#
+    ))
+}
+
+/// A session-tree rail on screen (own "work", one local tab, placed by its
+/// manifest) with [`working_zeta`] expanded. Nothing is painted yet.
+fn rail_with_working_peer(kind: &str, since_s: u64) -> PluginRuntime {
+    let mut rt = runtime_with_granted_permission();
+    rt.config.session_tree = true;
+    rt.tabs_changed(vec![tab(0, "team", false)]);
+    rt.global_attention_changed(vec![working_zeta(kind, since_s)]);
+    rt.sessions.set_expanded("zeta", true, 1);
+    rt
+}
+
+/// A paint as the wasm glue runs it: the frame, then the arm for what it drew.
+fn paint(rt: &mut PluginRuntime, rows: usize) -> Vec<Effect> {
+    rt.render(rows, 80);
+    rt.arm_after_render()
+}
+
+#[test]
+fn a_peer_spinner_on_screen_arms_the_timer_after_its_paint() {
+    let mut rt = rail_with_working_peer("claude", crate::clock::now_epoch_s());
+    assert_eq!(rt.timer_chain.armed(), None, "before the paint nothing tells whether the line fits");
+    let first = rt.render(100, 80);
+    assert_eq!(rt.arm_after_render(), vec![Effect::SetTimeout(Cadence::Fast)]);
+
+    // Each tick repaints the next spinner frame and re-arms on its own.
+    let tick = rt.timer_fast();
+    assert!(tick.render, "the tick repaints the peer's spinner");
+    assert_eq!(tick.effects, vec![Effect::SetTimeout(Cadence::Fast)]);
+    assert_ne!(rt.render(100, 80), first, "the glyph moved");
+    assert!(rt.arm_after_render().is_empty(), "the chain is armed already");
+}
+
+#[test]
+fn a_full_speed_peer_spinner_takes_the_frame_cadence_until_it_eases() {
+    let now = crate::clock::now_epoch_s();
+    let mut rt = rail_with_working_peer("claude", now);
+    rt.config.spinner_fps = 4;
+    assert_eq!(paint(&mut rt, 100), vec![Effect::SetTimeout(Cadence::Frame(4))]);
+    let frame = fire(&mut rt, FRAME_S);
+    assert!(frame.render, "a frame repaints");
+    assert_eq!(frame.effects, vec![Effect::SetTimeout(Cadence::Frame(4))]);
+
+    // A long run blinks with the tick: a frame between ticks would not move it.
+    let mut rt = rail_with_working_peer("claude", now - crate::render::EASE_AFTER_TICKS - 1);
+    rt.config.spinner_fps = 4;
+    assert_eq!(paint(&mut rt, 100), vec![Effect::SetTimeout(Cadence::Fast)]);
+}
+
+#[test]
+fn a_steady_peer_pane_never_arms_the_timer() {
+    for kind in ["server", "remote"] {
+        let mut rt = rail_with_working_peer(kind, crate::clock::now_epoch_s());
+        assert!(paint(&mut rt, 100).is_empty(), "{kind}");
+        assert_eq!(rt.timer_chain.armed(), None, "{kind}");
+    }
+}
+
+#[test]
+fn a_peer_spinner_the_rail_does_not_show_never_arms_the_timer() {
+    let now = crate::clock::now_epoch_s();
+    let unarmed = |rt: &mut PluginRuntime, rows: usize, why: &str| {
+        assert!(paint(rt, rows).is_empty(), "{why}");
+        assert_eq!(rt.timer_chain.armed(), None, "{why}");
+    };
+
+    let mut rt = runtime_with_granted_permission();
+    rt.tabs_changed(vec![tab(0, "team", false)]);
+    rt.global_attention_changed(vec![working_zeta("claude", now)]);
+    unarmed(&mut rt, 100, "`session_tree` off");
+
+    let mut rt = rail_with_working_peer("claude", now);
+    rt.sessions.set_expanded("zeta", false, 2);
+    unarmed(&mut rt, 100, "a collapsed peer");
+
+    let mut rt = rail_with_working_peer("claude", now);
+    rt.config.mini = true;
+    unarmed(&mut rt, 100, "a mini rail");
+
+    // A fresh rail in a background tab: no manifest placed it on a screen.
+    let mut rt = runtime_with_granted_permission();
+    rt.config.session_tree = true;
+    rt.global_attention_changed(vec![working_zeta("claude", now)]);
+    rt.sessions.set_expanded("zeta", true, 1);
+    assert!(rt.render(100, 80).contains("build it"), "setup: the frame holds the spinner");
+    unarmed(&mut rt, 100, "a rail no manifest placed");
+
+    // The height cut: the peer's heading shows, its tree does not.
+    let mut rt = rail_with_working_peer("claude", now);
+    let cut = (1..20)
+        .find(|&rows| {
+            let ansi = rt.render(rows, 80);
+            ansi.contains("zeta") && !ansi.contains("api")
+        })
+        .expect("some height cuts the tree under its heading");
+    unarmed(&mut rt, cut, "a tree the height cut");
+    // A resize paints with no event before it: the paint alone arms.
+    assert_eq!(paint(&mut rt, 100), vec![Effect::SetTimeout(Cadence::Fast)], "the resize uncovers the spinner");
+}
+
+#[test]
+fn a_hidden_rail_stops_ticking_for_a_peer_spinner() {
+    let mut rt = rail_with_working_peer("claude", crate::clock::now_epoch_s());
+    paint(&mut rt, 100);
+    rt.visibility_changed(false);
+    let tick = rt.timer_fast();
+    assert!(!tick.render, "a hidden rail paints nothing");
+    assert_eq!(tick.effects, vec![], "and a peer's spinner no one sees arms nothing");
+    assert_eq!(rt.timer_chain.armed(), None);
+
+    assert!(rt.visibility_changed(true).render, "the reveal repaints");
+    paint(&mut rt, 100);
+    assert_eq!(rt.timer_chain.armed(), Some(Cadence::Fast), "and the spinner ticks again");
+}
+
+#[test]
+fn a_reveal_arms_nothing_for_a_peer_spinner_that_left_in_the_dark() {
+    // Two ways out while the rail is hidden: the peer's agent stops to ask (an
+    // event `project` sees), or another rail folds the peer (a broadcast a
+    // hidden rail only records).
+    type Leave = fn(&mut PluginRuntime);
+    let leaves: [(&str, Leave); 2] = [
+        ("stops", |rt| drop(rt.global_attention_changed(vec![fresh(ZETA)]))),
+        ("folds", |rt| drop(rt.control_pipe(&crate::control::Verb::session_fold("zeta", false, 2)))),
+    ];
+    // The 1 Hz chain, then the frame chain of the default `spinner_fps`.
+    for (spinner_fps, in_flight) in [(1, Cadence::Fast), (4, Cadence::Frame(4))] {
+        for (way, leave) in leaves {
+            let mut rt = rail_with_working_peer("claude", crate::clock::now_epoch_s());
+            rt.config.spinner_fps = spinner_fps;
+            paint(&mut rt, 100);
+            rt.visibility_changed(false);
+            fire(&mut rt, in_flight.seconds()); // the fire in flight lands and ends the chain
+            leave(&mut rt);
+
+            let reveal = rt.visibility_changed(true);
+            assert!(reveal.render, "the reveal repaints");
+            assert!(
+                !reveal.effects.iter().any(|e| matches!(e, Effect::SetTimeout(_))),
+                "{way}, {in_flight:?}: the spinner of the last paint is gone, nothing to arm for: {:?}",
+                reveal.effects
+            );
+            assert!(paint(&mut rt, 100).is_empty(), "{way}, {in_flight:?}");
+            assert_eq!(rt.timer_chain.armed(), None, "{way}, {in_flight:?}");
+        }
+    }
+}
+
+#[test]
+fn the_arm_after_a_paint_reads_the_clock_of_the_frame_fire_before_it() {
+    // A peer's spinner on the frame chain, and a local wait one second short
+    // of saturating its `· Nm` tag.
+    let now = crate::clock::now_epoch_s();
+    let mut rt = rail_with_working_peer("claude", now);
+    rt.config.spinner_fps = 4;
+    seed_pending_wait(&mut rt, now - (crate::render::SATURATE_S - 1));
+    paint(&mut rt, 100);
+    rt.global_attention_changed(vec![fresh(ZETA)]); // the spinner stops
+    paint(&mut rt, 100);
+    // The frame fire in flight lands once the wait has saturated: nothing is left to tick for.
+    assert_eq!(rt.timer(FRAME_S, now + 2).effects, vec![]);
+    // A resize paints with no event before it: its arm sees that same clock,
+    // not the older one of the last `project` pass, where the wait still aged.
+    assert!(paint(&mut rt, 100).is_empty());
+    assert_eq!(rt.timer_chain.armed(), None);
+}
+
+#[test]
+fn the_timer_stands_down_once_the_peer_spinner_leaves_the_screen() {
+    // The 1 Hz chain, then the frame chain of the default `spinner_fps`.
+    for (spinner_fps, in_flight) in [(1, Cadence::Fast), (4, Cadence::Frame(4))] {
+        let mut rt = rail_with_working_peer("claude", crate::clock::now_epoch_s());
+        rt.config.spinner_fps = spinner_fps;
+        assert_eq!(paint(&mut rt, 100), vec![Effect::SetTimeout(in_flight)]);
+        // The peer's agent stops to ask: the event repaints, the paint drops the spinner.
+        assert!(rt.global_attention_changed(vec![fresh(ZETA)]).render);
+        assert!(paint(&mut rt, 100).is_empty());
+        // Zellij cannot cancel the fire in flight: it lands, repaints nothing and re-arms nothing.
+        let landed = fire(&mut rt, in_flight.seconds());
+        assert!(!landed.render, "{in_flight:?}");
+        assert_eq!(landed.effects, vec![], "{in_flight:?}");
+        assert_eq!(rt.timer_chain.armed(), None, "{in_flight:?}");
+    }
+}
+
+#[test]
+fn a_peer_spinner_tops_up_a_slow_armed_timer() {
+    let now = crate::clock::now_epoch_s();
+    let mut rt = rail_with_working_peer("claude", now);
+    seed_pending_wait(&mut rt, now);
+    rt.tabs_changed(vec![tab(0, "team", false)]);
+    assert_eq!(rt.timer_chain.armed(), Some(Cadence::Slow), "setup: only the wait tag ticks");
+    assert_eq!(paint(&mut rt, 100), vec![Effect::SetTimeout(Cadence::Fast)]);
+}
+
 #[test]
 fn fast_work_arriving_during_slow_rearms_fast() {
     let mut rt = granted_runtime();

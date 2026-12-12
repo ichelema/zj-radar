@@ -1373,6 +1373,70 @@ fn an_expanded_peer_lists_its_idle_only_tab() {
     eprintln!("[e2e] PASS: the expanded peer lists its idle-only tab");
 }
 
+/// ICH-691: an expanded peer's working agent spins in its status color. A has
+/// no work of its own, so only the peer's line on screen can keep A's timer
+/// armed: a glyph that moves proves the arm the paint makes.
+#[test]
+#[ignore = "e2e: requires zellij + built wasm; run via `just test-e2e`"]
+fn an_expanded_peer_working_pane_spins_in_its_status_color() {
+    use std::time::Duration;
+
+    let wasm = plugin_wasm_path();
+    assert!(
+        wasm.exists(),
+        "Plugin wasm not found at {wasm:?}. Build it:\n  cargo build --release --target wasm32-wasip1 -p zj-radar-plugin"
+    );
+    let temp_home = pre_grant_permissions(&wasm);
+    let pid = std::process::id();
+    let layout = sidebar_layout(&wasm);
+    let tree_layout = layout.replacen(".wasm\"", ".wasm\" { session_tree true; }", 1);
+    assert_ne!(tree_layout, layout, "the rail's plugin node must take the option");
+
+    let a = ZellijSession::start(&format!("zjr_spin_a_{pid}"), &tree_layout, &wasm, temp_home);
+    let b = a.start_sibling(&format!("zjr_spin_b_{pid}"), &layout);
+    b.emit_program_status(&osc("working", "peer-job"));
+    a.run_action(&["pipe", "--name", "zj_radar.cmd.v1", "--", &format!("session-expand 1 {}", b.name)]);
+
+    // Every pane line with the Claude mark and a spinner on it, top to bottom:
+    // the braille cell as `(glyph, bold, glyph fg, label fg)`. Only the peer's
+    // line qualifies until A gets work of its own.
+    let spinners = |s: &ZellijSession| -> Vec<(char, bool, vt100::Color, vt100::Color)> {
+        let screen = s.screen();
+        let rail = sidebar_region(&screen, 32);
+        let marked = rail.lines().enumerate().filter(|(_, line)| line.contains('✳')).map(|(row, _)| row as u16);
+        marked
+            .filter_map(|row| {
+                (0..32u16).find_map(|col| {
+                    let cell = screen.cell(row, col)?;
+                    let glyph = cell.contents().chars().next().filter(|c| ('\u{2800}'..='\u{28ff}').contains(c))?;
+                    Some((glyph, cell.bold(), cell.fgcolor(), screen.cell(row, col + 4)?.fgcolor()))
+                })
+            })
+            .collect()
+    };
+    let shown = a.wait_until(Duration::from_secs(10), |s| spinners(s).len() == 1);
+    eprintln!("[e2e] A's rail (32 cols):\n{}", sidebar_region(&a.screen(), 32));
+    assert!(shown, "A's rail never drew the peer's working pane line. See the printed rail above.");
+
+    let (first, bold, glyph_fg, label_fg) = spinners(&a)[0];
+    assert!(bold, "the glyph of a working peer pane is bold, like a local one");
+    assert_ne!(glyph_fg, label_fg, "the glyph takes the status color, not the label's dim");
+
+    let moved =
+        a.wait_until(Duration::from_secs(10), |s| spinners(s).first().is_some_and(|&(glyph, ..)| glyph != first));
+    assert!(moved, "the peer's spinner never left {first:?}: nothing armed A's timer after the paint");
+
+    // The exact hue is a local working glyph's. A's own agent starts only
+    // now, so the glyph that moved above was the peer's doing alone.
+    a.emit_program_status(&osc("working", "own-job"));
+    let both = a.wait_until(Duration::from_secs(10), |s| spinners(s).len() == 2);
+    eprintln!("[e2e] A's rail with its own agent (32 cols):\n{}", sidebar_region(&a.screen(), 32));
+    assert!(both, "A's rail never drew its own working pane line next to the peer's. See the printed rail above.");
+    let hues: Vec<vt100::Color> = spinners(&a).iter().map(|&(_, _, fg, _)| fg).collect();
+    assert_eq!(hues[0], hues[1], "the peer's glyph takes the hue of a local working glyph");
+    eprintln!("[e2e] PASS: the peer's working pane spins in its status color");
+}
+
 /// Two clients on one session (ICH-452). Zellij gives each client its own
 /// rail instance and hands a keybind's `MessagePlugin` to all of them, naming
 /// no client; only the presser's instances get `InputReceived`. A keybind

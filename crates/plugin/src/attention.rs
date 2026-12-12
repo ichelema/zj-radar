@@ -236,6 +236,7 @@ impl PeerSession {
                     kind: kind.as_source().into(),
                     status: a.status.as_wire().into(),
                     label: sanitize(if a.text.is_empty() { &item.pane_title } else { &a.text }, MAX_LABEL_CHARS),
+                    since_s: if a.status == Status::Running { a.since_ms / 1000 } else { 0 },
                 });
             }
         }
@@ -283,6 +284,21 @@ mod tests {
         assert_eq!(tabs, vec![("tab7", vec![3, 5]), ("tab9", vec![4])]);
         let first = &p.tabs[0].panes[0];
         assert_eq!((first.kind.as_str(), first.status.as_str()), ("claude", "pending"));
+    }
+
+    /// ICH-691: only a Running pane keeps its start, for the spinner's ease;
+    /// any other status reads 0, so its line never changes with the clock.
+    #[test]
+    fn a_running_peer_item_keeps_its_start_in_seconds() {
+        let item = |pane_id, status| {
+            let mut item = peer_item(pane_id, 1, Source::Program, Some("claude-code"), status, "x");
+            item.attention.since_ms = 90_500;
+            item
+        };
+        let p = PeerSession { name: "work".into(), items: vec![item(3, Status::Running), item(4, Status::Pending)] }
+            .summary();
+        let starts: Vec<u64> = p.tabs[0].panes.iter().map(|p| p.since_s).collect();
+        assert_eq!(starts, [90, 0]);
     }
 
     fn peer_item(
