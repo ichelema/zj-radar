@@ -31,6 +31,10 @@ sono in [zellij.md](zellij.md).
 - `frame_fire` salta `project`: ogni cosa che `project` tiene aggiornata va fatta anche lì (ora dell'evento in
   `last_now_epoch_s`, azzeramento del segno dello spinner su un rail che non disegna). `frame_fire` ridisegna solo se
   qualcosa gira a velocità piena (`fast_cadence`): vale anche per le righe locali.
+- Il fire pieno di `timer` ridisegna solo per permesso in attesa, `timer_should_continue()`, fire Slow o una selezione
+  del ciclo tolta senza commit (ICH-710). Uno stato visibile nuovo che cambia dentro il fire (come `Sessions::tick`)
+  deve aggiungere la sua condizione a `render`: senza animazioni a schermo resta il frame vecchio fino al prossimo
+  evento.
 - Ora di inizio di un pane di un peer: `Sessions::update_global` conserva il primo `since_s` visto finché il pane
   resta Running, perché Zellij lo sposta a ogni aggiornamento del record ([zellij.md](zellij.md)). Un rail caricato
   dopo conta dall'ultimo aggiornamento; due lavori fusi in una push tengono l'inizio del primo.
@@ -83,6 +87,8 @@ sono in [zellij.md](zellij.md).
 - Timer nei test runtime (ICH-691): la config condivisa fissa `spinner_fps: 1`. Il percorso di default (frame) si
   copre solo con `rt.config.spinner_fps = 4` e `fire(&mut rt, FRAME_S)`. Una rivelazione emette anche
   `RequestSessionPreview`: asserisci l'assenza di `SetTimeout`, non una lista di effetti vuota.
+- Condizioni di ridisegno nei test runtime (review di ICH-710): asserisci anche `!out.render` sui fire che non devono
+  ridisegnare. Con le sole asserzioni sugli effetti, due mutazioni della condizione di `timer` passavano la suite.
 - Densità nei test runtime (ICH-693): la config condivisa è `Compact`, quindi c'è la riga `═` e un peer al lavoro
   tiene Fast per il battito anche compresso o tagliato. Un test che prova «una riga dell'albero non a schermo non arma
   niente» gira in `Cards`. Una fixture di peer con un agente Running e `animating` false descrive uno stato che
@@ -207,6 +213,9 @@ sono in [zellij.md](zellij.md).
   Frame. Scartate: la regola unica (cambierebbe il footer locale) e la parte locale distinta dal totale. In `cards`
   non c'è battito. Il doppio conteggio di un `zellij attach <peer>` annidato è un limite documentato in
   `docs/using.md` e `docs/design.md`.
+- ICH-710 (scelta dell'utente del 12 dicembre 2026): una sola regola, il fire ridisegna quando toglie una selezione
+  senza commit, sia per l'annullamento sia per una sessione sparita. Il paint di un frame identico nel caso della
+  sessione sparita è accettato (finding #3 della review). Commit e tocco ripetuto non ridisegnano.
 - ICH-692 (scelta dell'utente del 12 dicembre 2026): il kind di un agente idle di un peer viene solo dal plugin, che
   lo ricorda per istanza; nessun cambio nel fork di Zellij e nessuna issue per il fork. Limiti accettati e scritti in
   `docs/using.md` e `docs/design.md` §9: un rail caricato dopo, o un agente mai visto attivo, mostra `○ ⦿`; un agente
