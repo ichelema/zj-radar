@@ -5,39 +5,42 @@ Aggiornato il 2026-12-12. Questo file dice solo cosa fare nella prossima session
 
 ## Stato
 
-- Ultimo merge su `main`: PR #42 (ICH-702, riga della sessione corrente del badge nel colore dello spine `▌` del tab
-  attivo), merge `c2d7d2f`. Dopo il merge su `main` ci sono solo commit di memoria, di metriche e di handoff.
-- Nessuna issue in corso: nessun worktree di issue, nessun branch di issue (anche il remoto `improvments/ICH-702` è
-  eliminato), nessuna PR aperta su `ichelema/zj-radar`.
-- Prossima in coda: ICH-664 (pannello float), poi ICH-710 (bug: grassetto che resta dopo l'annullamento del ciclo
-  sulla sessione corrente, aperta il 2026-12-12) ([memory/piano.md](memory/piano.md)).
+- Ultimo merge su `main`: PR #43 (ICH-710, la rail si ridisegna nel fire che toglie la selezione del ciclo senza
+  commit), merge `ea1383d`. Dopo il merge su `main` ci sono solo commit di memoria, di metriche e di handoff.
+- Nessuna issue in corso: nessun worktree di issue, nessun branch locale di issue, nessuna PR aperta su
+  `ichelema/zj-radar`. Il branch remoto `bug/ICH-710` (`cbd59b3`, già unito) può essere ancora presente:
+  l'eliminazione è rimasta in coda nell'hook Blast Radius.
+- Prossima in coda: ICH-664 (pannello float), l'unica della coda ([memory/piano.md](memory/piano.md)).
 - ICH-680 è Blocked e aspetta il merge di zellij#6102 (fix di ICH-678 nel fork Zellij, `dist` `608bd1661`).
-- Ultima suite: la CI di `main` su `c2d7d2f` (run `49012569036`) alla chiusura aveva `checks` e `msrv` verdi e
-  `test-macos` in coda. La run su `cbbe6d6` (`49007561458`) è `failure` perché `test-macos` è stato cancellato due
-  volte senza runner macOS. In locale su `024565e`: fmt, `cargo test --workspace` 905 verdi, clippy `-D warnings`,
-  build wasm; `just test-e2e` 36/36 su `065a9c8`.
+- Ultima suite: la CI di `main` su `ea1383d` (run `49017365356`) era in coda alla chiusura. La run su `c2d7d2f`
+  (`49012569036`) è `failure` perché `test-macos` è stato cancellato (`checks` e `msrv` verdi). In locale su `cbd59b3`:
+  fmt, `cargo test --workspace` 907 verdi, clippy `-D warnings`; build wasm e `just test-e2e` 36/36 su `ad1e7a1`
+  (stesso codice del plugin).
 - Il job `deny` di ICH-679 non è ancora provato in CI: l'ultima run notturna (`48890606658`, dell'11 dicembre) è di
   prima del merge `93260fa`.
-- Produzione: sulla VPS il plugin è dal 2026-12-12 la build release di `main` `9cf8faa`, senza ICH-679, ICH-701 e
-  ICH-702. `/usr/local/bin/zellij` è dal 2026-12-08 la build di `dist` con il fix di ICH-678 (sha256 `3125a878…`). Sul
-  PC il plugin resta vecchio finché non esegui lì `chezmoi git -- pull --ff-only` e
+- Produzione: sulla VPS il plugin e la CLI sono dal 2026-12-12 la build release di `main` `ea1383d` (dotfiles
+  `db6c166`). `/usr/local/bin/zellij` è dal 2026-12-08 la build di `dist` con il fix di ICH-678 (sha256 `3125a878…`).
+  Sul PC il plugin resta vecchio finché non esegui lì `chezmoi git -- pull --ff-only` e
   `chezmoi apply ~/.config/zellij/plugins/zj_radar.wasm ~/.local/bin/zj-radar`.
 
 ## Prossimo passo
 
 1. Se non li hai già fatti, esegui i passi 1–5 di «Come riprendere il lavoro» in [CLAUDE.md](CLAUDE.md).
-2. Controlla la CI di `main` su `c2d7d2f` (run `49012569036`). Se `test-macos` è `cancelled` senza step, leggi la
+2. Controlla la CI di `main` su `ea1383d` (run `49017365356`). Se `test-macos` è `cancelled` senza step, leggi la
    causa nelle annotazioni ([memory/ambiente.md](memory/ambiente.md), «CI») e rilancia con
-   `gh run rerun 49012569036 --failed -R ichelema/zj-radar`. La run su `cbbe6d6` non serve più rilanciarla.
-3. Controlla il job `deny` nella prima run notturna di `ci.yml` dopo il merge `93260fa`
+   `gh run rerun 49017365356 --failed -R ichelema/zj-radar`. Le run su `c2d7d2f` e `cbbe6d6` non servono più.
+3. Controlla se il branch remoto `bug/ICH-710` esiste ancora (`git ls-remote --heads origin refs/heads/bug/ICH-710`).
+   Se c'è ed è ancora `cbd59b3`, chiedi all'utente di eliminarlo:
+   `git push --force-with-lease="refs/heads/bug/ICH-710:cbd59b386a11653837c1aad5467957151923c614" origin ":refs/heads/bug/ICH-710"`.
+4. Controlla il job `deny` nella prima run notturna di `ci.yml` dopo il merge `93260fa`
    (`gh run list -R ichelema/zj-radar --event schedule -L 1`). Se è verde, scrivilo in un commento su ICH-679 e
    togli la prima frase della voce ICH-679 da [memory/punti-aperti.md](memory/punti-aperti.md). Se è rosso, leggi il
    log: un'advisory nuova del database RustSec non è un difetto di ICH-679.
-4. Leggi ICH-664 per intero, commenti compresi: cambia un non-goal di `docs/design.md` §12 e serve un ADR. Fai il
-   recall in Hindsight su ICH-664 (pannello float, overview di agenti e sessioni, keybind, `Panel`, ADR) e leggi le
-   pagine «Decisions» e «Conventions». Se l'utente preferisce partire dal bug, la stessa preparazione vale per
-   ICH-710 (fire del timer in `runtime.rs`, `Sessions::tick`, `RadarChange.render`).
-5. Proponi il comando e fermati:
+5. Leggi ICH-664 per intero (non ha commenti): cambia un non-goal di `docs/design.md` §12 (la issue dice §13) e
+   serve un ADR, ma nel repository non c'è ancora una cartella per gli ADR. Il clone di zaag citato dalla issue
+   (`/Dati/Sviluppo/Progetti/Vendor/zaag`) non esiste sulla VPS. Fai il recall in Hindsight su ICH-664 (pannello
+   float, overview di agenti e sessioni, keybind, `Panel`, ADR) e leggi le pagine «Decisions» e «Conventions».
+6. Proponi il comando e fermati:
 
    ```text
    /trinity:workflow:1_create-worktree main ICH-664
@@ -45,9 +48,8 @@ Aggiornato il 2026-12-12. Questo file dice solo cosa fare nella prossima session
 
 ## Decisioni che servono all'utente
 
-- Ordine della coda: ICH-664 (feature con ADR) prima di ICH-710 (bug piccolo, priorità Low), o il contrario.
-- Mettere in produzione `main` `c2d7d2f`: porta ICH-679 (bump di `serde_json`, `url` e `libz-sys`), ICH-701 e
-  ICH-702. Parte solo su tua richiesta (regola 3).
+- ICH-664: dove scrivere l'ADR (nella issue o in una cartella nuova di `docs/`) e su quale macchina lavorare, se
+  serve il clone di zaag.
 - ICH-701, seguito ([memory/punti-aperti.md](memory/punti-aperti.md)): con molte sessioni le linee tolgono righe alle
   card locali e al footer. Accettarlo o aprire una issue.
 - ICH-691, limite dei due client ([memory/punti-aperti.md](memory/punti-aperti.md)): aprire o no una issue.
