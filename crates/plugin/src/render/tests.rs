@@ -3895,10 +3895,10 @@ fn badge_entry(
 #[test]
 fn badge_absent_with_single_session_and_lockstep_with_many() {
     let solo = vec![badge_entry("work", true, 1, 0, None, false)];
-    assert!(render_session_badge(&solo, &ro(24, 0)).is_empty(), "solo session renders nothing");
+    assert!(render_session_badge(&solo, &ro(24, 0), Role::Accent).is_empty(), "solo session renders nothing");
 
     let many = vec![badge_entry("work", true, 3, 0, None, false), badge_entry("alpha", false, 0, 1, Some(2), true)];
-    let lines = render_session_badge(&many, &ro(24, 0));
+    let lines = render_session_badge(&many, &ro(24, 0), Role::Accent);
     // 2 entry lines + 1 trailing blank separator (only emitted because the
     // badge itself emitted lines — see the doc comment on
     // `render_session_badge`), so the section reads distinct from the cards
@@ -4784,18 +4784,18 @@ fn session_tree_off_keeps_the_compact_badge_above_the_cards() {
 }
 
 #[test]
-fn current_line_marker_renders_in_accent_and_peers_carry_no_marker() {
+fn current_line_marker_and_label_render_in_its_role_and_peers_carry_no_marker() {
     // The `•` you-are-here marker used to paint in the same muted idle_text
     // as every label around it — invisible in practice (live-use feedback:
     // "I thought there was highlighting of the current session but I don't
-    // see it"). It must render in accent, while the label colors stay per
-    // their own rules (the current line's label stays idle_text).
+    // see it"). Marker and label both take the current line's role, so the
+    // line reads as one color; peer labels stay idle_text.
     let opts = ro(24, 0);
     let idle_color = tc_fg(opts.theme.idle_text);
     let accent = Role::Accent.ansi();
 
     let entries = vec![badge_entry("work", true, 0, 0, None, false), badge_entry("alpha", false, 0, 0, None, false)];
-    let lines = render_session_badge(&entries, &opts);
+    let lines = render_session_badge(&entries, &opts, Role::Accent);
 
     assert!(
         lines[0].text.contains(&format!("{accent}•")),
@@ -4808,15 +4808,95 @@ fn current_line_marker_renders_in_accent_and_peers_carry_no_marker() {
         lines[0].text
     );
     assert!(
-        lines[0].text.contains(&format!("{idle_color}work")),
-        "the current line's LABEL keeps the plain idle color — only the marker takes accent, got {:?}",
+        lines[0].text.contains(&format!("{accent}work")),
+        "the current line's LABEL takes the same color as its marker, got {:?}",
         lines[0].text
+    );
+    assert!(
+        lines[1].text.contains(&format!("{idle_color}alpha")),
+        "a peer's label stays in the idle color, got {:?}",
+        lines[1].text
     );
     assert!(
         !lines[1].text.contains('•'),
         "a peer line carries the alignment space, never a marker, got {:?}",
         lines[1].text
     );
+}
+
+/// The raw ANSI line of the rendered rail that holds `needle`.
+fn ansi_line_with(rows: &[TabRow], opts: &RenderOpts, needle: &str) -> String {
+    let ansi = render(rows, opts);
+    ansi.lines().find(|l| l.contains(needle)).unwrap_or_else(|| panic!("no line with {needle}:\n{ansi}")).to_string()
+}
+
+#[test]
+fn current_session_line_wears_the_active_tab_spine_color() {
+    // The current session's line — marker and label — takes the color of the
+    // active tab's `▌` spine (`spine_role`): attention while that tab waits
+    // or errors, with the session tree on (`▾`) and off (`•`). Peers keep
+    // their idle labels. Theme hues, so the color must come from `opts.hues`
+    // like the spine's, not from the ANSI-16 fallback.
+    let hues = Rc::new(truecolor_palette().hues());
+    let attention = hues.sgr(Role::Attention).to_string();
+    let accent = hues.sgr(Role::Accent).to_string();
+    assert_ne!(attention, Role::Attention.ansi(), "theme hues differ from the ANSI-16 fallback");
+    for status in [Status::Pending, Status::Error] {
+        let rows =
+            vec![TabRow { active: true, ..tab(1, "local", display(status, 0, 0, Some(pd("localjob", status)))) }];
+        for (session_tree, marker) in [(false, "•"), (true, "▾")] {
+            let badge =
+                vec![badge_entry("work", true, 1, 0, None, false), badge_entry("zeta", false, 0, 1, Some(0), false)];
+            let opts = RenderOpts { height: 40, session_tree, badge, hues: hues.clone(), ..ro(32, 0) };
+            let idle = tc_fg(opts.theme.idle_text);
+            let current = ansi_line_with(&rows, &opts, "work");
+            let case = format!("{status:?}, session_tree {session_tree}");
+            assert!(current.contains(&format!("{attention}{marker}")), "{case}: marker in attention, got {current:?}");
+            assert!(current.contains(&format!("{attention}work")), "{case}: label in attention, got {current:?}");
+            assert!(!current.contains(&accent), "{case}: the current line has one color, got {current:?}");
+            let peer = ansi_line_with(&rows, &opts, "zeta");
+            assert!(peer.contains(&format!("{idle}zeta")), "{case}: peer label stays idle, got {peer:?}");
+        }
+    }
+}
+
+#[test]
+fn current_session_line_is_accent_without_a_waiting_active_tab() {
+    // Only the ACTIVE tab picks the color: a waiting tab elsewhere leaves the
+    // current line in accent, and so does a rail with no active tab at all.
+    let attention = Role::Attention.ansi();
+    let accent = Role::Accent.ansi();
+    let waiting = tab(1, "pinky", display(Status::Pending, 0, 0, Some(pd("", Status::Pending))));
+    let calm = TabRow { active: true, ..tab(2, "calm", display(Status::Idle, 0, 0, None)) };
+    for rows in [vec![waiting.clone(), calm], vec![waiting]] {
+        let badge = vec![badge_entry("work", true, 0, 0, None, false), badge_entry("zeta", false, 0, 0, None, false)];
+        let opts = RenderOpts { height: 40, badge, ..ro(32, 0) };
+        let current = ansi_line_with(&rows, &opts, "work");
+        assert!(current.contains(&format!("{accent}•")), "marker in accent, got {current:?}");
+        assert!(current.contains(&format!("{accent}work")), "label in accent, got {current:?}");
+        assert!(!current.contains(attention), "no attention on the current line, got {current:?}");
+    }
+}
+
+#[test]
+fn selected_current_line_is_bold_in_the_spine_color() {
+    // The cycle can land on the current session (the cancel gesture): its
+    // label goes bold in the spine color, not accent, so the line stays one
+    // color. A selected peer keeps bold accent.
+    let attention = Role::Attention.ansi();
+    let accent = Role::Accent.ansi();
+    let rows =
+        vec![TabRow { active: true, ..tab(1, "local", display(Status::Pending, 0, 0, Some(pd("", Status::Pending)))) }];
+    let badge = vec![badge_entry("work", true, 0, 0, None, true), badge_entry("zeta", false, 0, 0, None, false)];
+    let opts = RenderOpts { height: 40, badge, ..ro(32, 0) };
+    let current = ansi_line_with(&rows, &opts, "work");
+    assert!(current.contains(&format!("{attention}{BOLD}work")), "bold label in attention, got {current:?}");
+    assert!(!current.contains(accent), "the current line has one color, got {current:?}");
+
+    let badge = vec![badge_entry("work", true, 0, 0, None, false), badge_entry("zeta", false, 0, 0, None, true)];
+    let opts = RenderOpts { height: 40, badge, ..ro(32, 0) };
+    let peer = ansi_line_with(&rows, &opts, "zeta");
+    assert!(peer.contains(&format!("{accent}{BOLD}zeta")), "a selected peer stays bold accent, got {peer:?}");
 }
 
 #[test]
@@ -4828,13 +4908,13 @@ fn badge_encodes_missing_attention_as_a_sentinel_not_tab_zero() {
     // is the one place that decodes it back, and both directions are pinned
     // here so a future edit to either side trips this test, not a live click.
     let many = vec![badge_entry("work", true, 0, 0, None, false), badge_entry("alpha", false, 0, 0, None, false)];
-    let lines = render_session_badge(&many, &ro(24, 0));
+    let lines = render_session_badge(&many, &ro(24, 0), Role::Accent);
     let t = lines[1].target.clone().expect("peer line is clickable");
     assert_eq!(t.session_tab_position(), None, "no attention tab must decode back to None, not Some(0)");
 
     let with_attention =
         vec![badge_entry("work", true, 0, 0, None, false), badge_entry("alpha", false, 0, 1, Some(0), false)];
-    let lines = render_session_badge(&with_attention, &ro(24, 0));
+    let lines = render_session_badge(&with_attention, &ro(24, 0), Role::Accent);
     let t = lines[1].target.clone().expect("peer line is clickable");
     assert_eq!(t.session_tab_position(), Some(0), "attention genuinely at tab 0 must still resolve to Some(0)");
 }

@@ -668,7 +668,8 @@ impl RenderedRail {
 /// Color of the active-tab spine (col-0 `▌`), by the tab's dominant status:
 /// accent (blue) normally, attention (peach) when the tab is waiting/error so
 /// the focus cue carries the alarm. Single source for all three spine sites
-/// (line-1 header, `+N more`, active pane lines).
+/// (line-1 header, `+N more`, active pane lines) and for the current
+/// session's line in the session badge.
 fn spine_role(status: Status) -> Role {
     match status {
         Status::Pending | Status::Error => Role::Attention,
@@ -677,7 +678,7 @@ fn spine_role(status: Status) -> Role {
 }
 
 /// The rendered col-0 spine cell: status-hued `▌` on the active tab, a plain
-/// space otherwise. The one call path from `spine_role` to emitted ANSI — the
+/// space otherwise. The one call path for the spine cell — the
 /// three colored spine sites (line-1 header, task lines, child prefix)
 /// all route through here, so the color rule can't be applied at one site and
 /// forgotten at another. (The SGR-free width closures keep their own literal
@@ -1758,14 +1759,14 @@ fn header_rule(width: usize, now_tick: u64, working: bool, accent: &str) -> Stri
 /// count — each paired with the SAME glyph the per-tab rows already use for
 /// that status (`Status::Running`/`Status::Pending`, run through
 /// `opts.glyphs`) rather than inventing a parallel icon vocabulary the nerd/
-/// plain config wouldn't know about. `selected` (the pending Alt+[/] cycle
-/// target) renders bold+accent; every other label —
-/// including the current line's — renders in `idle_text`, so the badge
-/// reads as a status strip, not a second row of cards. The one accent in
-/// that strip is the current line's `•` you-are-here marker: rendered in
-/// `idle_text` it was invisible against the muted labels around it
-/// (live-use feedback), so the marker alone takes `Role::Accent` while the
-/// label color rules above stay untouched.
+/// plain config wouldn't know about. Peer labels render in `idle_text`, so
+/// the badge reads as a status strip, not a second row of cards; a peer
+/// that is `selected` (the pending Alt+[/] cycle target) renders
+/// bold+accent. The current line — marker and label — takes one color,
+/// `current_role`: the active-tab spine's color (`spine_role`, chosen by
+/// `render_body`), so "you are here" reads at a glance and carries the
+/// local alarm like the spine does. Selected, the current label is bold in
+/// that same color, keeping the line one color.
 ///
 /// A trailing blank separator line closes the block (live-use feedback: the
 /// badge read as glued to the first card below it without one) — appended
@@ -1785,13 +1786,14 @@ fn header_rule(width: usize, now_tick: u64, working: bool, accent: &str) -> Stri
 /// current line stays on the rail, and a pending cycle selection the overflow
 /// would hide takes the first row (sorting before the current one) or the
 /// last (sorting after it).
-fn render_session_badge(entries: &[BadgeEntry], opts: &RenderOpts) -> Vec<Line> {
+fn render_session_badge(entries: &[BadgeEntry], opts: &RenderOpts, current_role: Role) -> Vec<Line> {
     if entries.len() <= 1 {
         return vec![];
     }
     let width = opts.width;
     let idle = tc_fg(opts.theme.idle_text);
     let accent = opts.hues.sgr(Role::Accent);
+    let current = opts.hues.sgr(current_role);
     let running_glyph = Status::Running.glyph_for(opts.glyphs);
     let attention_glyph = Status::Pending.glyph_for(opts.glyphs);
     let mut lines: Vec<Line> = entries
@@ -1804,11 +1806,11 @@ fn render_session_badge(entries: &[BadgeEntry], opts: &RenderOpts) -> Vec<Line> 
             if entry.attention > 0 {
                 label.push_str(&format!(" {}{}", entry.attention, attention_glyph));
             }
-            // An accent `•` marks "you are here" on the current line,
-            // independent of `selected` — a plain space keeps every other
-            // line's label aligned under it. With `session_tree` on the
-            // fold button takes that column on every line: `▸` collapsed,
-            // `▾` expanded, the current one still in accent.
+            // A `•` marks "you are here" on the current line, independent
+            // of `selected` — a plain space keeps every other line's label
+            // aligned under it. With `session_tree` on the fold button takes
+            // that column on every line: `▸` collapsed, `▾` expanded, the
+            // current one still in the current line's color.
             let marker = match (opts.session_tree, entry.collapsed, entry.is_current) {
                 (true, true, _) => "▸",
                 (true, false, _) => "▾",
@@ -1822,10 +1824,17 @@ fn render_session_badge(entries: &[BadgeEntry], opts: &RenderOpts) -> Vec<Line> 
                 || format!("{marker} {label}"),
                 |avail| {
                     let clamped = truncate(&label, avail);
-                    let label_seg = if entry.selected { Seg::bold(accent, clamped) } else { Seg::new(&idle, clamped) };
+                    let color = if entry.is_current {
+                        current
+                    } else if entry.selected {
+                        accent
+                    } else {
+                        &idle
+                    };
+                    let label_seg = if entry.selected { Seg::bold(color, clamped) } else { Seg::new(color, clamped) };
                     // Peers' alignment space paints identically in any
                     // color — byte-stable output.
-                    let marker_color = if entry.is_current { accent } else { &idle };
+                    let marker_color = if entry.is_current { current } else { &idle };
                     format!("{} {}", Seg::new(marker_color, marker), label_seg)
                 },
             );
@@ -2085,8 +2094,14 @@ fn render_body(rows: &[TabRow], opts: &RenderOpts) -> Vec<Line> {
     }
     let pinned = above.or(below.map(|(s, _)| s));
     let kept = |i: &usize| (*i >= skip && *i < end) || Some(*i) == pinned;
-    let mut headings =
-        render_session_badge(&opts.badge, opts).into_iter().enumerate().filter(|(i, _)| kept(i)).map(|(_, line)| line);
+    // The current heading wears the active-tab spine's color; with no active
+    // tab known, `spine_role`'s default (accent).
+    let current_role = rows.iter().find(|r| r.active).map_or(Role::Accent, |r| spine_role(r.display.status));
+    let mut headings = render_session_badge(&opts.badge, opts, current_role)
+        .into_iter()
+        .enumerate()
+        .filter(|(i, _)| kept(i))
+        .map(|(_, line)| line);
     for entry in opts.badge.iter().enumerate().filter(|(i, _)| kept(i)).map(|(_, e)| e) {
         let Some(line) = headings.next() else { break };
         if entry.is_current || !opts.session_tree {
