@@ -5,6 +5,11 @@ si chiude, rimuovi la sua voce. Una issue nuova parte solo con la conferma dell'
 
 ## Seguiti delle issue
 
+- **ICH-693**: il doppio conteggio di un `zellij attach <peer>` annidato (limite documentato) è controllato solo sui
+  sorgenti, non dal vivo. L'header `N!` conta solo i tab locali mentre il footer conta anche i peer: con un peer in
+  attesa il footer dice `· 1 need you` e l'header non mostra `1!` (fuori perimetro della issue). Il battito dei peer
+  è provato solo dai test host, non in e2e né dal vivo. Il limite dei due client di ICH-691 vale anche per il
+  battito, a 1 Hz.
 - **ICH-691**: limite dei due client, scritto in `docs/design.md`: `Event::Visible` vale per plugin id, quindi il rail
   di un client che ha lasciato un tab ancora guardato da un altro client resta «visibile» e gira a `spinner_fps` per
   lo spinner di un peer (vicino a ICH-479). Un rail più stretto di 10 colonne mostra le righe dei peer senza colore,

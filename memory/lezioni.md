@@ -10,6 +10,11 @@ sono in [zellij.md](zellij.md).
   `RenderedRail::peer_spin`, e `PluginRuntime::peer_spin` lo legge solo con `paints()` e `placed`.
   `arm_after_render` arma il timer dopo il disegno: `render` in `lib.rs` lo chiama prima di `print!`, perché comando
   host e frame escono dallo stesso stdout e Zellij legge tutto lo stdout scritto fin lì come comando.
+- Battito dei peer (ICH-693): un peer compresso arriva al render senza albero, quindi `PeerSession::summary` calcola
+  `SessionSummary::animating` su tutti gli item, anche oltre i limiti dell'albero. `render_header` marca la riga `═`
+  con `PeerSpin::Eased` e il percorso di ICH-691 arma Fast senza logica runtime nuova: un segnale animato nuovo di un
+  peer basta marcarlo sulla `Line`. Il render filtra con `shows_peer_tree()`; il gate `show_trees` di
+  `BadgeEntry::animating` serve solo a non ridisegnare un rail senza alberi, e un test lo fissa.
 - `frame_fire` salta `project`: ogni cosa che `project` tiene aggiornata va fatta anche lì (ora dell'evento in
   `last_now_epoch_s`, azzeramento del segno dello spinner su un rail che non disegna). `frame_fire` ridisegna solo se
   qualcosa gira a velocità piena (`fast_cadence`): vale anche per le righe locali.
@@ -65,6 +70,11 @@ sono in [zellij.md](zellij.md).
 - Timer nei test runtime (ICH-691): la config condivisa fissa `spinner_fps: 1`. Il percorso di default (frame) si
   copre solo con `rt.config.spinner_fps = 4` e `fire(&mut rt, FRAME_S)`. Una rivelazione emette anche
   `RequestSessionPreview`: asserisci l'assenza di `SetTimeout`, non una lista di effetti vuota.
+- Densità nei test runtime (ICH-693): la config condivisa è `Compact`, quindi c'è la riga `═` e un peer al lavoro
+  tiene Fast per il battito anche compresso o tagliato. Un test che prova «una riga dell'albero non a schermo non arma
+  niente» gira in `Cards`. Una fixture di peer con un agente Running e `animating` false descrive uno stato che
+  `PeerSession::summary` non produce: `working_zeta` ricava il flag dal kind. La densità di default è `cards`:
+  l'e2e con il layout di default non vede il battito.
 - Un test e2e sul colore di una riga di un peer confronta il colore del glifo con quello di un agente locale al
   lavoro nella stessa sessione, non con un valore scritto a mano: il tema decide il colore.
 - Un bordo dello stato (Done → Idle visto) si prova solo consegnando i due stati: una fixture che consegna solo lo
@@ -169,6 +179,12 @@ sono in [zellij.md](zellij.md).
   idle in `idle_text`. Un comando shell non servizio gira; servizio e sessione remota mostrano `▸`. Scartati: un tick
   di verifica a ogni repaint (lascia un fire sprecato con la riga tagliata) e un render nascosto in `project` (doppio
   render per evento).
+- ICH-693 (scelte dell'utente del 12 dicembre 2026): con `session_tree true` il footer è la somma mista (tab locali
+  per headline più `running` e `attention` delle righe dei peer, compressi compresi) in un totale solo; il battito
+  dell'header batte anche per un agente di un peer (Running, non comando shell, kind non steady), a 1 Hz, mai a
+  Frame. Scartate: la regola unica (cambierebbe il footer locale) e la parte locale distinta dal totale. In `cards`
+  non c'è battito. Il doppio conteggio di un `zellij attach <peer>` annidato è un limite documentato in
+  `docs/using.md` e `docs/design.md`.
 - ICH-656 e ICH-657: ogni pane terminale ha una riga, sempre attiva (niente opzione `all_panes`); un pane senza stato è
   una riga idle `○ ⦿ <titolo>` di tipo `Other`; la striscia `+N idle` resta invariata; i plugin sono esclusi.
 - Lingua di Linear, PR e commit: regola 2 di [regole.md](regole.md).

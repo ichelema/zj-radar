@@ -134,3 +134,9 @@ il plugin e per le prove. Controlla un fatto sul sorgente prima di basarci un fi
   `done`. Il `permission-gate.ts` dell'utente rifiuta senza dialogo: con pi il ◆ non si vede.
 - Opencode scrive solo record figli senza root: conta nella propria sessione ma non nei peer (limite in `design.md`
   §9); la riga in una rail nascosta resta ferma.
+- Zellij stesso è un producer: un client annidato (`zellij attach <altra sessione>` in un pane) scrive al pane lo
+  stato aggregato della sua sessione come OSC 7501 `app=zellij`, dopo che la sonda dell'host risponde
+  (`ProgramStatusSupport`; `zellij-client/src/host_status.rs`, `HOST_STATUS_APP`, regola `host_program_status` in
+  `zellij-server/src/screen/attention.rs`). Zellij rifiuta solo l'attach alla sessione corrente
+  (`src/commands.rs`). Il plugin legge `app=zellij` come `Kind::Remote`. Controllato sui sorgenti del fork, non dal
+  vivo (ICH-693).

@@ -8,10 +8,9 @@ Todo, una alla volta, con il workflow di [CLAUDE.md](../CLAUDE.md).
 
 | Ordine | Issue | Cosa |
 | --- | --- | --- |
-| 1 | ICH-693 | Footer e battito dell'header contano anche gli agenti dei peer con `session_tree true`; solo plugin, riusa il predicato di cadenza di ICH-691 (`PluginRuntime::peer_spin`, che legge `RenderedRail::peer_spin`). Scelta dell'utente del 2026-12-11: le issue dei peer passano in testa |
-| 2 | ICH-692 | Un agente idle di un peer conserva il segno del suo kind (`○ ✳`, non `○ ⦿`): Zellij non manda `app` per un pane idle, probabile cambio nel fork `dist`; lo spike del piano sceglie la fonte del dato |
-| 3 | ICH-679 | CI notturna rossa: job `deny` con 5 advisory RustSec (`cargo update` di `serde_json`, `url`, `libz-sys`; ignore motivato di RUSTSEC-2026-0459) e step della issue GitHub che fallisce con le issue spente (scelta dell'utente del 2026-12-08) |
-| 4 | ICH-664 | Pannello float con l'overview di agenti e sessioni, aperto da keybind; cambia un non-goal di `docs/design.md` §12, serve un ADR (scelta dell'utente del 2026-12-06) |
+| 1 | ICH-692 | Un agente idle di un peer conserva il segno del suo kind (`○ ✳`, non `○ ⦿`): Zellij non manda `app` per un pane idle, probabile cambio nel fork `dist`; lo spike del piano sceglie la fonte del dato. Scelta dell'utente del 2026-12-11: le issue dei peer passano in testa |
+| 2 | ICH-679 | CI notturna rossa: job `deny` con 5 advisory RustSec (`cargo update` di `serde_json`, `url`, `libz-sys`; ignore motivato di RUSTSEC-2026-0459) e step della issue GitHub che fallisce con le issue spente (scelta dell'utente del 2026-12-08) |
+| 3 | ICH-664 | Pannello float con l'overview di agenti e sessioni, aperto da keybind; cambia un non-goal di `docs/design.md` §12, serve un ADR (scelta dell'utente del 2026-12-06) |
 
 Dopo la coda, cerca con l'utente fra le issue Todo e Backlog del progetto che non sono in Blocked. I seguiti possibili
 non aperti come issue sono in [punti-aperti.md](punti-aperti.md).
