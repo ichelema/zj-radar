@@ -234,4 +234,8 @@ sono in [zellij.md](zellij.md).
   selezionata dal ciclo è in grassetto nello stesso colore. I peer restano in `idle_text`. Scartati: sempre
   `Role::Accent` e il colore solo con `session_tree true`. `render_body` ricava il colore dai `rows`, già nella
   `RenderKey`.
+- ICH-713 (issue dell'utente del 2026-12-13): senza selezione la prima pressione di `session-next`/`session-prev`
+  parte dalla voce vicina alla corrente nella direzione del verbo, con il giro; con la corrente non nota `next` parte
+  dalla prima voce e `prev` dall'ultima. Una selezione sparita riparte allo stesso modo. Supera la regola del
+  2026-11-17 «il primo tap ignora la direzione». Solo `docs/design.md` §9 descrive il punto di partenza.
 - Lingua di Linear, PR e commit: regola 2 di [regole.md](regole.md).
