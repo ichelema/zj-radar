@@ -5,43 +5,46 @@ Aggiornato il 2026-12-13. Questo file dice solo cosa fare nella prossima session
 
 ## Stato
 
-- Ultimo merge su `main`: PR #43 (ICH-710, la rail si ridisegna nel fire che toglie la selezione del ciclo senza
-  commit), merge `ea1383d`. Dopo il merge su `main` ci sono solo commit di memoria, di metriche, di handoff e di
-  `CLAUDE.md`.
-- Nessuna issue in corso: nessun worktree di issue, nessun branch di issue, nessuna PR aperta su `ichelema/zj-radar`.
-- Prossima in coda: ICH-713 (Todo, Bug), creata il 2026-12-13: alla prima pressione `session-prev` seleziona la
-  sessione dopo la corrente, perché `Sessions::cycle` (`crates/plugin/src/sessions.rs`, ramo `(None, len)`) ignora la
-  direzione. Dopo ICH-713 viene ICH-664 (pannello float) ([memory/piano.md](memory/piano.md)).
+- Ultimo merge su `main`: PR #44 (ICH-713, la prima pressione del ciclo delle sessioni segue la direzione del verbo),
+  merge `765e08e`. Dopo il merge su `main` ci sono solo commit di metriche, di memoria e di handoff. La PR è andata
+  in merge senza `2_work-simplify` e senza review indipendente, per scelta dell'utente.
+- Nessuna issue in corso: nessun worktree di issue, nessun branch locale di issue, nessuna PR aperta su
+  `ichelema/zj-radar`. Il branch remoto `bug/ICH-713` (`21adb9a`, già nel merge) può essere ancora presente: la sua
+  eliminazione è rimasta in coda a Blast Radius.
+- Prossima in coda: ICH-664 (pannello float con l'overview di agenti e sessioni) ([memory/piano.md](memory/piano.md)).
 - ICH-680 è Blocked e aspetta il merge di zellij#6102 (fix di ICH-678 nel fork Zellij, `dist` `608bd1661`).
-- Ultima suite: la CI di `main` su `ea1383d` (run `49017365356`) è `success` (`checks`, `test-macos`, `msrv`). La run
-  notturna `49026944745` su `564da7d` è `success`, con `deny` e `hermetic` verdi (commento su ICH-679).
-- Produzione: sulla VPS il plugin e la CLI sono dal 2026-12-12 la build release di `main` `ea1383d` (dotfiles
-  `db6c166`). `/usr/local/bin/zellij` è dal 2026-12-08 la build di `dist` con il fix di ICH-678 (sha256 `3125a878…`).
-  Sul PC il plugin resta vecchio finché non esegui lì `chezmoi git -- pull --ff-only` e
-  `chezmoi apply ~/.config/zellij/plugins/zj_radar.wasm ~/.local/bin/zj-radar`.
+- Ultima suite: la CI di `main` su `765e08e` (run `49061575005`) è `success` (`checks`, `test-macos`, `msrv`).
+- Produzione: sulla VPS il plugin e la CLI sono dal 2026-12-12 la build release di `ea1383d`, senza ICH-713.
+  `/usr/local/bin/zellij` è dal 2026-12-08 la build di `dist` con il fix di ICH-678 (sha256 `3125a878…`). Nei dotfiles
+  (`d9fa113`) `Alt+a` apre la modalità `tmux` del radar, con `density "compact"` e `session_tree true`. Sul PC plugin
+  e config restano vecchi finché non esegui lì `chezmoi git -- pull --ff-only` e
+  `chezmoi apply ~/.config/zellij/config.kdl ~/.config/zellij/plugins/zj_radar.wasm ~/.local/bin/zj-radar`.
 
 ## Prossimo passo
 
 1. Se non li hai già fatti, esegui i passi 1–5 di «Come riprendere il lavoro» in [CLAUDE.md](CLAUDE.md).
-2. Lavora subito ICH-713 (scelta dell'utente del 2026-12-13). Leggi ICH-713 per intero con `linear.py` o con la
-   skill `trinity:linear` passando `args`. Due test di `crates/plugin/src/sessions.rs` fissano il comportamento
-   attuale ("a first Prev tap selects the entry after `m` too" e "restart-fresh must ignore the stale direction"): la
-   issue chiede di riscriverli. Fai il recall in Hindsight su ICH-713 (`Sessions::cycle`, `session-prev`, ciclo delle sessioni,
-   `SelectionState`, `Sessions::tick`) e leggi le pagine «Decisions» e «Conventions».
-3. Proponi il comando e fermati:
+2. Se `git ls-remote --heads origin refs/heads/bug/ICH-713` mostra ancora il branch, chiedi all'utente di eliminarlo:
 
-   ```text
-   /trinity:workflow:1_create-worktree main ICH-713
+   ```sh
+   git push origin :refs/heads/bug/ICH-713
    ```
 
-4. Dopo il merge di ICH-713 viene ICH-664: cambia un non-goal di `docs/design.md` §12 (la issue dice §13) e serve un
-   ADR, ma nel repository non c'è ancora una cartella per gli ADR. Il clone di zaag citato dalla issue
-   (`/Dati/Sviluppo/Progetti/Vendor/zaag`) non esiste sulla VPS.
+3. Prima di ICH-664 chiedi all'utente le decisioni della sezione sotto. ICH-664 cambia un non-goal di
+   `docs/design.md` §12 (la issue dice §13) e serve un ADR, ma nel repository non c'è ancora una cartella per gli ADR.
+   Il clone di zaag citato dalla issue (`/Dati/Sviluppo/Progetti/Vendor/zaag`) non esiste sulla VPS.
+4. Leggi ICH-664 per intero, fai il recall in Hindsight su ICH-664 e leggi le pagine «Decisions» e «Conventions».
+   Poi proponi il comando e fermati:
+
+   ```text
+   /trinity:workflow:1_create-worktree main ICH-664
+   ```
 
 ## Decisioni che servono all'utente
 
 - ICH-664: dove scrivere l'ADR (nella issue o in una cartella nuova di `docs/`) e su quale macchina lavorare, se
   serve il clone di zaag.
+- Produzione di ICH-713 (regola 3): mettere in produzione la build di `main` `765e08e` sulla VPS, oppure aspettare
+  altre issue.
 - ICH-701, seguito ([memory/punti-aperti.md](memory/punti-aperti.md)): con molte sessioni le linee tolgono righe alle
   card locali e al footer. Accettarlo o aprire una issue.
 - ICH-691, limite dei due client ([memory/punti-aperti.md](memory/punti-aperti.md)): aprire o no una issue.
