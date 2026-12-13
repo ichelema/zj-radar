@@ -9,30 +9,24 @@ Aggiornato il 2026-12-13. Questo file dice solo cosa fare nella prossima session
   merge `765e08e`. Dopo il merge su `main` ci sono solo commit di metriche, di memoria e di handoff. La PR è andata
   in merge senza `2_work-simplify` e senza review indipendente, per scelta dell'utente.
 - Nessuna issue in corso: nessun worktree di issue, nessun branch locale di issue, nessuna PR aperta su
-  `ichelema/zj-radar`. Il branch remoto `bug/ICH-713` (`21adb9a`, già nel merge) può essere ancora presente: la sua
-  eliminazione è rimasta in coda a Blast Radius.
+  `ichelema/zj-radar`.
 - Prossima in coda: ICH-664 (pannello float con l'overview di agenti e sessioni) ([memory/piano.md](memory/piano.md)).
 - ICH-680 è Blocked e aspetta il merge di zellij#6102 (fix di ICH-678 nel fork Zellij, `dist` `608bd1661`).
 - Ultima suite: la CI di `main` su `765e08e` (run `49061575005`) è `success` (`checks`, `test-macos`, `msrv`).
-- Produzione: sulla VPS il plugin e la CLI sono dal 2026-12-12 la build release di `ea1383d`, senza ICH-713.
-  `/usr/local/bin/zellij` è dal 2026-12-08 la build di `dist` con il fix di ICH-678 (sha256 `3125a878…`). Nei dotfiles
-  (`d9fa113`) `Alt+a` apre la modalità `tmux` del radar, con `density "compact"` e `session_tree true`. Sul PC plugin
-  e config restano vecchi finché non esegui lì `chezmoi git -- pull --ff-only` e
+- Produzione: sulla VPS il plugin e la CLI sono dal 2026-12-13 la build release di `main` `765e08e` (dotfiles
+  `5fd5291`); le sessioni Zellij aperte usano il plugin vecchio fino al riavvio. `/usr/local/bin/zellij` è dal
+  2026-12-08 la build di `dist` con il fix di ICH-678 (sha256 `3125a878…`). Nei dotfiles (`d9fa113`) `Alt+a` apre la
+  modalità `tmux` del radar, con `density "compact"` e `session_tree true`. Sul PC plugin e config restano vecchi
+  finché non esegui lì `chezmoi git -- pull --ff-only` e
   `chezmoi apply ~/.config/zellij/config.kdl ~/.config/zellij/plugins/zj_radar.wasm ~/.local/bin/zj-radar`.
 
 ## Prossimo passo
 
 1. Se non li hai già fatti, esegui i passi 1–5 di «Come riprendere il lavoro» in [CLAUDE.md](CLAUDE.md).
-2. Se `git ls-remote --heads origin refs/heads/bug/ICH-713` mostra ancora il branch, chiedi all'utente di eliminarlo:
-
-   ```sh
-   git push origin :refs/heads/bug/ICH-713
-   ```
-
-3. Prima di ICH-664 chiedi all'utente le decisioni della sezione sotto. ICH-664 cambia un non-goal di
+2. Prima di ICH-664 chiedi all'utente le decisioni della sezione sotto. ICH-664 cambia un non-goal di
    `docs/design.md` §12 (la issue dice §13) e serve un ADR, ma nel repository non c'è ancora una cartella per gli ADR.
    Il clone di zaag citato dalla issue (`/Dati/Sviluppo/Progetti/Vendor/zaag`) non esiste sulla VPS.
-4. Leggi ICH-664 per intero, fai il recall in Hindsight su ICH-664 e leggi le pagine «Decisions» e «Conventions».
+3. Leggi ICH-664 per intero, fai il recall in Hindsight su ICH-664 e leggi le pagine «Decisions» e «Conventions».
    Poi proponi il comando e fermati:
 
    ```text
@@ -43,8 +37,6 @@ Aggiornato il 2026-12-13. Questo file dice solo cosa fare nella prossima session
 
 - ICH-664: dove scrivere l'ADR (nella issue o in una cartella nuova di `docs/`) e su quale macchina lavorare, se
   serve il clone di zaag.
-- Produzione di ICH-713 (regola 3): mettere in produzione la build di `main` `765e08e` sulla VPS, oppure aspettare
-  altre issue.
 - ICH-701, seguito ([memory/punti-aperti.md](memory/punti-aperti.md)): con molte sessioni le linee tolgono righe alle
   card locali e al footer. Accettarlo o aprire una issue.
 - ICH-691, limite dei due client ([memory/punti-aperti.md](memory/punti-aperti.md)): aprire o no una issue.
