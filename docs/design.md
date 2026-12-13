@@ -953,8 +953,9 @@ read for the current session's pane manifest only, never for the peer list.
 lines while only the current session is known; from two entries on, one line
 per session in the order shared with cycling: every session by name (ignoring
 case, the exact name breaking ties), the current one in its place, so a switch
-or an attention edge moves no line. The first cycle tap selects the entry after
-the current one. Each line shows the name plus running and attention counts
+or an attention edge moves no line. The first cycle tap selects the entry next
+to the current one in the tap's direction (after it for `session-next`, before
+it for `session-prev`), wrapping. Each line shows the name plus running and attention counts
 when nonzero. The current line carries a `•` (the fold button with `session_tree` on) and no click target. Marker and
 label take the active-tab spine's color (`spine_role`: accent, attention while that tab is Pending or Error), so the
 current line reads as one color. A pending cycle selection renders bold.

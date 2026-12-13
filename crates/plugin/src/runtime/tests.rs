@@ -849,6 +849,24 @@ fn session_cycle_commits_via_switch_session_effect_on_idle_tick() {
 }
 
 #[test]
+fn a_single_session_prev_tap_commits_to_the_session_before_the_current_one() {
+    let mut rt = runtime_with_granted_permission(); // order: alpha, work (current), zeta
+    rt.global_attention_changed(vec![
+        fresh(r#"{"session_name":"alpha","running":0,"attention":1,"attention_tab_position":1}"#),
+        fresh(r#"{"session_name":"zeta","running":0,"attention":0}"#),
+    ]);
+
+    rt.control_pipe("session-prev");
+    rt.timer_fast(); // the fire covering the tap: skip
+    let tick = rt.timer_fast();
+    assert!(
+        tick.effects.iter().any(|e| matches!(e, Effect::SwitchSession { name, .. } if name == "alpha")),
+        "a lone Prev tap commits to the session before `work`, got {:?}",
+        tick.effects
+    );
+}
+
+#[test]
 fn session_cycle_cancel_on_current_repaints_on_the_idle_tick() {
     // Nothing animates, so only the cancel itself can ask for the repaint
     // that drops the current line's bold.

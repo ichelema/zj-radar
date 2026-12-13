@@ -568,10 +568,15 @@ impl Sessions {
             (_, 0) => None,
             (None, len) => {
                 // Nothing selected yet (or the selection vanished): start at
-                // the entry right after the current session, wrapping (the
-                // first entry while own is unknown). A lone current session
-                // selects nothing.
-                let start = order.iter().position(|s| s.is_current).map_or(0, |i| (i + 1) % len);
+                // the entry next to the current session in the tap's
+                // direction, wrapping (the first or last entry while own is
+                // unknown). A lone current session selects nothing.
+                let start = match (order.iter().position(|s| s.is_current), dir) {
+                    (Some(i), Direction::Next) => (i + 1) % len,
+                    (Some(i), Direction::Prev) => (i + len - 1) % len,
+                    (None, Direction::Next) => 0,
+                    (None, Direction::Prev) => len - 1,
+                };
                 (!order[start].is_current).then(|| SelectionState {
                     name: order[start].summary.session_name.clone(),
                     taps_since_last_fire: true,
@@ -1296,7 +1301,7 @@ mod tests {
     }
 
     #[test]
-    fn first_cycle_tap_starts_after_the_current_session_and_wraps() {
+    fn first_cycle_tap_starts_next_to_the_current_session_in_its_direction_and_wraps() {
         let selected = |s: &Sessions| s.badge().into_iter().find(|b| b.selected).map(|b| b.name);
         let mut s = Sessions::default();
         s.update_global(vec![summary("a", 0, 0), summary("z", 0, 0)]);
@@ -1312,15 +1317,33 @@ mod tests {
         s.cycle(Direction::Next);
         assert_eq!(selected(&s).as_deref(), Some("a"), "a last current session wraps to the first entry");
 
-        // Prev as the first tap also starts after the current session: the
-        // stale direction is ignored until a selection exists.
         let mut s = Sessions::default();
         s.update_global(vec![summary("a", 0, 0), summary("z", 0, 0)]);
         s.set_own(own("m"));
         s.cycle(Direction::Prev);
-        assert_eq!(selected(&s).as_deref(), Some("z"), "a first Prev tap selects the entry after `m` too");
+        assert_eq!(selected(&s).as_deref(), Some("a"), "a first Prev tap selects the entry before `m`");
         s.cycle(Direction::Prev);
-        assert_eq!(selected(&s).as_deref(), Some("m"), "later Prev taps step backward");
+        assert_eq!(selected(&s).as_deref(), Some("z"), "later Prev taps step backward, wrapping");
+
+        let mut s = Sessions::default();
+        s.update_global(vec![summary("m", 0, 0), summary("z", 0, 0)]);
+        s.set_own(own("a"));
+        s.cycle(Direction::Prev);
+        assert_eq!(selected(&s).as_deref(), Some("z"), "a first current session wraps to the last entry");
+    }
+
+    #[test]
+    fn first_cycle_tap_with_the_current_session_unknown_starts_at_the_end_it_points_to() {
+        let selected = |s: &Sessions| s.badge().into_iter().find(|b| b.selected).map(|b| b.name);
+        let mut s = Sessions::default();
+        s.update_global(vec![summary("a", 0, 0), summary("m", 0, 0), summary("z", 0, 0)]);
+        s.cycle(Direction::Next);
+        assert_eq!(selected(&s).as_deref(), Some("a"), "Next starts at the first entry");
+
+        let mut s = Sessions::default();
+        s.update_global(vec![summary("a", 0, 0), summary("m", 0, 0), summary("z", 0, 0)]);
+        s.cycle(Direction::Prev);
+        assert_eq!(selected(&s).as_deref(), Some("z"), "Prev starts at the last entry");
     }
 
     #[test]
@@ -1529,29 +1552,25 @@ mod tests {
         // (beta, gamma) — order: beta, gamma, work.
         s.update_global(vec![summary("beta", 1, 0), summary("gamma", 1, 0)]);
 
-        // Cycling with Prev is what actually discriminates restart-fresh from
-        // a current-session fallback: restart-fresh ignores the stale
-        // direction and always selects the entry after the current one
-        // (wrapping to beta). A regression that resolved the vanished name
-        // to the current entry ("as if `work` were selected") would instead
-        // advance *backward* from there and land on gamma — the same bug
-        // that, under Direction::Next, would coincidentally land on beta too
-        // and pass silently.
+        // Cycling with Prev is what discriminates: restarting from the
+        // current session in the tap's direction lands on gamma. Ignoring
+        // the direction would land on beta, and stepping back from alpha's
+        // stale index 0 would land on `work` itself.
         s.cycle(Direction::Prev);
         let badge = s.badge();
         let selected: Vec<&str> = badge.iter().filter(|b| b.selected).map(|b| b.name.as_str()).collect();
         assert_eq!(
             selected,
-            vec!["beta"],
-            "restart-fresh must ignore the stale direction and pick the entry \
-             after the current one, not advance from the current entry"
+            vec!["gamma"],
+            "restart-fresh must start from the current session in the tap's direction, \
+             not from the vanished selection's stale index"
         );
 
         s.tick(); // the fire covering the last tap: skip, clears the flag
         let t = s.tick().expect("a quiet fire commits");
         assert_eq!(
-            t.name, "beta",
-            "after vanished selection, cycle must restart and select the entry after the current one"
+            t.name, "gamma",
+            "after vanished selection, cycle must restart and select the entry before the current one"
         );
     }
 
@@ -1575,12 +1594,17 @@ mod tests {
 
     #[test]
     fn cycle_returns_false_on_noop_with_only_current_session() {
-        let mut s = Sessions::default();
-        s.set_own(own("work"));
-        // No summaries, no peers — work is the only session.
+        for dir in [Direction::Next, Direction::Prev] {
+            let mut s = Sessions::default();
+            s.set_own(own("work"));
+            // No summaries, no peers — work is the only session.
 
-        let changed = s.cycle(Direction::Next);
-        assert!(!changed, "cycle with nothing to select must return false (no badge change)");
-        assert!(!s.wants_fast_cadence(), "cycle with nothing to select must not set up a pending selection");
+            let changed = s.cycle(dir);
+            assert!(!changed, "cycle {dir:?} with nothing to select must return false (no badge change)");
+            assert!(
+                !s.wants_fast_cadence(),
+                "cycle {dir:?} with nothing to select must not set up a pending selection"
+            );
+        }
     }
 }
