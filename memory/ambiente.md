@@ -85,11 +85,11 @@ Progetto, macchine, produzione, Zellij installato, GitHub, CI, Linear e Hindsigh
   da chezmoi (repository pubblico `ichelema/dotfiles`): cambia la sorgente (`chezmoi source-path <target>`), poi
   `chezmoi apply <target>` dei soli target, poi commit e push dei dotfiles. Non copiare solo sulla destinazione.
 - Il grant in `~/.cache/zellij/permissions.kdl` è legato al path del wasm.
-- Build in produzione al 2026-12-12: release di `main` `ea1383d` (ICH-679, ICH-701, ICH-702, ICH-710; wasm
-  `fc3dc2e3…`, CLI `ca1ea686…` che incorpora quel wasm), compilata e applicata sulla VPS (dotfiles `db6c166`). Il wasm
-  release si chiama `target/wasm32-wasip1/release/zj_radar.wasm`. L'altra macchina la riceve con
-  `chezmoi git -- pull --ff-only` e `chezmoi apply` dei due target. Backup della build precedente (`9cf8faa`) in
-  `~/.claude/tmp/zj-radar-bak-20261212-ea1383d/` sulla VPS. Le sessioni Zellij aperte usano il plugin vecchio fino
+- Build in produzione al 2026-12-13: release di `main` `765e08e` (ICH-713; wasm `5a81701e…`, CLI `38994ee4…` che
+  incorpora quel wasm), compilata e applicata sulla VPS (dotfiles `5fd5291`). Il wasm release si chiama
+  `target/wasm32-wasip1/release/zj_radar.wasm`. L'altra macchina la riceve con `chezmoi git -- pull --ff-only` e
+  `chezmoi apply` dei due target. Backup della build precedente (`ea1383d`) in
+  `~/.claude/tmp/zj-radar-bak-20261213-765e08e/` sulla VPS. Le sessioni Zellij aperte usano il plugin vecchio fino
   al riavvio.
 - Il repository dei dotfiles ha `pull.rebase=true`: con un file modificato da un'altra sessione,
   `chezmoi git -- pull --ff-only` fallisce («Eseguine il commit o lo stash») anche se il remoto non tocca quel file.
@@ -99,7 +99,9 @@ Progetto, macchine, produzione, Zellij installato, GitHub, CI, Linear e Hindsigh
   `CLAUDE.md` del repository chezmoi dice «zsh solo Windows»: non è vero).
 - `chezmoi diff` qui apre meld: usa `--use-builtin-diff --no-pager`. Un `chezmoi apply` completo toglie chiavi runtime
   da `~/.pi/agent/settings.json`: applica solo i target che servono.
-- Nei keybind dell'utente manca `sidebar-toggle` (proposto nel gruppo Alt+. di `config.kdl.tmpl`, non fatto).
+- Keybind dell'utente per il radar (`config.kdl.tmpl`): la modalità `tmux`, aperta da `Alt+a` (blocco `shared`) o da
+  `Alt+.` e poi `a`, ha ←/→ `attention-prev`/`attention-next`, ↑ `session-next`, ↓ `session-prev`, `b`
+  `sidebar-toggle`.
 
 ## Linear
 
