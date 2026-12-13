@@ -68,8 +68,8 @@ fermati. Se l'utente ti chiede uno stadio senza lanciarlo, leggi il file del com
 | 1 | `/trinity:workflow:1_create-worktree main <ID>` | Crea il branch `<prefisso>/<ID>` e il worktree `.claude/worktrees/<prefisso>+<ID>`. Prefisso `bug` o `improvments` dal tipo della issue; se il tipo non è chiaro il command chiede |
 | 2 | `/trinity:workflow:2_work-issue <ID>` | Nella stessa sessione del passo 1: porta la issue a In Progress, scrive il piano, implementa e apre la PR, senza merge |
 | 3 | `/trinity:workflow:2_work-simplify <ID>` | Semplifica il codice della PR |
-| 4 | `/trinity:workflow:3_independent-review <ID> soft` | Review avversaria in sola lettura. Con dei finding, correggi quelli che sceglie l'utente sullo stesso branch, con le verifiche |
-| 5 | `/trinity:workflow:4_review-fix-loop <ID>` | Al posto del passo 4, se l'utente lo sceglie: due review in parallelo (Opus e GPT) e fix in al massimo 3 round |
+| 4 | `/trinity:workflow:3_independent-review <ID> model=fable-high verify=deepseek` | Review avversaria in sola lettura (l'ex `soft`: reviewer e verify si passano sempre per esteso). Con dei finding, correggi quelli che sceglie l'utente sullo stesso branch, con le verifiche |
+| 5 | `/trinity:workflow:4_review-fix-loop <ID> [round=N] [model=…] [model2=…] [lastcheck=…]` | Al posto del passo 4, se l'utente lo sceglie: due review in parallelo (di default Fable e GPT) e fix in al massimo 3 round (o `round=N`, da 1 a 5) |
 | 6 | Merge della PR | Lo fa l'utente, alle condizioni della regola «Merge» |
 | 7 | `/trinity:workflow:5_remove-worktree <prefisso>+<ID>` | Rimuove worktree e branch, salva le metriche ed esegue «Chiusura dopo il merge» |
 
