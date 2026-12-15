@@ -10,7 +10,8 @@ Todo, una alla volta, con il workflow di [CLAUDE.md](../CLAUDE.md).
 | --- | --- | --- |
 | 1 | ICH-749 | Linea `─` scura tra i tab, locali e dei peer, con la chiave `tab_separator` (default `true`); le linee cedono per prime quando le righe non bastano (scelte dell'utente del 2026-12-15) |
 | 2 | ICH-752 | Il mini rail mostra le sessioni e i tab dei peer (titolo tagliato a 4 colonne, una riga per tab); il mini visibile chiede le anteprime come il rail grande; prima i tab locali quando le righe non bastano (scelte dell'utente del 2026-12-15) |
-| 3 | ICH-664 | Pannello float con l'overview di agenti e sessioni, aperto da keybind; cambia un non-goal di `docs/design.md` §12, serve un ADR (scelta dell'utente del 2026-12-06) |
+| 3 | ICH-753 | Chiave `min_spinner_fps`: i frame al secondo dello spinner rallentato dopo 10 minuti di lavoro (giro di 10 glifi), mai sopra `spinner_fps`; senza la chiave resta il lampeggio a 2 glifi di oggi (scelte dell'utente del 2026-12-15) |
+| 4 | ICH-664 | Pannello float con l'overview di agenti e sessioni, aperto da keybind; cambia un non-goal di `docs/design.md` §12, serve un ADR (scelta dell'utente del 2026-12-06) |
 
 Dopo la coda, cerca con l'utente fra le issue Todo e Backlog del progetto che non sono in Blocked. I seguiti possibili
 non aperti come issue sono in [punti-aperti.md](punti-aperti.md).
