@@ -464,6 +464,11 @@ pub(crate) struct PluginRuntime {
     /// a fresh instance in a background tab is never `hidden`. Only a placed
     /// rail asks for peer previews, and its first manifest asks like a reveal.
     placed: bool,
+    /// A mini held back a preview request while the manifest showed its full
+    /// rail expanded (`ask_previews`): the next manifest asks like a reveal,
+    /// so a mini a lagging manifest revealed early still asks once its full
+    /// rail is down.
+    previews_owed: bool,
     /// When this instance's client last sent input (`Event::InputReceived`,
     /// wall-clock ms), until a keybind's `cmd.v1` press consumes it. See
     /// [`keybind_control_pipe`](Self::keybind_control_pipe).
@@ -780,30 +785,40 @@ impl PluginRuntime {
     /// (see `set_collapsed`). `true` when that reveals a hidden rail, which
     /// then repaints like a `Visible(true)` (the rail expanded in its own tab),
     /// and asks for its expanded peers' previews. The first manifest asks too
-    /// (`placed`).
+    /// (`placed`), and so does the one after a mini held a request back
+    /// (`previews_owed`).
     fn manifest_reveals(&mut self, effects: &mut Vec<Effect>) -> bool {
         let first = !std::mem::replace(&mut self.placed, true);
         let revealed = self.hidden && !self.collapsed;
         self.hidden &= self.collapsed;
-        if revealed || first {
+        if revealed || first || std::mem::take(&mut self.previews_owed) {
             self.ask_previews(PreviewTrigger::Reveal, effects);
         }
         revealed
     }
 
-    /// Whether `Sessions` keeps peer trees: a mini never draws them, so their
-    /// edges must not repaint it.
+    /// Whether `Sessions` keeps peer trees: the full rail and the mini both
+    /// draw them (ICH-752).
     fn peer_trees(&self) -> bool {
-        self.config.session_tree && !self.config.mini
+        self.config.session_tree
     }
 
-    /// Ask for the peer previews `trigger` calls for (ICH-649). Only a full
-    /// rail on screen, placed and granted asks: a hidden one asks on its
-    /// reveal, and a mini never draws a peer tree.
+    /// Ask for the peer previews `trigger` calls for (ICH-649). Only a rail
+    /// on screen, placed and granted asks: a hidden one asks on its reveal.
+    /// A mini whose full rail the manifest shows expanded waits: after a
+    /// toggle, only the rail left on screen asks (ICH-752). The manifest that
+    /// shows both expanded is a lagging one, older than the collapse of one
+    /// of them; the next manifest settles which (`previews_owed`).
     fn ask_previews(&mut self, trigger: PreviewTrigger<'_>, effects: &mut Vec<Effect>) {
-        if self.config.mini || !self.permission.granted() || !self.paints() || !self.placed {
+        if self.config.mini && self.sibling == Some(false) {
+            self.previews_owed |= !self.collapsed;
             return;
         }
+        if !self.permission.granted() || !self.paints() || !self.placed {
+            return;
+        }
+        // A reveal asks for every expanded peer: nothing held back is owed.
+        self.previews_owed &= !matches!(trigger, PreviewTrigger::Reveal);
         let names = self.sessions.preview_requests(trigger, crate::clock::now_ms());
         effects.extend(names.into_iter().map(|name| Effect::RequestSessionPreview { name }));
     }
@@ -1750,7 +1765,7 @@ impl PluginRuntime {
     /// rule a peer's agent beats): what the last paint drew
     /// (`RenderedRail::peer_spin`), so a tree line the height cut dropped or a
     /// fold hid adds nothing, and neither does the rule Cards does not draw;
-    /// `session_tree` off and a mini read `Still`. So does a rail
+    /// `session_tree` off reads `Still`. So does a rail
     /// that does not paint, or that no manifest has placed on a screen yet
     /// (`placed`): its last paint reached no one.
     fn peer_spin(&self) -> PeerSpin {

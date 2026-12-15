@@ -3921,7 +3921,7 @@ fn peer_with_tree(name: &str, tabs: usize, agents: usize) -> BadgeEntry {
     let mut peer = badge_entry(name, false, tabs * agents, 0, None, false);
     peer.tabs = (0..tabs)
         .map(|t| SummaryTab {
-            position: t,
+            position: Some(t),
             name: format!("t{t}"),
             panes: (0..agents)
                 .map(|p| SummaryPane {
@@ -3942,7 +3942,7 @@ fn peer_session_tree_lists_tabs_and_agents_with_tab_targets() {
     use crate::sessions::{SummaryPane, SummaryTab};
     let mut peer = badge_entry("review", false, 1, 0, None, false);
     peer.tabs = vec![SummaryTab {
-        position: 2,
+        position: Some(2),
         name: "PR 8577".into(),
         panes: vec![SummaryPane {
             kind: "claude".into(),
@@ -3975,8 +3975,12 @@ fn peer_lines_with_pane_ids_focus_the_pane_not_a_tab() {
         label: label.into(),
         since_s: 0,
     };
-    peer.tabs =
-        vec![SummaryTab { position: 0, name: "t".into(), panes: vec![pane(9, "a"), pane(4, "b")], focus_pane: None }];
+    peer.tabs = vec![SummaryTab {
+        position: Some(0),
+        name: "t".into(),
+        panes: vec![pane(9, "a"), pane(4, "b")],
+        focus_pane: None,
+    }];
     let targets: Vec<(Option<u32>, Option<usize>)> = render_peer_children(&peer, usize::MAX, false, &ro(36, 18))
         .iter()
         .map(|l| l.target.as_ref().map(|t| (t.pane_id, t.session_tab_position())).unwrap())
@@ -4148,8 +4152,8 @@ fn a_peer_line_reports_its_spinner_only_while_the_glyph_fits() {
 }
 
 /// ICH-691: the rail reports a peer's spinner only when it drew the line, so
-/// the timer never ticks for a line a cut dropped, a rail with the tree off,
-/// or a mini.
+/// the timer never ticks for a line a cut dropped or a rail with the tree
+/// off. A mini draws the peer's tab line (ICH-752): its spinner counts.
 #[test]
 fn only_a_drawn_peer_spinner_reaches_the_rail() {
     let peer = peer_with_panes(&[("claude", "running", "build it")]);
@@ -4165,7 +4169,12 @@ fn only_a_drawn_peer_spinner_reaches_the_rail() {
         "the border keeps it"
     );
     assert_eq!(render_rail(&rows, &RenderOpts { session_tree: false, ..opts(20) }).peer_spin(), PeerSpin::Still);
-    assert_eq!(render_rail(&rows, &RenderOpts { mini: true, ..opts(20) }).peer_spin(), PeerSpin::Still);
+    assert_eq!(render_rail(&rows, &RenderOpts { mini: true, ..opts(20) }).peer_spin(), PeerSpin::Full);
+    assert_eq!(
+        render_rail(&rows, &RenderOpts { mini: true, session_tree: false, ..opts(20) }).peer_spin(),
+        PeerSpin::Still,
+        "a mini with the tree off draws no peer"
+    );
 
     // Every height: the spinner counts exactly when one of the peer's two
     // lines (tab "api", pane "build it") is on the grid.
@@ -4200,7 +4209,7 @@ fn a_cut_peer_tree_drops_idle_preview_tabs_before_a_waiting_pane() {
     use crate::sessions::SummaryTab;
     let mut peer = peer_with_tree("p", 1, 1);
     let idle = |t: usize| SummaryTab {
-        position: t,
+        position: Some(t),
         name: format!("idle{t}"),
         focus_pane: Some(t as u32),
         ..Default::default()
@@ -4233,7 +4242,12 @@ fn a_cut_peer_tree_drops_idle_pane_lines_first() {
             panes: vec![pane("idle", "zsh"), pane("idle", "logs")],
             ..Default::default()
         },
-        SummaryTab { position: 1, name: "api".into(), panes: vec![pane("pending", "approve?")], ..Default::default() },
+        SummaryTab {
+            position: Some(1),
+            name: "api".into(),
+            panes: vec![pane("pending", "approve?")],
+            ..Default::default()
+        },
     ];
     let text = |budget| -> Vec<String> {
         render_peer_children(&peer, budget, false, &ro(36, 0))
@@ -4510,13 +4524,13 @@ fn peer_with_every_pane(name: &str) -> BadgeEntry {
     let mut peer = badge_entry(name, false, 0, 0, None, false);
     peer.tabs = vec![
         SummaryTab {
-            position: 0,
+            position: Some(0),
             name: "edit".into(),
             panes: vec![pane(1, "other", "idle", "~/src")],
             focus_pane: None,
         },
         SummaryTab {
-            position: 1,
+            position: Some(1),
             name: "build".into(),
             panes: vec![pane(2, "pi", "done", "done: fixed"), pane(3, "command", "running", "cargo run")],
             focus_pane: None,
@@ -5119,6 +5133,297 @@ fn mini_active_number_takes_the_spine_color() {
     let lines: Vec<String> = render(&rows, &mini_opts(10)).lines().map(str::to_string).collect();
     assert!(lines[1].starts_with(Role::Accent.ansi()), "active: {:?}", lines[1]);
     assert!(!lines[2].contains(Role::Accent.ansi()), "inactive: {:?}", lines[2]);
+}
+
+// ── Mini rail sessions (ICH-752) ──
+
+/// A peer with one tab per `(Zellij position, status)`, each holding one
+/// pane (ids 10, 11, …); its attention count follows the pending tabs.
+fn mini_peer_entry(name: &str, tabs: &[(Option<usize>, &str)]) -> BadgeEntry {
+    use crate::sessions::{SummaryPane, SummaryTab};
+    let mut peer = badge_entry(name, false, 0, 0, None, false);
+    peer.tabs = tabs
+        .iter()
+        .enumerate()
+        .map(|(i, &(position, status))| SummaryTab {
+            position,
+            name: format!("t{i}"),
+            panes: vec![SummaryPane {
+                pane_id: Some(10 + i as u32),
+                kind: "claude".into(),
+                status: status.into(),
+                label: "x".into(),
+                ..Default::default()
+            }],
+            ..Default::default()
+        })
+        .collect();
+    peer.attention = tabs.iter().filter(|&&(_, status)| status == "pending").count();
+    peer
+}
+
+/// `alpha`, a peer sorting before the current session (an idle tab at
+/// Zellij position 1, a pending one at 4); `work`, the current one; `zeta`, a
+/// folded peer with one pane waiting.
+fn mini_badge() -> Vec<BadgeEntry> {
+    let mut zeta = badge_entry("zeta", false, 0, 1, Some(2), false);
+    zeta.collapsed = true;
+    vec![
+        mini_peer_entry("alpha", &[(Some(1), "idle"), (Some(4), "pending")]),
+        badge_entry("work", true, 0, 0, None, false),
+        zeta,
+    ]
+}
+
+fn mini_tree_opts(width: usize, height: usize) -> RenderOpts {
+    RenderOpts { width, badge: mini_badge(), session_tree: true, ..mini_opts(height) }
+}
+
+/// Criteria 1–4: under `»` the sessions in the full rail's order, each with
+/// its title, one rule between two; a peer's tab lines are `NN ●` at the
+/// tab's Zellij position; a folded peer ends its title in its counts' glyph.
+#[test]
+fn mini_shows_the_sessions_in_the_full_rail_order() {
+    let (i, p) = (Status::Idle.glyph_for(GlyphSet::Plain), Status::Pending.glyph_for(GlyphSet::Plain));
+    let rows = rows_of(&[Status::Idle, Status::Idle]);
+    let rail = render_rail(&rows, &mini_tree_opts(3, 20));
+    assert_eq!(strip_sgr(&rail.ansi), format!(" »\nalp\n 2{i}\n 5{p}\n───\nwor\n 1{i}\n 2{i}\n───\nze{p}"));
+    assert_eq!(rail.line_count(), rail.targets.len(), "lockstep");
+    let session = |name: &str, tab_position: Option<usize>, pane_id: Option<u32>| {
+        Some(RailTarget { pane_id, ..RailTarget::for_session(name.into(), tab_position) })
+    };
+    assert_eq!(rail.target_at_line(1), session("alpha", None, None), "a peer title switches to the peer");
+    assert_eq!(rail.target_at_line(3), session("alpha", None, Some(11)), "a peer tab line focuses its pane");
+    assert_eq!(rail.target_at_line(4), None, "a rule is click-inert");
+    assert_eq!(rail.target_at_line(5), None, "the current title is click-inert");
+    assert_eq!(rail.target_at_line(6), Some(target_for_row(&rows[0])));
+    assert_eq!(rail.target_at_line(9), session("zeta", Some(2), None));
+}
+
+#[test]
+fn snapshot_mini_sessions() {
+    let mut rows = rows_of(&[Status::Idle, Status::Running, Status::Idle]);
+    rows[1].active = true;
+    insta::assert_snapshot!("mini_sessions", grid(&render(&rows, &mini_tree_opts(3, 12)), 3));
+}
+
+/// Criterion 5: the local tabs first. With N local tabs and S sessions, a
+/// mini of 1 + N + S + (S - 1) rows holds `»`, every title and rule and every
+/// local tab, and no peer tab line; a row less, today's face. A row more
+/// goes to the peer's live tab first.
+#[test]
+fn mini_sessions_come_in_only_when_every_title_fits_after_the_local_tabs() {
+    let (i, p) = (Status::Idle.glyph_for(GlyphSet::Plain), Status::Pending.glyph_for(GlyphSet::Plain));
+    let rows = rows_of(&[Status::Idle, Status::Idle]);
+    let tree = |height| strip_sgr(&render(&rows, &mini_tree_opts(3, height)));
+    let today = |height| strip_sgr(&render(&rows, &RenderOpts { width: 3, ..mini_opts(height) }));
+    let exact = 1 + 2 + 3 + 2;
+    assert_eq!(
+        tree(exact),
+        format!(" »\nal{p}\n───\nwor\n 1{i}\n 2{i}\n───\nze{p}"),
+        "no peer tab line: alpha's title takes the glyph of the waiting tab it cannot show"
+    );
+    assert_eq!(tree(exact - 1), today(exact - 1), "a row less: today's face");
+    assert_eq!(tree(exact + 1), format!(" »\nalp\n 5{p}\n───\nwor\n 1{i}\n 2{i}\n───\nze{p}"), "the live tab first");
+}
+
+/// The sessions need every local tab on the mini (no `+N`): with a fold in
+/// the local tabs no title comes in, so a taller mini never takes the
+/// titles away.
+#[test]
+fn a_taller_mini_never_takes_the_sessions_away() {
+    let mut statuses = vec![Status::Running];
+    statuses.extend([Status::Idle; 9]);
+    for rows in [rows_of(&statuses), rows_of(&[Status::Idle, Status::Pending])] {
+        let titled = |height| strip_sgr(&render(&rows, &mini_tree_opts(3, height))).contains("wor");
+        let first = (0..40).find(|&h| titled(h)).expect("the sessions come in at some height");
+        assert!((first..40).all(titled), "from height {first} on");
+        assert!(rows.len() < first, "never with a `+N`");
+    }
+}
+
+/// Criterion 3: a tab only the items know (no preview yet, a failed one, or
+/// a tab the preview does not list) has no Zellij position: `?`.
+#[test]
+fn mini_peer_tab_with_no_zellij_position_shows_a_question_mark() {
+    let p = Status::Pending.glyph_for(GlyphSet::Plain);
+    let rows = rows_of(&[Status::Idle]);
+    for (width, line) in [(3, format!(" ?{p}")), (4, format!(" ? {p}"))] {
+        let mut badge = mini_badge();
+        badge[0] = mini_peer_entry("alpha", &[(None, "pending")]);
+        let plain = strip_sgr(&render(&rows, &RenderOpts { badge, ..mini_tree_opts(width, 20) }));
+        assert_eq!(plain.lines().nth(2), Some(line.as_str()), "width {width}: {plain}");
+    }
+}
+
+/// A peer title ends in its counts' glyph only while a counted line of the
+/// peer is off the mini: folded, or cut by the height. At 4 columns a space
+/// sits before the glyph.
+#[test]
+fn mini_peer_title_takes_its_glyph_only_while_a_counted_line_is_off_screen() {
+    let (p, r) = (Status::Pending.glyph_for(GlyphSet::Plain), Status::Running.glyph_for(GlyphSet::Plain));
+    let rows = rows_of(&[Status::Idle]);
+    let last = |zeta: BadgeEntry, width| {
+        let mut badge = mini_badge();
+        badge[2] = zeta;
+        let plain = strip_sgr(&render(&rows, &RenderOpts { badge, ..mini_tree_opts(width, 20) }));
+        plain.lines().last().unwrap().to_string()
+    };
+    let folded = |running, attention| BadgeEntry {
+        collapsed: true,
+        ..badge_entry("zeta", false, running, attention, None, false)
+    };
+    assert_eq!(last(folded(0, 1), 4), format!("ze {p}"));
+    assert_eq!(last(folded(2, 0), 3), format!("ze{r}"), "running alone");
+    assert_eq!(last(folded(0, 0), 3), "zet", "nothing counted");
+    assert_eq!(last(mini_peer_entry("zeta", &[(Some(0), "pending")]), 3), format!(" 1{p}"), "shown: no glyph");
+    // A counted item past the tree's caps (`MAX_TABS`, `MAX_PANES_PER_TAB`)
+    // never shows: its count alone lights the glyph.
+    let past_caps = BadgeEntry { attention: 1, ..mini_peer_entry("zeta", &[(Some(0), "idle")]) };
+    let mut badge = mini_badge();
+    badge[2] = past_caps;
+    let plain = strip_sgr(&render(&rows, &RenderOpts { badge, ..mini_tree_opts(3, 20) }));
+    assert!(plain.contains(&format!("\nze{p}\n")), "{plain}");
+}
+
+/// Only counted lines light a peer title's glyph, like the counts it comes
+/// from: a Done tab cut off leaves none, a cut Running tab does.
+#[test]
+fn a_done_tab_off_the_mini_lights_no_glyph() {
+    let r = Status::Running.glyph_for(GlyphSet::Plain);
+    let rows = rows_of(&[Status::Idle]);
+    // Height 9: `»`, three titles, two rules, one local tab, one line for
+    // alpha's live tab and one for zeta's first tab.
+    let title = |tabs: &[(Option<usize>, &str)]| {
+        let mut badge = mini_badge();
+        badge[2] = BadgeEntry { running: 1, ..mini_peer_entry("zeta", tabs) };
+        let plain = strip_sgr(&render(&rows, &RenderOpts { badge, ..mini_tree_opts(3, 9) }));
+        plain.lines().find(|l| l.starts_with("ze")).unwrap_or_else(|| panic!("{plain}")).to_string()
+    };
+    assert_eq!(title(&[(Some(0), "running"), (Some(1), "done")]), "zet", "the Done tab is cut");
+    assert_eq!(title(&[(Some(0), "done"), (Some(1), "running")]), format!("ze{r}"), "the Running tab is cut");
+}
+
+/// Criteria 6 and 9: from 3 columns on every line fits the width, the click
+/// map stays line for line, and no rule ends the mini; narrower, today's
+/// face.
+#[test]
+fn mini_sessions_fit_the_width_keep_lockstep_and_never_end_on_a_rule() {
+    let rows = rows_of(&[Status::Running, Status::Idle, Status::Pending]);
+    for width in 0..7 {
+        for height in 0..24 {
+            let opts = mini_tree_opts(width, height);
+            let rail = render_rail(&rows, &opts);
+            let at = format!("width {width}, height {height}");
+            assert_eq!(rail.line_count(), rail.targets.len(), "{at}");
+            assert!(rail.line_count() <= height, "{at}");
+            if width < MINI_TREE_MIN_COLS {
+                let today = render_rail(&rows, &RenderOpts { session_tree: false, ..opts.clone() });
+                assert_eq!(rail.ansi, today.ansi, "{at}: today's face");
+                continue;
+            }
+            let plain = strip_sgr(&rail.ansi);
+            assert!(plain.lines().all(|l| UnicodeWidthStr::width(l) <= width), "{at}: {plain}");
+            assert!(!plain.lines().last().is_some_and(|l| l.starts_with('─')), "{at}: {plain}");
+        }
+    }
+}
+
+prop_compose! {
+    /// A peer for the mini: a short name (CJK too), up to 4 tabs of any
+    /// state, each with or without a Zellij position, folded or not.
+    fn arb_mini_peer()(
+        name in "[a-z\u{4e00}-\u{4e10}]{1,6}",
+        tabs in proptest::collection::vec(
+            (
+                proptest::option::of(0usize..120),
+                proptest::sample::select(vec!["idle", "running", "pending", "done", "error"]),
+            ),
+            0..5,
+        ),
+        collapsed in any::<bool>(),
+        running in 0usize..3,
+    ) -> BadgeEntry {
+        let mut peer = mini_peer_entry(&name, &tabs);
+        peer.collapsed = collapsed;
+        peer.running = running;
+        peer
+    }
+}
+
+proptest! {
+    /// ICH-752: with any sessions, from 3 columns on, the mini keeps every
+    /// line in the width and the height, its click map line for line, no
+    /// rule last, and a row more never takes the sessions away.
+    #[test]
+    fn mini_sessions_hold_their_bounds_and_never_leave_a_taller_mini(
+        rows in arb_rows(),
+        peers in proptest::collection::vec(arb_mini_peer(), 1..4),
+        at in 0usize..4,
+        width in 3usize..8,
+        height in 0usize..30,
+    ) {
+        let mut badge = peers;
+        badge.insert(at.min(badge.len()), badge_entry("工work", true, 0, 0, None, false));
+        let opts = |height| RenderOpts { width, badge: badge.clone(), session_tree: true, ..mini_opts(height) };
+        let rail = render_rail(&rows, &opts(height));
+        prop_assert_eq!(rail.line_count(), rail.targets.len());
+        prop_assert!(rail.line_count() <= height);
+        let plain = strip_sgr(&rail.ansi);
+        for line in plain.lines() {
+            prop_assert!(UnicodeWidthStr::width(line) <= width, "{:?} wider than {}", line, width);
+        }
+        prop_assert!(!plain.lines().last().is_some_and(|l| l.starts_with('─')), "{}", plain);
+        let sessions = |height| {
+            let opts = opts(height);
+            render(&rows, &opts) != render(&rows, &RenderOpts { session_tree: false, ..opts.clone() })
+        };
+        prop_assert!(!sessions(height) || sessions(height + 1), "height {} shows the sessions, {} not", height, height + 1);
+    }
+}
+
+/// Criterion 10: with the tree off, or one session, the mini is today's.
+#[test]
+fn mini_with_the_tree_off_or_one_session_is_todays_face() {
+    let rows = rows_of(&[Status::Idle, Status::Pending]);
+    for height in [2, 5, 20] {
+        let today = render(&rows, &mini_opts(height));
+        assert_eq!(render(&rows, &RenderOpts { badge: mini_badge(), ..mini_opts(height) }), today, "tree off");
+        let solo = vec![badge_entry("work", true, 0, 0, None, false)];
+        let one = RenderOpts { badge: solo, session_tree: true, ..mini_opts(height) };
+        assert_eq!(render(&rows, &one), today, "one session");
+    }
+}
+
+/// Criterion 2 and the cycle: the current title wears the active tab's
+/// spine color; a peer picked by the cycle goes bold accent.
+#[test]
+fn mini_titles_take_the_spine_color_and_the_cycle_bold() {
+    let mut rows = rows_of(&[Status::Pending]);
+    rows[0].active = true;
+    // A truecolor theme: a title painted with `Role::ansi()` instead of
+    // `opts.hues` would not match (memory/lezioni.md, ICH-702 review).
+    let opts = RenderOpts { hues: Rc::new(truecolor_palette().hues()), ..mini_tree_opts(3, 20) };
+    let spine = opts.hues.sgr(spine_role(Status::Pending));
+    let accent = opts.hues.sgr(Role::Accent);
+    assert!(spine != spine_role(Status::Pending).ansi() && accent != Role::Accent.ansi(), "setup: theme hues");
+    let line = |opts: &RenderOpts, text: &str| {
+        let ansi = render(&rows, opts);
+        ansi.lines().find(|l| strip_sgr(l) == text).map(str::to_string).unwrap_or_else(|| panic!("{text:?}: {ansi:?}"))
+    };
+    let selected = |i: usize| {
+        let mut badge = mini_badge();
+        badge[i].selected = true;
+        RenderOpts { badge, ..opts.clone() }
+    };
+    let work = line(&opts, "wor");
+    assert!(work.contains(spine), "{work:?}");
+    let work_selected = line(&selected(1), "wor");
+    assert!(work_selected.contains(spine) && work_selected != work, "bold, same color: {work_selected:?}");
+    let ze = format!("ze{}", Status::Pending.glyph_for(GlyphSet::Plain));
+    let zeta = line(&selected(2), &ze);
+    assert!(zeta.contains(accent), "{zeta:?}");
+    assert_ne!(zeta, line(&opts, &ze), "bold");
 }
 
 // ── Full header `«` (ICH-494) ──

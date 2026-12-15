@@ -16,7 +16,7 @@
 use crate::config::{Border, Density};
 use crate::kind::Kind;
 use crate::rollup::{ExitOutcome, PaneDisplay, TabRow, MAX_PANE_LINES};
-use crate::sessions::{BadgeEntry, SummaryPane};
+use crate::sessions::{BadgeEntry, SummaryPane, SummaryTab};
 pub use crate::status::GlyphSet;
 use crate::status::{Role, Status};
 use crate::task::{BgTask, BgTasks, TaskState};
@@ -273,27 +273,33 @@ fn truncate(s: &str, max: usize) -> std::borrow::Cow<'_, str> {
         Cow::Borrowed("")
     } else {
         // Reserve 1 column for '…' (which itself has display width 1).
-        let budget = max.saturating_sub(1);
-        let mut kept = String::new();
-        let mut used = 0usize;
-        for c in s.chars() {
-            let w = UnicodeWidthChar::width(c).unwrap_or(0);
-            if used + w > budget {
-                break;
-            }
-            kept.push(c);
-            used += w;
-        }
-        // A cut mid-cluster can strand a trailing zero-width joiner, which would
-        // try to fuse with the following '…' into mojibake. Drop trailing ZWJs so
-        // the ellipsis stands alone. (Combining marks on the last kept base char
-        // are harmless and left in place.)
-        while kept.ends_with('\u{200d}') {
-            kept.pop();
-        }
+        let mut kept = cut_to(s, max - 1);
         kept.push('…');
         Cow::Owned(kept)
     }
+}
+
+/// `s` cut to `max` columns, with no `…` (the mini's titles are too narrow
+/// to spend a column on it; `truncate` adds its own).
+fn cut_to(s: &str, max: usize) -> String {
+    let mut kept = String::new();
+    let mut used = 0usize;
+    for c in s.chars() {
+        let w = UnicodeWidthChar::width(c).unwrap_or(0);
+        if used + w > max {
+            break;
+        }
+        kept.push(c);
+        used += w;
+    }
+    // A cut mid-cluster can strand a trailing zero-width joiner, which would
+    // try to fuse with what follows ('…', a glyph) into mojibake. Drop
+    // trailing ZWJs. (Combining marks on the last kept base char are
+    // harmless and left in place.)
+    while kept.ends_with('\u{200d}') {
+        kept.pop();
+    }
+    kept
 }
 
 /// A click target. `session: None` (the vast majority — tabs and panes in
@@ -1885,6 +1891,29 @@ fn peer_face(pane: &SummaryPane, opts: &RenderOpts) -> (Status, char, PeerSpin) 
     }
 }
 
+/// Where a click on a line of peer `entry`'s `tab` lands: `pane_id` focuses
+/// that pane in the peer; only without one does the tab position steer.
+fn peer_target(entry: &BadgeEntry, tab: &SummaryTab, pane_id: Option<u32>) -> RailTarget {
+    let tab_position = if pane_id.is_some() { None } else { tab.position };
+    RailTarget { pane_id, ..RailTarget::for_session(entry.name.clone(), tab_position) }
+}
+
+/// A peer tab line's target: its first pane, or its previewed first pane.
+fn peer_tab_target(entry: &BadgeEntry, tab: &SummaryTab) -> RailTarget {
+    peer_target(entry, tab, tab.panes.first().and_then(|p| p.pane_id).or(tab.focus_pane))
+}
+
+/// A peer tab line's face: the most severe pane picks the glyph; among
+/// Running panes a spinning one outranks a steady one, as in a local tab
+/// (`rollup::roll_up`).
+fn peer_tab_face(tab: &SummaryTab, opts: &RenderOpts) -> (Status, char, PeerSpin) {
+    tab.panes.iter().map(|pane| peer_face(pane, opts)).max_by_key(|&(status, _, spin)| (status, spin)).unwrap_or((
+        Status::Idle,
+        Status::Idle.glyph_for(opts.glyphs),
+        PeerSpin::Still,
+    ))
+}
+
 /// A peer session's read-only tab tree (from `GlobalAttentionUpdate` and the
 /// peer's preview, `sessions::merge`): one line per tab, then one per listed
 /// pane under it, at most `budget`
@@ -1943,27 +1972,14 @@ fn render_peer_children(entry: &BadgeEntry, budget: usize, rules: bool, opts: &R
         .enumerate()
         .flat_map(|(i, &(t, pane))| {
             let tab = &entry.tabs[t];
-            // A pane id (a tab line takes its first pane's, or its previewed
-            // first pane's) focuses that pane in the peer; only without one
-            // does the tab position steer.
-            let pane_id = match pane {
-                Some(p) => tab.panes[p].pane_id,
-                None => tab.panes.first().and_then(|p| p.pane_id).or(tab.focus_pane),
+            let target = match pane {
+                Some(p) => peer_target(entry, tab, tab.panes[p].pane_id),
+                None => peer_tab_target(entry, tab),
             };
-            let tab_position = if pane_id.is_some() { None } else { Some(tab.position) };
-            let target = RailTarget { pane_id, ..RailTarget::for_session(entry.name.clone(), tab_position) };
             let (text, glyph, spin) = match pane {
                 None => {
                     let connector = if Some(t) == last_tab { "└" } else { "├" };
-                    // The most severe pane picks the glyph; among Running
-                    // panes a spinning one outranks a steady one, as in a
-                    // local tab (`rollup::roll_up`).
-                    let (status, glyph, spin) = tab
-                        .panes
-                        .iter()
-                        .map(|pane| peer_face(pane, opts))
-                        .max_by_key(|&(status, _, spin)| (status, spin))
-                        .unwrap_or((Status::Idle, Status::Idle.glyph_for(opts.glyphs), PeerSpin::Still));
+                    let (status, glyph, spin) = peer_tab_face(tab, opts);
                     let label = format!("{glyph} {}", tab.name);
                     let plain = || format!("  {connector} {label}");
                     let text = if status == Status::Idle {
@@ -2534,19 +2550,47 @@ fn render_bottom(rows: &[TabRow], leftover: usize, opts: &RenderOpts) -> Vec<Lin
     }
 }
 
-/// The 4-column mini face: a `»` toggle line, then one `NN ●` line per tab
-/// (number right-aligned in 2 columns, one space, status glyph; 3-digit
-/// numbers drop the space). Overflow reuses the full rail's planner with
-/// every tab 1 line tall: idle tabs fold into a final muted `+N`, and when
-/// the non-idle tabs alone don't fit the bottom ones are cut. No density, no
-/// surfaces: the face is never painted.
+/// The fewest content columns the mini draws its sessions in (ICH-752): the
+/// default `size=5` pane with its border. Narrower, it keeps the plain face.
+const MINI_TREE_MIN_COLS: usize = 3;
+
+/// One mini tab line, `NN ●`: the number right-aligned in 2 columns, one
+/// space, the glyph; 3-digit numbers drop the space. The number gets every
+/// cell but the glyph's: Zellij can hand the mini pane fewer content
+/// columns, and a wider line would wrap the glyph onto the next row, under
+/// the next tab's click target.
+fn mini_tab_text(digits: &str, num: (&str, bool), glyph: (&str, bool, char), width: usize) -> String {
+    let num_w = width.saturating_sub(1).max(1);
+    let (cell, sep) = if num_w >= 3 && digits.chars().count() <= 2 {
+        (format!("{digits:>2}"), " ")
+    } else {
+        // ponytail: too many digits for the cells keeps the last ones (`100` → `00` at 3 columns), fine below 100 tabs.
+        let tail = &digits[digits.len().saturating_sub(num_w)..];
+        (format!("{tail:>num_w$}"), "")
+    };
+    format!(
+        "{}{sep}{}\n",
+        Seg { color: num.0, bold: num.1, text: cell.into() },
+        Seg { color: glyph.0, bold: glyph.1, text: glyph.2.to_string().into() },
+    )
+}
+
+/// The mini face: a `»` toggle line, then one `NN ●` line per tab
+/// (`mini_tab_text`). Overflow reuses the full rail's planner with every tab
+/// 1 line tall: idle tabs fold into a final muted `+N`, and when the non-idle
+/// tabs alone don't fit the bottom ones are cut. No density, no surfaces: the
+/// face is never painted.
+///
+/// With the session tree and every local tab on the mini (no `+N`), the
+/// sessions come in too (`mini_sessions`) when all their titles and rules
+/// fit in the rows the local tabs leave.
 fn render_mini(rows: &[TabRow], opts: &RenderOpts) -> RenderedRail {
     let toggle = Line::new(format!(" {}\n", Seg::new(opts.hues.sgr(Role::Accent), "»")), None, LineBg::Rail)
         .with_hotspot(Some((1, HotspotAction::ToggleSidebar)));
     let metas: Vec<RowMeta> =
         rows.iter().map(|r| RowMeta { status: r.display.status, full_lines: 1, compact_lines: 1 }).collect();
     let (plan, folded) = plan_overflow(&metas, opts.height.saturating_sub(1));
-    let mut lines = vec![toggle];
+    let mut local = Vec::with_capacity(plan.len() + 1);
     for &(i, _) in &plan {
         let row = &rows[i];
         let st = row.display.status;
@@ -2555,34 +2599,169 @@ fn render_mini(rows: &[TabRow], opts: &RenderOpts) -> RenderedRail {
         let label_color =
             if st == Status::Idle { tc_fg(opts.theme.idle_text) } else { opts.hues.sgr(st.role()).to_string() };
         let num_color = if row.active { opts.hues.sgr(spine_role(st)).to_string() } else { label_color.clone() };
-        // The number gets every cell but the glyph's: Zellij can hand the
-        // mini pane fewer content columns, and a wider line would wrap the
-        // glyph onto the next row, under the next tab's click target.
-        let num_w = opts.width.saturating_sub(1).max(1);
-        let digits = row.number.to_string();
-        let (num, sep) = if num_w >= 3 && digits.len() <= 2 {
-            (format!("{digits:>2}"), " ")
-        } else {
-            // ponytail: too many digits for the cells keeps the last ones (`100` → `00` at 3 columns), fine below 100 tabs.
-            let tail = &digits[digits.len().saturating_sub(num_w)..];
-            (format!("{tail:>num_w$}"), "")
-        };
-        let text = format!(
-            "{}{sep}{}\n",
-            Seg { color: &num_color, bold: st != Status::Idle || row.active, text: num.into() },
-            Seg { color: &label_color, bold: st != Status::Idle, text: tab_glyph(row, opts).to_string().into() },
+        let text = mini_tab_text(
+            &row.number.to_string(),
+            (&num_color, st != Status::Idle || row.active),
+            (&label_color, st != Status::Idle, tab_glyph(row, opts)),
+            opts.width,
         );
-        lines.push(Line::new(text, Some(target_for_row(row)), LineBg::None));
+        local.push(Line::new(text, Some(target_for_row(row)), LineBg::None));
     }
     if folded > 0 {
-        lines.push(Line::new(
+        local.push(Line::new(
             format!("{}\n", Seg::new(opts.hues.sgr(Role::Muted), format!("+{folded}"))),
             None,
             LineBg::None,
         ));
     }
+    let room = opts.height.saturating_sub(1 + local.len());
+    let tree = opts.shows_peer_tree() && opts.width >= MINI_TREE_MIN_COLS && folded == 0;
+    let mut lines = vec![toggle];
+    match tree.then(|| mini_sessions(rows, &local, room, opts)).flatten() {
+        Some(sessions) => lines.extend(sessions),
+        None => lines.extend(local),
+    }
     lines.truncate(opts.height);
     RenderedRail::from_lines(lines)
+}
+
+/// The mini's sessions under `»` (ICH-752), in the full rail's order: the
+/// peers sorting before the current session, the current one heading the
+/// `local` tab lines, then the peers after it; with the own name not known
+/// yet, the local lines first. One `section_rule` between two sessions.
+///
+/// The local lines are already planned on the whole height; `room` is what
+/// they leave. Every title and rule fits in it, or none do (`None`: the
+/// plain face). The peer tab lines take what is left after them, earlier
+/// peers first, the live lines of later peers held back first, and inside a
+/// peer the idle tabs go first, from the last (as in `render_body`). No rule
+/// ends the mini: every rule has a title under it.
+fn mini_sessions(rows: &[TabRow], local: &[Line], room: usize, opts: &RenderOpts) -> Option<Vec<Line>> {
+    let current = opts.badge.iter().position(|e| e.is_current);
+    let peers: Vec<&BadgeEntry> = opts.badge.iter().filter(|e| !e.is_current).collect();
+    let above = current.map_or(0, |c| opts.badge[..c].iter().filter(|e| !e.is_current).count());
+    let local_section = current.is_some() || !local.is_empty();
+    let sections = peers.len() + usize::from(local_section);
+    let fixed = peers.len() + usize::from(current.is_some()) + sections.saturating_sub(1);
+    if fixed > room {
+        return None;
+    }
+
+    // Each expanded peer's tab faces, once; a folded peer shows none.
+    let faces: Vec<Vec<(Status, char, PeerSpin)>> = peers
+        .iter()
+        .map(|e| if e.collapsed { Vec::new() } else { e.tabs.iter().map(|t| peer_tab_face(t, opts)).collect() })
+        .collect();
+    // Each peer's tab lines out of what the titles and rules leave.
+    let live = |faces: &[(Status, char, PeerSpin)]| faces.iter().filter(|f| f.0 != Status::Idle).count();
+    let mut spare = room - fixed;
+    let mut later_live: usize = faces.iter().map(|f| live(f)).sum();
+    let budgets: Vec<usize> = faces
+        .iter()
+        .map(|f| {
+            let own_live = live(f);
+            later_live -= own_live;
+            let budget = spare.saturating_sub(later_live).max(own_live.min(spare));
+            let lines = f.len().min(budget);
+            spare -= lines;
+            lines
+        })
+        .collect();
+
+    let peer = |i: usize| mini_peer(peers[i], &faces[i], budgets[i], opts);
+    let current_role = rows.iter().find(|r| r.active).map_or(Role::Accent, |r| spine_role(r.display.status));
+    let local_lines = local_section.then(|| {
+        let title = current.map(|c| mini_title(&opts.badge[c], None, current_role, opts));
+        title.into_iter().chain(local.iter().cloned()).collect::<Vec<_>>()
+    });
+    let mut out: Vec<Line> = Vec::new();
+    for section in (0..above).map(&peer).chain(local_lines).chain((above..peers.len()).map(&peer)) {
+        if !out.is_empty() {
+            out.push(section_rule(opts));
+        }
+        out.extend(section);
+    }
+    Some(out)
+}
+
+/// A mini session title: the name cut to the width, no `…`. The current one
+/// in `current_role` (the active tab's spine color) and click-inert; a peer
+/// in `idle_text`, switching to that session like its full rail heading.
+/// Selected by the cycle, bold: accent for a peer, the current color for the
+/// current one. `glyph` ends a peer's title in its last column when its live
+/// lines are not on screen.
+fn mini_title(entry: &BadgeEntry, glyph: Option<(Status, char)>, current_role: Role, opts: &RenderOpts) -> Line {
+    let idle = tc_fg(opts.theme.idle_text);
+    let color = if entry.is_current {
+        opts.hues.sgr(current_role)
+    } else if entry.selected {
+        opts.hues.sgr(Role::Accent)
+    } else {
+        &idle
+    };
+    let width = opts.width;
+    let text = match glyph {
+        None => format!("{}\n", Seg { color, bold: entry.selected, text: cut_to(&entry.name, width).into() }),
+        Some((status, glyph)) => {
+            // `al ◆`; narrower, the space goes first (`al◆`).
+            let (name_w, sep) = if width > MINI_TREE_MIN_COLS { (width - 2, " ") } else { (width - 1, "") };
+            format!(
+                "{}{sep}{}\n",
+                Seg { color, bold: entry.selected, text: cut_to(&entry.name, name_w).into() },
+                Seg::bold(opts.hues.sgr(status.role()), glyph.to_string()),
+            )
+        }
+    };
+    let target = (!entry.is_current).then(|| RailTarget {
+        pane_id: entry.attention_pane_id,
+        ..RailTarget::for_session(entry.name.clone(), entry.attention_tab_position)
+    });
+    Line::new(text, target, LineBg::None)
+}
+
+/// A peer's mini section: its title, then `budget` of its tab lines (`faces`,
+/// one per tab, none when folded), `NN ●` with the tab's Zellij position, or
+/// `?` when only the items know the tab (no preview yet, a failed one, or a
+/// tab the preview does not list). Under a cut the idle tabs go first, from
+/// the last. The title ends in the glyph of its counts (like the full rail
+/// heading's) when a tab line with a counted state is not on screen: the
+/// peer folded, or cut.
+fn mini_peer(entry: &BadgeEntry, faces: &[(Status, char, PeerSpin)], budget: usize, opts: &RenderOpts) -> Vec<Line> {
+    let mut shown: Vec<usize> = (0..faces.len()).collect();
+    let mut excess = shown.len().saturating_sub(budget);
+    let mut i = shown.len();
+    while excess > 0 && i > 0 {
+        i -= 1;
+        if faces[shown[i]].0 == Status::Idle {
+            shown.remove(i);
+            excess -= 1;
+        }
+    }
+    shown.truncate(budget);
+    // Only the states the counts count (a Done tab off the mini lights
+    // nothing); items past the tree's caps (`MAX_TABS`, `MAX_PANES_PER_TAB`)
+    // count but never show.
+    let counted = |s: Status| s == Status::Running || s.needs_you();
+    let in_tree = entry.tabs.iter().flat_map(|t| &t.panes).filter(|p| counted(Status::from_wire(&p.status))).count();
+    let hidden_counted = entry.collapsed
+        || entry.running + entry.attention > in_tree
+        || (0..faces.len()).any(|t| !shown.contains(&t) && counted(faces[t].0));
+    let glyph = (hidden_counted && (entry.attention > 0 || entry.running > 0)).then(|| {
+        let status = if entry.attention > 0 { Status::Pending } else { Status::Running };
+        (status, status.glyph_for(opts.glyphs))
+    });
+    let idle = tc_fg(opts.theme.idle_text);
+    std::iter::once(mini_title(entry, glyph, Role::Accent, opts))
+        .chain(shown.into_iter().map(|t| {
+            let tab = &entry.tabs[t];
+            let (status, glyph, spin) = faces[t];
+            let color = if status == Status::Idle { idle.as_str() } else { opts.hues.sgr(status.role()) };
+            let digits = tab.position.map_or_else(|| "?".to_string(), |p| (p + 1).to_string());
+            let lit = status != Status::Idle;
+            let text = mini_tab_text(&digits, (color, lit), (color, lit, glyph), opts.width);
+            Line::new(text, Some(peer_tab_target(entry, tab)), LineBg::None).with_spin(spin)
+        }))
+        .collect()
 }
 
 pub fn render_rail(rows: &[TabRow], opts: &RenderOpts) -> RenderedRail {

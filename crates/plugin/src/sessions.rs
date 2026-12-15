@@ -130,7 +130,7 @@ fn merge(items: &[SummaryTab], preview: &[PreviewTab]) -> Vec<SummaryTab> {
         .iter()
         .enumerate()
         .map(|(position, t)| SummaryTab {
-            position,
+            position: Some(position),
             name: t.name.clone(),
             panes: Vec::new(),
             focus_pane: t.panes.first().map(|p| p.id),
@@ -153,7 +153,7 @@ fn merge(items: &[SummaryTab], preview: &[PreviewTab]) -> Vec<SummaryTab> {
                     i
                 }
                 None => *own_tab.get_or_insert_with(|| {
-                    tabs.push(SummaryTab { position: tabs.len(), name: tab.name.clone(), ..SummaryTab::default() });
+                    tabs.push(SummaryTab { name: tab.name.clone(), ..SummaryTab::default() });
                     tabs.len() - 1
                 }),
             };
@@ -231,7 +231,10 @@ pub(crate) fn counts(status: Status, command: bool) -> (usize, usize) {
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 #[cfg_attr(test, derive(serde::Deserialize), serde(default))]
 pub(crate) struct SummaryTab {
-    pub position: usize,
+    /// The tab's Zellij position, known only from the peer's preview
+    /// (`merge`): items carry no position, so a tab from the items alone, or
+    /// one the preview does not list, has `None`.
+    pub position: Option<usize>,
     pub name: String,
     pub panes: Vec<SummaryPane>,
     /// A previewed tab's first terminal pane: where a click on a tab with no
@@ -303,7 +306,7 @@ pub(crate) struct BadgeEntry {
     pub collapsed: bool,
     pub tabs: Vec<SummaryTab>,
     /// The summary's [`animating`](SessionSummary::animating), folded or
-    /// not. Always false without peer trees (`session_tree` off, or a mini),
+    /// not. Always false without peer trees (`session_tree` off),
     /// so a peer's spin edge never repaints a rail that does not count it.
     pub animating: bool,
 }
@@ -707,7 +710,7 @@ mod tests {
     fn peer_with_tree(label: &str) -> SessionSummary {
         let json = serde_json::json!({
             "session_name": "alpha", "running": 1, "attention": 0,
-            "tabs": [{"position": 0, "name": "t", "panes": [
+            "tabs": [{"name": "t", "panes": [
                 {"pane_id": 3, "kind": "claude", "status": "running", "label": label},
                 {"pane_id": 4, "kind": "test", "status": "running", "label": "cargo test"}
             ]}]
@@ -1018,7 +1021,7 @@ mod tests {
         s
     }
 
-    fn tree(s: &Sessions) -> Vec<(usize, String, Vec<u32>)> {
+    fn tree(s: &Sessions) -> Vec<(Option<usize>, String, Vec<u32>)> {
         let entry = s.badge().into_iter().find(|e| e.name == "alpha").unwrap();
         entry
             .tabs
@@ -1035,7 +1038,7 @@ mod tests {
         assert!(s.preview_arrived("alpha", Some(preview(&[("idle", &[1]), ("t", &[3, 4, 5]), ("logs", &[])]))));
         assert_eq!(
             tree(&s),
-            [(0, "idle".into(), vec![1]), (1, "t".into(), vec![3, 4, 5]), (2, "logs".into(), vec![])],
+            [(Some(0), "idle".into(), vec![1]), (Some(1), "t".into(), vec![3, 4, 5]), (Some(2), "logs".into(), vec![])],
             "idle tabs come in, at their Zellij position, with every previewed pane"
         );
         let entry = s.badge().into_iter().find(|e| e.name == "alpha").unwrap();
@@ -1072,12 +1075,13 @@ mod tests {
             },
         ];
         let merged = merge(&items, &preview(&[("old", &[7]), ("shell", &[2])]));
-        let shape: Vec<(usize, &str, usize)> =
+        let shape: Vec<(Option<usize>, &str, usize)> =
             merged.iter().map(|t| (t.position, t.name.as_str(), t.panes.len())).collect();
         assert_eq!(
             shape,
-            [(0, "renamed", 1), (1, "shell", 2), (2, "new", 1)],
-            "by id the push renames its tab; by name it joins one, after its previewed pane; else a tab of its own goes last"
+            [(Some(0), "renamed", 1), (Some(1), "shell", 2), (None, "new", 1)],
+            "by id the push renames its tab; by name it joins one, after its previewed pane; else a tab of its own \
+             goes last, with no Zellij position known"
         );
     }
 
@@ -1211,7 +1215,7 @@ mod tests {
         s.update_global(vec![peer_with_tree("one")]);
         s.set_expanded("alpha", true, 2);
         assert!(!s.preview_arrived("alpha", Some(preview(&[("idle", &[1])]))), "never asked since it came back");
-        assert_eq!(tree(&s), [(0, "t".to_string(), vec![3, 4])]);
+        assert_eq!(tree(&s), [(None, "t".to_string(), vec![3, 4])], "the items alone know no tab position");
     }
 
     #[test]

@@ -1269,13 +1269,17 @@ fn session_tree_on_the_config_pipe_asks_for_the_peers_autocompact_false_expands(
     assert!(rt.render(100, 80).contains("review-pane"));
 }
 
+/// ICH-752: the mini draws the peers' tab lines, so it keeps their trees,
+/// and a peer's edge repaints it.
 #[test]
-fn a_mini_keeps_no_peer_tree_so_its_edges_never_repaint_it() {
+fn a_mini_keeps_the_peer_trees_it_draws() {
     let mut mini =
         runtime_with_config(config::Config { session_tree: true, autocompact: false, mini: true, ..config() });
     mini.load(mini.config.clone());
     mini.global_attention_changed(vec![fresh(ZETA)]);
-    assert!(mini.sessions.badge().iter().all(|e| e.tabs.is_empty() && !e.collapsed), "no tree in the render key");
+    let badge = mini.sessions.badge();
+    let zeta = badge.iter().find(|e| e.name == "zeta").expect("zeta in the badge");
+    assert!(!zeta.collapsed && zeta.tabs.len() == 1, "the tree is in the render key: {zeta:?}");
 }
 
 #[test]
@@ -1309,15 +1313,73 @@ fn with_autocompact_off_a_fresh_rail_shows_and_asks_for_the_peer_it_came_from() 
     assert_eq!(preview_requests(&rt.tabs_changed(vec![tab(0, "team", true)])), ["zeta"], "its tab shows");
 }
 
+/// ICH-752: a mini on screen asks for its expanded peers' previews like the
+/// full rail, on the expand and on its reveal; a collapsed one does not.
 #[test]
-fn a_mini_rail_never_asks_for_previews() {
+fn a_mini_on_screen_asks_for_previews_like_the_full_rail() {
     let mut mini = tree_rail();
     mini.config.mini = true;
     mini.render(100, 80);
     let expand = crate::control::Verb::session_fold("zeta", true, 1);
-    assert!(preview_requests(&mini.control_pipe(&expand)).is_empty(), "a mini draws no peer tree");
+    assert_eq!(preview_requests(&mini.control_pipe(&expand)), ["zeta"], "the expand");
+    mini.session_preview("zeta", zeta_preview(&[("api", &[7])]));
     mini.visibility_changed(false);
-    assert!(preview_requests(&mini.visibility_changed(true)).is_empty(), "nor on its reveal");
+    assert_eq!(preview_requests(&mini.visibility_changed(true)), ["zeta"], "its reveal");
+
+    let mut collapsed = tree_rail();
+    collapsed.config.mini = true;
+    (collapsed.collapsed, collapsed.hidden) = (true, true);
+    assert!(preview_requests(&collapsed.control_pipe(&expand)).is_empty(), "a collapsed mini does not ask");
+}
+
+/// ICH-752: after a toggle only the rail left on screen asks. A manifest
+/// that lags behind the toggle shows the mini and its full rail both
+/// expanded: the mini waits for the next manifest, and asks then only if it
+/// is the one on screen.
+#[test]
+fn after_a_toggle_only_the_rail_left_on_screen_asks_for_previews() {
+    let tree = config::Config { session_tree: true, autocompact: false, mini: true, ..config() };
+    let mut loaded = runtime_with_config(tree.clone());
+    loaded.load(tree);
+    let mut mini = loaded.granted();
+    let manifest = |mini: &mut PluginRuntime, own: bool, full: bool| {
+        mini.pair_changed(mini_row(own, full));
+        preview_requests(&mini.tabs_changed(vec![tab(0, "team", true)]))
+    };
+    assert!(manifest(&mut mini, true, false).is_empty(), "settled collapsed beside the full rail");
+    mini.global_attention_changed(vec![fresh(ZETA)]);
+
+    // Full rail → mini.
+    mini.control_pipe("sidebar-toggle");
+    assert!(manifest(&mut mini, false, false).is_empty(), "the full rail is still up");
+    assert_eq!(manifest(&mut mini, false, true), ["zeta"], "the full rail went down: the mini asks");
+
+    // Mini → full rail.
+    mini.session_preview("zeta", zeta_preview(&[("api", &[7])]));
+    mini.control_pipe("sidebar-toggle");
+    assert!(manifest(&mut mini, false, false).is_empty(), "a manifest older than the mini's collapse");
+    assert!(manifest(&mut mini, true, false).is_empty(), "the mini is down");
+
+    // Full rail → mini again, the tab hidden in between: the reveal asks, and
+    // settles the request held back, so a later manifest asks nothing.
+    mini.control_pipe("sidebar-toggle");
+    assert!(manifest(&mut mini, false, false).is_empty(), "held back");
+    mini.visibility_changed(false);
+    assert_eq!(manifest(&mut mini, false, true), ["zeta"], "the reveal asks");
+    mini.session_preview("zeta", zeta_preview(&[("api", &[7])]));
+    assert!(manifest(&mut mini, false, true).is_empty(), "nothing is owed after the reveal");
+
+    // The same through `Visible(true)`, the pair learned with no manifest
+    // (`session_pair_changed`).
+    mini.control_pipe("sidebar-toggle");
+    manifest(&mut mini, true, false);
+    mini.control_pipe("sidebar-toggle");
+    assert!(manifest(&mut mini, false, false).is_empty(), "held back again");
+    mini.visibility_changed(false);
+    mini.pair_changed(mini_row(false, true));
+    assert_eq!(preview_requests(&mini.visibility_changed(true)), ["zeta"], "the reveal asks");
+    mini.session_preview("zeta", zeta_preview(&[("api", &[7])]));
+    assert!(manifest(&mut mini, false, true).is_empty(), "nothing is owed after that reveal either");
 }
 
 #[test]
@@ -2063,6 +2125,16 @@ fn a_steady_peer_pane_never_arms_the_timer() {
     }
 }
 
+/// ICH-752: the mini draws a peer's tab line, spinner and all, so the
+/// spinner arms its timer like the full rail's tree line does.
+#[test]
+fn a_mini_arms_the_timer_for_the_peer_spinner_it_draws() {
+    let mut rt = rail_with_working_peer("claude", crate::clock::now_epoch_s());
+    rt.config.mini = true;
+    assert!(!paint(&mut rt, 100).is_empty(), "the paint arms");
+    assert!(rt.timer_chain.armed().is_some());
+}
+
 #[test]
 fn a_peer_spinner_the_rail_does_not_show_never_arms_the_timer() {
     let now = crate::clock::now_epoch_s();
@@ -2082,10 +2154,6 @@ fn a_peer_spinner_the_rail_does_not_show_never_arms_the_timer() {
     rt.config.density = Density::Cards;
     rt.sessions.set_expanded("zeta", false, 2);
     unarmed(&mut rt, 100, "a collapsed peer");
-
-    let mut rt = rail_with_working_peer("claude", now);
-    rt.config.mini = true;
-    unarmed(&mut rt, 100, "a mini rail");
 
     // A fresh rail in a background tab: no manifest placed it on a screen.
     let mut rt = runtime_with_granted_permission();
@@ -2300,7 +2368,7 @@ fn a_peer_heartbeat_the_rail_does_not_show_never_arms_the_timer() {
 /// peer's animating edge never repaints it (`Sessions::badge`).
 #[test]
 fn a_rail_without_peer_trees_keeps_the_peer_flag_out_of_its_badge() {
-    for (session_tree, mini) in [(false, false), (true, true)] {
+    for (session_tree, mini) in [(false, false), (false, true)] {
         let mut rt = runtime_with_granted_permission();
         rt.config.session_tree = session_tree;
         rt.config.mini = mini;

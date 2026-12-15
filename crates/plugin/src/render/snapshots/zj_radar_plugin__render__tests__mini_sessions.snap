@@ -1,0 +1,15 @@
+---
+source: crates/plugin/src/render/tests.rs
+expression: "grid(&render(&rows, &mini_tree_opts(3, 12)), 3)"
+---
+ »
+alp
+ 2○
+ 5◆
+───
+wor
+ 1○
+ 2⠋
+ 3○
+───
+ze◆

@@ -203,8 +203,8 @@ impl PeerSession {
     /// `MAX_PANES_PER_TAB`. `animating` takes every item too: a counted
     /// Running pane (so not a shell command) of a kind that is not steady.
     /// `pane_kinds` takes every item as well.
-    /// Tab positions are ordinals, not Zellij positions: peer clicks focus a
-    /// pane by id instead (`render_peer_children`).
+    /// Items carry no tab position, so no tab has one (`SummaryTab::position`):
+    /// peer clicks focus a pane by id instead (`render_peer_children`).
     pub(crate) fn summary(self) -> SessionSummary {
         use crate::payload::sanitize;
         let (mut running, mut attention, mut animating) = (0, 0, false);
@@ -229,11 +229,7 @@ impl PeerSession {
             let i = match tabs.iter().position(|(id, _)| *id == item.tab_id) {
                 Some(i) => i,
                 None if tabs.len() < MAX_TABS => {
-                    let tab = SummaryTab {
-                        position: tabs.len(),
-                        name: sanitize(&item.tab_name, MAX_LABEL_CHARS),
-                        ..SummaryTab::default()
-                    };
+                    let tab = SummaryTab { name: sanitize(&item.tab_name, MAX_LABEL_CHARS), ..SummaryTab::default() };
                     tabs.push((item.tab_id, tab));
                     tabs.len() - 1
                 }
