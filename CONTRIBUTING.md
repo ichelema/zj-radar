@@ -28,7 +28,7 @@ the plugin.
   `get_focused_pane_info` per verb that reaches a visible rail
   (`PluginRuntime::client_tab`); for an expanded session-tree peer, one
   async `get_session_preview` per expand, reveal, or unexplained push
-  (`Effect::RequestSessionPreview`).
+  (`Effect::RequestSessionPreview`), by the visible rail, full or mini.
   Polling melted the predecessor ([postmortem](docs/smart-tabs-postmortem.md));
   a PR that reintroduces it will not be accepted.
 - **Rail lockstep.** The emitted ANSI and the click-target map stay in 1:1

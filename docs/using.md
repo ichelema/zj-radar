@@ -152,7 +152,18 @@ the remote directory's name.
 - **Click `«`** at the right of the header to shrink every tab's rail to the
   5-column mini rail, which shows each tab's number and status glyph. **Click
   `»`** at the top of the mini rail to bring the full rail back. Click a tab
-  row in the mini rail to switch to that tab. The `«` shows only when the
+  row in the mini rail to switch to that tab. With `session_tree true` and
+  another session open, the mini rail also lists the sessions in the full
+  rail's order: each name cut to the rail's width, and under an expanded
+  session one row per tab. Click a session name to switch to it, and a tab row
+  of another session to land on that tab. A `?` stands in for a tab number
+  zj-radar does not know yet, and a number can stay stale after a tab of
+  that session closes or moves, until the mini rail shows again. A collapsed
+  session ends its name in `◆` (or the running glyph) while it needs you (or
+  works). The mini rail has no `▸` / `▾`: it follows what you expand or
+  collapse in the full rail. Your own
+  tabs come first: when they do not all fit, the mini rail shows only them.
+  The `«` shows only when the
   layout carries the mini rail
   ([`install.md`](install.md#add-the-sidebar-to-a-layout)). Two Zellij 0.46
   limits apply to it: a session saved in mini mode does not resurrect, and a

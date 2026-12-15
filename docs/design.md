@@ -30,8 +30,9 @@ session tree:
   `cmd.v1` verb that reaches a visible rail (§5, *Command verbs*).
 - `Effect::RequestSessionPreview`: one async `get_session_preview` for an
   expanded peer, per expand, reveal, or push its cached tab list cannot
-  explain; never from the timer or a hidden rail, one in flight per peer
-  (§9, *Peer previews*).
+  explain; never from the timer or a hidden rail, one in flight per peer.
+  The full rail and the mini rail ask alike, whichever is on screen (§9,
+  *Peer previews*).
 
 The predecessor polled every pane on every output event and melted a
 many-agent session; the postmortem has the numbers.
@@ -862,7 +863,8 @@ reaches the render without its tree, so the render cannot derive it. The
 rule's `Line` then carries `PeerSpin::Eased`, and the timer path above keeps
 Fast armed while a paint shows it: never Frame, since the beat moves one
 column per tick. Cards density has no rule, so there is no beat: only a
-peer's tree lines on screen arm the timer. A mini draws no header.
+peer's tree lines on screen arm the timer. A mini draws no header; its peer
+tab lines arm like tree lines.
 
 "On screen" is Zellij's word, and `Visible` is per pane, not per client. A
 tab one client left while another still views it stays visible to the first
@@ -934,7 +936,8 @@ check runs as it lands: one more request if the items still disagree. After a
 failed answer only an expand or a reveal asks again.
 
 `Sessions::badge()` merges an expanded peer's cached list with its items:
-every previewed tab in Zellij's order, `position` its Zellij position. Items
+every previewed tab in Zellij's order, `position` its Zellij position (a tab
+only the items know has none: they carry no position). Items
 land in a tab by pane id (that tab takes the item's newer name), else by a
 tab name no other previewed tab shares; the rest of each item tab (a tab
 newer than the list) gets a tab of its own after the previewed ones, even
@@ -957,6 +960,36 @@ place. A tab opened, closed, renamed or moved without such an item (an
 all-idle tab, or a tab closed together with its items) shows at the next
 request (an expand, a reveal, or a push the list cannot explain); until then
 a closed tab still lists as idle.
+
+**Mini rail (ICH-752).** With `session_tree` on and two sessions or more,
+the mini rail shows them under `»` in the badge order: the peers sorting
+before the current session, the current one heading the local tab lines,
+then the peers after it, one `section_rule` between two. A title is the
+name cut to the width, with no `…`: the current one in the active tab's
+spine color and click-inert, a peer in `idle_text` switching to it like its
+full rail heading, bold when the cycle picks it. An expanded peer lists one
+`NN ●` line per tab: the glyph of its most severe pane, spinning like the
+full rail's tab line, and the tab's Zellij position, or `?` when only the
+items know the tab (no preview yet, a failed one, or a tab the preview does
+not list). A position goes stale like the tree (above): a tab closed or
+moved in the peer shows at the next request. The mini has no `▸`/`▾`: it
+follows the fold the full rail's clicks and the `session-expand` /
+`session-collapse` verbs broadcast, so a mini instance loaded after a click,
+or before its grant, starts from the default fold. The current session's
+fold does not apply: the local tabs always show. A peer title ends in the
+glyph of its counts (`◆` with attention, else the running glyph) while a
+counted line of that peer is off the mini: folded, or cut.
+
+The local tabs come first: `»` and the local tab lines plan on the whole
+height as without the tree (`plan_overflow`). The sessions come in only
+when every local tab is on the mini (no `+N`) and every title and rule fits
+in the rows left, so a taller mini never takes them away; else the mini
+keeps its plain face. The peer tab lines take the rest, split like the full
+rail's trees: earlier peers first, the live lines of later peers held back
+first, idle tabs out first. Narrower than 3 columns, the plain face too.
+The mini asks for previews like the full rail, whichever of the two is on
+screen; a mini whose full rail a manifest still shows expanded (a manifest
+lagging a toggle) holds its request until the next manifest.
 
 **Why not `SessionUpdate`.** At the pinned Zellij rev, `SessionUpdate`'s peer
 list is refreshed only on request: a plugin calling the blocking
