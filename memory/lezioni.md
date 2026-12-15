@@ -11,6 +11,13 @@ sono in [zellij.md](zellij.md).
   striscia. Una riga che ne sostituisce un'altra va detta a `plan_layout`, altrimenti il piano perde una riga (finding
   MEDIUM della review). `open_section` mette una riga vuota al posto di una linea che cade sull'ultima riga del rail,
   perché `render_rail` taglia dal fondo. Con il tree, nella finestra di ICH-525 `room` conta slot di 2 righe.
+- Linee tra i tab (ICH-749): `render_body` le paga per ultime, con le righe (`spare`) che restano dopo card,
+  striscia, footer e alberi dei peer; le quote dei peer si calcolano prima del disegno (`peer_lines`, lo stesso ciclo
+  `later_live` di prima). Una riga decorativa nuova va pagata così, mai nel budget di `plan_layout`: le card
+  pianificano senza contare il footer, quindi solo `child_budget` meno le righe dei peer dice cosa è libero. Una
+  linea in `compact` costa una riga oltre il footer; in `comfortable`/`cards` prende il gap tra due card. Con la
+  priorità stretta la monotonia vale solo a parità di contenuto: una riga in più che fa uscire i tab idle dalla
+  striscia va a loro (finding #1 della review).
 - Spinner dei peer (ICH-691): solo il disegno sa se una riga animata di un peer resta a schermo, perché il taglio
   dipende dalle altezze delle card. La riga porta `PeerSpin` (`Still`, `Eased`, `Full`), il frame lo riassume in
   `RenderedRail::peer_spin`, e `PluginRuntime::peer_spin` lo legge solo con `paints()` e `placed`.
@@ -84,6 +91,12 @@ sono in [zellij.md](zellij.md).
 
 ## Test ed e2e
 
+- `tab_separator` nei test (ICH-749): i fixture esistenti (`ro()`, `config()` dei test runtime,
+  `make_state_with_tabs`, `click_mapping_compact_no_gaps`) fissano `false`, così la suite vecchia prova l'output
+  invariato; un test sul rail di default accende la chiave. `body_line_count` e `natural_height` contano senza la
+  chiave, perché l'altezza naturale resti un punto fisso; `docs/rail-reference.md` segue il default `true`. Con
+  `Hues::default()` la linea tra i tab ha lo stesso SGR della linea tra le sessioni: per distinguerle serve una
+  palette truecolor (`tab_line_palette` in `render/tests.rs`).
 - Timer nei test runtime (ICH-691): la config condivisa fissa `spinner_fps: 1`. Il percorso di default (frame) si
   copre solo con `rt.config.spinner_fps = 4` e `fire(&mut rt, FRAME_S)`. Una rivelazione emette anche
   `RequestSessionPreview`: asserisci l'assenza di `SetTimeout`, non una lista di effetti vuota.
@@ -146,6 +159,8 @@ sono in [zellij.md](zellij.md).
 
 ## Strumenti e sessione
 
+- `.gitignore` esclude `/.claude/`: le skill del progetto (`zellij`, `verify`) stanno solo nel checkout principale
+  e non entrano nelle PR (scelta dell'utente del 2026-12-15 per `verify`).
 - `gh repo view` in questo clone risolve `marktoda/zj-radar`. Lo script `workflow-metrics` di `5_remove-worktree` usa
   `gh repo view` e ignora `GH_REPO`: con le PR #29 e #31 ha registrato `repo: marktoda/zj-radar`. Prima del primo
   lancio esegui `( cd <repo> && gh repo set-default ichelema/zj-radar )`, poi `gh repo set-default --unset`. Un
@@ -238,4 +253,11 @@ sono in [zellij.md](zellij.md).
   parte dalla voce vicina alla corrente nella direzione del verbo, con il giro; con la corrente non nota `next` parte
   dalla prima voce e `prev` dall'ultima. Una selezione sparita riparte allo stesso modo. Supera la regola del
   2026-11-17 «il primo tap ignora la direzione». Solo `docs/design.md` §9 descrive il punto di partenza.
+- ICH-749 (scelte dell'utente del 2026-12-15): linea `─` a tutta larghezza tra due tab, locali e nell'albero di un
+  peer espanso, chiave `tab_separator` (default `true`), colore `Hues::tab_rule` (base del testo verso lo sfondo con
+  fattore 0.70; `Role::Muted` senza RGB), andato in merge senza cambi. Le linee cedono per prime: tutte o nessuna
+  per sezione, prima le card locali e poi i peer in ordine di disegno, stop alla prima sezione che non entra
+  (priorità stretta; scartato «prima che entra»). Nel criterio 6 il «corpo» sono le righe sotto l'header meno
+  quelle del footer. Scartate la sottolineatura (SGR 58), la linea rientrata nei peer, «le linee cedono solo alle
+  righe vive» e «le linee restano sempre». Il mini rail non ha linee.
 - Lingua di Linear, PR e commit: regola 2 di [regole.md](regole.md).

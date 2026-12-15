@@ -83,6 +83,9 @@ env -u HISTFILE just test-e2e  # dal vivo, circa 60 s; base: 36/36 dopo ICH-701
   frame, non con un valore fisso. Un agente finto come pane `command="bash"` con `agent.sh <ctl>` (`tail -n0 -F` più
   un `printf` OSC 7501 per riga) tiene il primo piano costante. `session_tree` si accende dal vivo con
   `zellij -s <s> pipe --name zj_radar.config.v1 -- '{"session_tree":true}'`.
+- La ricetta della verifica dal vivo di `2_work-verify` (HOME, cache e socket isolati, tmux `-L zjv`, permessi
+  pre-concessi, pipe e colori) è nella skill `.claude/skills/verify/SKILL.md` del checkout principale, fuori da git
+  (provata il 2026-12-15).
 - Ricetta dell'ambiente dal vivo (le cartelle dello scratchpad delle sessioni vecchie non esistono più): una cartella
   con `run.sh <sessione>` e `layout.kdl` (tab «uno» e «due»), il wasm copiato in `radar.wasm` dopo la build, i permessi
   pre-concessi in `cache/zellij/permissions.kdl` (compreso `ReadPaneContents`), e

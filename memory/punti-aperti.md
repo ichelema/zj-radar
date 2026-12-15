@@ -5,6 +5,11 @@ si chiude, rimuovi la sua voce. Una issue nuova parte solo con la conferma dell'
 
 ## Seguiti delle issue
 
+- **ICH-749**: test suggeriti dalla review e non scritti: lo stop alla prima sezione che non entra (peer sopra con
+  albero tagliato), la precedenza delle card locali sul peer con `spare` per una sola sezione, la striscia `+N idle`
+  con almeno due card e la linea, il passaggio dalla striscia a tutti i tab. Colore provato dal vivo solo con il
+  tema di default (linea `72;72;72`, linea tra le sessioni `123;123;123`): non con un tema chiaro né senza RGB, né
+  dove `rail_bg` è lontano da `text_background`. L'e2e non controlla la linea.
 - **ICH-702**: l'e2e non controlla il colore della riga corrente del badge (solo i test host e la prova dal vivo del
   2026-12-12). Lo stato Error del tab attivo non si vede dal vivo, perché Zellij segna subito come visto l'errore di un
   pane a schermo: lo coprono solo i test host. La corrente compressa (`▸`) con il tab Pending è provata solo dal
