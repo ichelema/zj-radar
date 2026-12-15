@@ -5401,18 +5401,29 @@ fn mini_with_the_tree_off_or_one_session_is_todays_face() {
 fn mini_titles_take_the_spine_color_and_the_cycle_bold() {
     let mut rows = rows_of(&[Status::Pending]);
     rows[0].active = true;
-    let opts = mini_tree_opts(3, 20);
+    // A truecolor theme: a title painted with `Role::ansi()` instead of
+    // `opts.hues` would not match (memory/lezioni.md, ICH-702 review).
+    let opts = RenderOpts { hues: Rc::new(truecolor_palette().hues()), ..mini_tree_opts(3, 20) };
+    let spine = opts.hues.sgr(spine_role(Status::Pending));
+    let accent = opts.hues.sgr(Role::Accent);
+    assert!(spine != spine_role(Status::Pending).ansi() && accent != Role::Accent.ansi(), "setup: theme hues");
     let line = |opts: &RenderOpts, text: &str| {
         let ansi = render(&rows, opts);
         ansi.lines().find(|l| strip_sgr(l) == text).map(str::to_string).unwrap_or_else(|| panic!("{text:?}: {ansi:?}"))
     };
-    assert!(line(&opts, "wor").contains(opts.hues.sgr(spine_role(Status::Pending))));
-    let mut badge = mini_badge();
-    badge[2].selected = true;
-    let selected = RenderOpts { badge, ..opts.clone() };
-    let zeta = line(&selected, &format!("ze{}", Status::Pending.glyph_for(GlyphSet::Plain)));
-    assert!(zeta.contains(selected.hues.sgr(Role::Accent)), "{zeta:?}");
-    assert_ne!(zeta, line(&opts, &format!("ze{}", Status::Pending.glyph_for(GlyphSet::Plain))), "bold");
+    let selected = |i: usize| {
+        let mut badge = mini_badge();
+        badge[i].selected = true;
+        RenderOpts { badge, ..opts.clone() }
+    };
+    let work = line(&opts, "wor");
+    assert!(work.contains(spine), "{work:?}");
+    let work_selected = line(&selected(1), "wor");
+    assert!(work_selected.contains(spine) && work_selected != work, "bold, same color: {work_selected:?}");
+    let ze = format!("ze{}", Status::Pending.glyph_for(GlyphSet::Plain));
+    let zeta = line(&selected(2), &ze);
+    assert!(zeta.contains(accent), "{zeta:?}");
+    assert_ne!(zeta, line(&opts, &ze), "bold");
 }
 
 // ── Full header `«` (ICH-494) ──
