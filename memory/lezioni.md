@@ -255,7 +255,7 @@ sono in [zellij.md](zellij.md).
   2026-11-17 «il primo tap ignora la direzione». Solo `docs/design.md` §9 descrive il punto di partenza.
 - ICH-749 (scelte dell'utente del 2026-12-15): linea `─` a tutta larghezza tra due tab, locali e nell'albero di un
   peer espanso, chiave `tab_separator` (default `true`), colore `Hues::tab_rule` (base del testo verso lo sfondo con
-  fattore 0.85 dal 2026-12-15, su richiesta dell'utente al posto di 0.70; `Role::Muted` senza RGB), andato in merge
+  fattore 0.90 dal 2026-12-15, su richiesta dell'utente al posto di 0.70; `Role::Muted` senza RGB), andato in merge
   senza cambi. Le linee cedono per prime: tutte o nessuna
   per sezione, prima le card locali e poi i peer in ordine di disegno, stop alla prima sezione che non entra
   (priorità stretta; scartato «prima che entra»). Nel criterio 6 il «corpo» sono le righe sotto l'header meno
