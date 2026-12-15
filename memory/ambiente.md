@@ -85,13 +85,13 @@ Progetto, macchine, produzione, Zellij installato, GitHub, CI, Linear e Hindsigh
   da chezmoi (repository pubblico `ichelema/dotfiles`): cambia la sorgente (`chezmoi source-path <target>`), poi
   `chezmoi apply <target>` dei soli target, poi commit e push dei dotfiles. Non copiare solo sulla destinazione.
 - Il grant in `~/.cache/zellij/permissions.kdl` è legato al path del wasm.
-- Build in produzione al 2026-12-15: release di `main` `8c2ea89` (linea tra i tab con `TAB_RULE_BLEND` 0.90; wasm
-  `ac5beaf3…`, CLI `87a77e03…` che incorpora quel wasm), compilata e applicata sulla VPS (dotfiles `b034630`). Il
+- Build in produzione al 2026-12-15: release di `main` `3c47344` (ICH-752, il mini rail con le sessioni; wasm
+  `0d86d48b…`, CLI `04beb0d6…` che incorpora quel wasm), compilata e applicata sulla VPS (dotfiles `279a3a1`). Il
   wasm release si chiama `target/wasm32-wasip1/release/zj_radar.wasm`. L'altra macchina la riceve con
   `chezmoi git -- pull --ff-only` e `chezmoi apply` dei due target (wasm, CLI). Backup delle build precedenti sulla
   VPS: `4508978` in `~/.claude/tmp/zj-radar-bak-20261215-2712e28/`, `2712e28` in
-  `~/.claude/tmp/zj-radar-bak-20261215-2712e28-blend085/`. Le sessioni Zellij aperte usano il plugin
-  vecchio fino al riavvio.
+  `~/.claude/tmp/zj-radar-bak-20261215-2712e28-blend085/`, `8c2ea89` in `~/.claude/tmp/zj-radar-bak-20261215-8c2ea89/`.
+  Le sessioni Zellij aperte usano il plugin vecchio fino al riavvio.
 - Il repository dei dotfiles ha `pull.rebase=true`: con un file modificato da un'altra sessione,
   `chezmoi git -- pull --ff-only` fallisce («Eseguine il commit o lo stash») anche se il remoto non tocca quel file.
   Usa `chezmoi git -- fetch` e `chezmoi git -- merge --ff-only @{u}`, che lascia intatto il file, e committa solo i
