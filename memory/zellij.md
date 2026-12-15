@@ -71,6 +71,13 @@ il plugin e per le prove. Controlla un fatto sul sorgente prima di basarci un fi
 - `Event::Visible` vale per plugin id, non per client: resta vero finché un client qualsiasi mostra il tab
   (`sync_plugin_visibility` in `zellij-server/src/screen.rs`). Il rail di un client che ha lasciato il tab non riceve
   `Visible(false)` se un altro client lo guarda ancora (ICH-691).
+- Posizione dei tab di un peer (sorgente di `dist`, analisi di ICH-752, non provata dal vivo):
+  - Gli item di `GlobalAttentionUpdate` portano `tab_id` (stabile negli spostamenti, riusabile dopo una chiusura)
+    ma non la posizione. Zellij li ordina per stato e `since_ms`, non per tab.
+  - `SessionPreview` elenca i tab in ordine di posizione, senza id né posizione esplicita.
+  - Chiudere un tab senza item, spostare un tab o aprirne uno (va sempre in fondo) non manda push ai peer: la push
+    parte solo se cambia `SessionAttention`.
+  - Ogni server rilegge i peer ogni 5 s (`PEER_SCAN_INTERVAL`), ma una push uguale alla precedente non riparte.
 - Le push verso i peer hanno un debounce di 150 ms (`PEER_PUSH_DEBOUNCE`, `zellij-server/src/attention/peers.rs`). Il
   `since_ms` di un pane di un peer è `record.updated_ms`: si sposta a ogni aggiornamento del record, non è l'inizio
   del lavoro (ICH-691).

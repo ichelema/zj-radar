@@ -5,6 +5,18 @@ si chiude, rimuovi la sua voce. Una issue nuova parte solo con la conferma dell'
 
 ## Seguiti delle issue
 
+- **ICH-752** (scelta dell'utente del 2026-12-15: niente issue per ora). Il numero del tab di un peer nel mini viene
+  solo dall'anteprima. Due seguiti restano possibili.
+  - (B) Dopo un'anteprima fallita, una nuova richiesta alla push successiva, al massimo 2 tentativi. Allarga la
+    quarta eccezione push-driven: regola 1, 6 file di documentazione.
+  - (C) Patch al fork Zellij perché ogni item porti la posizione del suo tab (`AttentionItem.tab_position`), oppure
+    la push porti la lista ordinata dei tab. Va proposta upstream e serve un bump di `zellij-tile` (oggi
+    `=0.46.0`). È l'unica strada al numero sempre giusto: oggi chiudere o spostare un tab senza agenti nel peer non
+    manda push, e il numero resta vecchio fino al reveal successivo. Verificato sul sorgente di `dist` da due
+    analisi indipendenti.
+
+  Non provati dal vivo: il mini con le sessioni in una Zellij reale (l'e2e non lo copre) e il toggle con un manifest
+  in ritardo (`previews_owed`), coperto solo dai test host.
 - **ICH-749**: test suggeriti dalla review e non scritti: lo stop alla prima sezione che non entra (peer sopra con
   albero tagliato), la precedenza delle card locali sul peer con `spare` per una sola sezione, la striscia `+N idle`
   con almeno due card e la linea, il passaggio dalla striscia a tutti i tab. Colore provato dal vivo solo con il

@@ -55,7 +55,18 @@ sono in [zellij.md](zellij.md).
 - Fold dei peer (ICH-655): `Sessions::is_expanded` è l'unica regola del fold e la usano sia `badge()` sia
   `preview_requests`. Un peer espanso senza click deve chiedere la sua anteprima: ogni punto che cambia il fold di
   default (`autocompact`, `session_tree` acceso via `config.v1`, primo manifest) chiede le anteprime come un reveal.
-  Un mini non tiene gli alberi dei peer.
+  Dal 2026-12-15 (ICH-752) anche il mini tiene gli alberi dei peer e chiede le anteprime.
+- Mini con le sessioni (ICH-752).
+  - `render_mini` pianifica i tab locali come prima. Poi `mini_sessions` aggiunge titoli e linee solo senza `+N` e
+    solo se entrano tutti; altrimenti, o sotto 3 colonne (`MINI_TREE_MIN_COLS`), resta la faccia di prima.
+  - Le righe dei peer si dividono le righe con la regola `later_live` di `render_body`. `peer_tab_face` e
+    `peer_tab_target` sono condivisi con `render_peer_children`.
+  - `SummaryTab::position` è `Option`: è `Some` solo dall'anteprima (`merge`), mentre gli item non portano la
+    posizione del tab.
+  - Runtime: un mini il cui rail grande il manifest mostra ancora espanso (manifest in ritardo dopo un toggle) non
+    chiede, e accende `previews_owed`. Il manifest successivo chiede come un reveal. Una richiesta `Reveal` che passa
+    i controlli salda il debito in `ask_previews`, da qualunque percorso arrivi: il `||` in `manifest_reveals` da solo
+    lasciava il debito acceso (finding #1 della review).
 - `Sessions::badge()` gira a ogni evento (dentro `current_render_key`): `merge` è un percorso caldo, niente lavoro
   O(n²) lì.
 - Un repaint parte da `RadarChange.render`; la `RenderKey` può solo scartare un frame identico. Un input nuovo che
@@ -97,6 +108,11 @@ sono in [zellij.md](zellij.md).
   chiave, perché l'altezza naturale resti un punto fisso; `docs/rail-reference.md` segue il default `true`. Con
   `Hues::default()` la linea tra i tab ha lo stesso SGR della linea tra le sessioni: per distinguerle serve una
   palette truecolor (`tab_line_palette` in `render/tests.rs`).
+- Fixture dei peer nei test runtime (ICH-752): i JSON `ZETA` e `working_zeta` scrivono `"position":0`, che
+  deserializza `Some(0)`. In produzione gli item danno `None`: per provare il `?` del mini usa un fixture senza
+  `position`, o passa da `PeerSession::summary`.
+- Colori nei test del mini (review di ICH-752): `mini_tree_opts` deriva da `ro()` con `Hues::default()`. Per fissare un
+  colore dal tema serve `truecolor_palette().hues()`, come per ICH-702.
 - Timer nei test runtime (ICH-691): la config condivisa fissa `spinner_fps: 1`. Il percorso di default (frame) si
   copre solo con `rt.config.spinner_fps = 4` e `fire(&mut rt, FRAME_S)`. Una rivelazione emette anche
   `RequestSessionPreview`: asserisci l'assenza di `SetTimeout`, non una lista di effetti vuota.
@@ -261,4 +277,17 @@ sono in [zellij.md](zellij.md).
   (priorità stretta; scartato «prima che entra»). Nel criterio 6 il «corpo» sono le righe sotto l'header meno
   quelle del footer. Scartate la sottolineatura (SGR 58), la linea rientrata nei peer, «le linee cedono solo alle
   righe vive» e «le linee restano sempre». Il mini rail non ha linee.
+- ICH-752 (scelte dell'utente del 2026-12-15).
+  - Variante «albero»: titolo di ogni sessione e una riga `NN ●` per tab dei peer.
+  - Titolo tagliato netto, senza `…`.
+  - Il mini visibile chiede le anteprime come il rail grande.
+  - Prima i tab locali: le sessioni entrano solo senza `+N` e solo se titoli e linee entrano tutti.
+  - Il glifo sul titolo di un peer compare quando una sua riga contata non è nel mini (compresso, tagliato, oltre i
+    limiti dell'albero). Accendono il glifo solo gli stati contati: un tab Done tagliato non lo accende.
+  - Senza posizione vera il numero è `?`. Scartati il numero ordinale e «niente righe».
+  - Il mini ignora il fold della sessione corrente.
+  - Il numero vecchio dopo una chiusura o uno spostamento di tab nel peer è un limite accettato (seguiti B e C in
+    [punti-aperti.md](punti-aperti.md)).
+- Merge con `test-macos` senza runner (ICH-691, ICH-752): quando GitHub non assegna il runner macOS («not acquired by
+  Runner») e gli altri job sono verdi, l'utente fa il merge lo stesso.
 - Lingua di Linear, PR e commit: regola 2 di [regole.md](regole.md).
