@@ -28,6 +28,8 @@ il plugin e per le prove. Controlla un fatto sul sorgente prima di basarci un fi
 
 - La risposta «y» vale solo per il pane dove la dai. Un plugin in attesa del permesso trattiene eventi e pipe CLI.
   `WriteToPaneId` scarta l'input verso un pane che chiede permessi. `reload_plugin_with_id` lascia il prompt disegnato.
+- `zellij action start-or-reload-plugin radar` non ricarica il rail del layout: Zellij 0.47.0 apre un pane `radar`
+  nuovo nel tab corrente (provato il 2026-12-15; chiudilo con `zellij action close-pane -p plugin_<id>`).
 - `permissions.kdl` viene riscritto a ogni grant in modo non atomico (`File::create` più `write!`): richieste
   concorrenti possono leggerlo vuoto (ICH-522). Zellij lo riscrive con un ordine diverso dei permessi.
 - Le pipe arrivano anche a un plugin che non ha chiesto permessi; quelle verso un plugin in caricamento vengono
