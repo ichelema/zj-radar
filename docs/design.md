@@ -789,7 +789,7 @@ full-width `─` in the border's `Role::Muted`, splits two consecutive sessions;
 it replaces the last card's gap when a peer follows the cards. The rules are
 reserved out of the body budget like the headings, and the overflow window that
 keeps the current heading on the rail counts two rows (heading and rule) per
-heading above it. Peer rows are the lowest-priority lines on the rail:
+heading above it. Peer rows are the lowest-priority content lines on the rail:
 they get only the height left after the planned cards and the bottom region
 (the footer), so a large peer can never fold a local
 tab or push the footer off. The live lines of later peers are held back
@@ -797,6 +797,23 @@ before an earlier peer takes its share (`peer_live_lines`). Under a cut, a
 peer tree drops its idle lines first, from the last: idle pane lines, then
 the lines of all-idle tabs, so a pane waiting on the user stays
 (`render_peer_children`).
+
+**Tab lines (`tab_separator`, on by default).** A `tab_rule` line, a
+full-width `─` in `Hues::tab_rule` (the theme's text base blended toward its
+background by 0.70, past `Role::Muted`'s 0.45; `Role::Muted` itself without
+truecolor), splits two consecutive tabs of the local cards and of an
+expanded peer's tree. The lines are the last thing `render_body` budgets:
+the cards, the idle strip, the footer and the peer trees plan exactly as
+with the option off, and the lines take only the rows all of that leaves
+over. The local cards come first, then each peer tree in drawing order; each
+section gets all its lines or none, and the first section that does not fit
+stops the rest, so a taller rail never takes a line away. Between two cards
+with a gap the line takes the gap's row and costs nothing (`cards`,
+`comfortable`); in `compact` each line costs a row. A peer tree takes lines
+only when shown whole. The lines carry no target, so lockstep holds. One
+consequence of all or none: in `compact` one row less of height can drop
+every local line at once, moving the cards under them up. The mini rail
+draws no tab lines.
 
 **Peer rows: color and spinner.** A pane row that is not Idle is painted
 like a local pane line (`emit_pane_line`): the glyph in the status hue and

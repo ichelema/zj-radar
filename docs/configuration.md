@@ -30,7 +30,7 @@ the field as it was, so a typo never resets a setting.
 
 | Key | Values | Default | Effect |
 |-----|--------|---------|--------|
-| `density` | `cards` · `comfortable` · `compact` | `cards` | Tinted card bands / blank separators / flush rail. |
+| `density` | `cards` · `comfortable` · `compact` | `cards` | Tinted card bands / blank separators / flush rail. With `tab_separator true` the line between two tabs takes the blank row in `cards` and `comfortable`, and a row of its own in `compact`. |
 | `naming` | `off` · `managed` · `force` | `managed` | Auto-name tabs from the project's git remote, else the pane's directory or title ([order](using.md#anatomy)). `managed` never overwrites a name you set by hand; `force` does. See note 1. |
 | `header` | `true` · `false` | `true` | Show the ` RADAR` header and tab count. |
 | `glyphs` | `plain` · `nerd` | `plain` | Status glyph set. `nerd` needs a Nerd Font. |
@@ -40,6 +40,7 @@ the field as it was, so a typo never resets a setting.
 | `task_lines` | `lines` · `count` · `off` | `lines` | How an agent's background tasks show: a `┊` line per task, only a `+N` count on the agent's row, or nothing. See [`using.md`](using.md). |
 | `session_tree` | `true` · `false` | `false` | Draw peer sessions' tab trees on this rail, each session line with a `▸`/`▾` button that expands or collapses it (off keeps one line per session). See [`using.md`](using.md#cross-session-badge). |
 | `autocompact` | `true` · `false` | `true` | With `session_tree true`, other sessions start collapsed (`▸`) and yours expanded. `false` starts every session expanded, including the one you just switched away from; a click on `▾` (or `session-collapse`) still collapses one. No effect with `session_tree false`. |
+| `tab_separator` | `true` · `false` | `true` | Draw a full-width `─` line between two tabs, a step darker than the line between two sessions: between your own tabs, and between the tabs of an expanded session with `session_tree true`. The lines take only rows nothing else needs: when the rail is short they go first, all of a section's lines or none, so no tab, pane, idle strip or footer line ever gives way to them. See [`using.md`](using.md). |
 | `border` | `right` · `left` · `none` | `right` | Draw a one-column `│` separator on that edge of the rail, full height. Zellij cannot frame one side of a pane, so the rail draws it in its own last (or first) column and lays out its content one column narrower. Use `left` when the sidebar sits on the right of the tab. A pane under 4 columns draws no border. |
 | `mini` | `true` · `false` | `false` | This pane is the 5-column mini rail. Set it on the mini rail's layout pane, not on the alias: `pane size=5 borderless=true { plugin location="radar" { mini true } }`. Read once at load; `config.v1` cannot change it. See note 3. |
 
