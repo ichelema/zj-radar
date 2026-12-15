@@ -197,6 +197,10 @@ pub struct RenderOpts {
     /// peer with its read-only tab/agent tree. Off (the default) keeps the
     /// compact badge block above the cards.
     pub session_tree: bool,
+    /// `tab_separator` config: a `tab_rule` line between two tabs of the
+    /// local cards and of an expanded peer's tree, paid only from rows no
+    /// content needs (`render_body`). Off renders exactly as before the line.
+    pub tab_separator: bool,
     /// The Zellij input mode the footer shows flush right on the tally line
     /// (`footer_tally`). `None` draws no label: `show_mode` is off, or no
     /// `ModeUpdate` has arrived yet.
@@ -1894,7 +1898,11 @@ fn peer_face(pane: &SummaryPane, opts: &RenderOpts) -> (Status, char, PeerSpin) 
 /// Connectors are judged on what is SHOWN: when `budget` cuts the tree, the
 /// last visible tab/pane takes `└`, so a clipped tree never ends on a
 /// dangling `├`.
-fn render_peer_children(entry: &BadgeEntry, budget: usize, opts: &RenderOpts) -> Vec<Line> {
+///
+/// With `rules`, a `tab_rule` line goes before every tab line but the first.
+/// The rules are on top of `budget`: `render_body` grants them only to a
+/// tree shown whole, out of rows no content needs.
+fn render_peer_children(entry: &BadgeEntry, budget: usize, rules: bool, opts: &RenderOpts) -> Vec<Line> {
     let width = opts.width;
     let idle = tc_fg(opts.theme.idle_text);
     let dim_strong = tc_fg(opts.theme.dim_strong);
@@ -1933,7 +1941,7 @@ fn render_peer_children(entry: &BadgeEntry, budget: usize, opts: &RenderOpts) ->
     shown
         .iter()
         .enumerate()
-        .map(|(i, &(t, pane))| {
+        .flat_map(|(i, &(t, pane))| {
             let tab = &entry.tabs[t];
             // A pane id (a tab line takes its first pane's, or its previewed
             // first pane's) focuses that pane in the peer; only without one
@@ -2002,9 +2010,16 @@ fn render_peer_children(entry: &BadgeEntry, budget: usize, opts: &RenderOpts) ->
             };
             // A line too narrow for its glyph draws no spinner to tick for.
             let spin = if text.contains(glyph) { spin } else { PeerSpin::Still };
-            Line::new(text, Some(target), LineBg::Rail).with_spin(spin)
+            let rule = (rules && i > 0 && pane.is_none()).then(|| tab_rule(opts));
+            rule.into_iter().chain(std::iter::once(Line::new(text, Some(target), LineBg::Rail).with_spin(spin)))
         })
         .collect()
+}
+
+/// The lines of a peer's tree shown whole: one per tab, one per listed pane
+/// (`render_peer_children` before any cut).
+fn peer_tree_lines(entry: &BadgeEntry) -> usize {
+    entry.tabs.iter().map(|tab| 1 + tab.panes.len()).sum()
 }
 
 /// Produce the idle-strip line as a raw (unpainted) `Line` value.
@@ -2163,7 +2178,56 @@ fn render_body(rows: &[TabRow], opts: &RenderOpts) -> Vec<Line> {
     let cards_lines = plan.iter().map(|&(_, b)| b).sum::<usize>() + spacing.gap * plan.len()
         - usize::from(drop_last_gap)
         + usize::from(strip_folded > 0);
-    let mut child_budget = body_budget.saturating_sub(cards_lines + footer_len(opts));
+    let child_budget = body_budget.saturating_sub(cards_lines + footer_len(opts));
+    // Each peer's share of `child_budget`, in drawing order (the peers above
+    // the current session, then the ones after it): earlier peers fill
+    // first, and every kept heading renders. The live lines of the later
+    // peers are held back first, so an earlier peer's idle lines never take
+    // the room a later peer's waiting pane needs. A tree cut to `budget`
+    // shows exactly `budget` lines (`render_peer_children`).
+    let peers: Vec<&BadgeEntry> = peers_above.iter().chain(&peer_headings).map(|&(_, e)| e).collect();
+    let mut later_live: usize = peers.iter().map(|e| peer_live_lines(e)).sum();
+    let mut spare = child_budget;
+    let peer_lines: Vec<usize> = peers
+        .iter()
+        .map(|e| {
+            let own_live = peer_live_lines(e);
+            later_live -= own_live;
+            let budget = spare.saturating_sub(later_live).max(own_live.min(spare));
+            let lines = peer_tree_lines(e).min(budget);
+            spare -= lines;
+            lines
+        })
+        .collect();
+    // The tab lines come last, out of `spare`: the rows every content line
+    // (cards, idle strip, footer, peer trees) leaves over. The local cards
+    // first, then each peer tree in drawing order, every section all or
+    // none, stopping at the first section that does not fit, so with the
+    // same content shown a taller rail never takes a line away (a row more
+    // that unfolds idle tabs out of the strip goes to them, not to the
+    // lines). Between two cards with a gap the line
+    // takes the gap's row and costs nothing; a peer tree takes lines only
+    // when shown whole.
+    let mut fits = opts.tab_separator;
+    let mut grant = |tabs: usize, cost: usize| {
+        if tabs < 2 || !fits {
+            return false;
+        }
+        fits = cost <= spare;
+        if fits {
+            spare -= cost;
+        }
+        fits
+    };
+    let local_rules = grant(plan.len(), if spacing.gap > 0 { 0 } else { plan.len().saturating_sub(1) });
+    let peer_rules: Vec<bool> = peers
+        .iter()
+        .zip(&peer_lines)
+        .map(|(e, &lines)| {
+            let whole = lines == peer_tree_lines(e);
+            grant(e.tabs.len(), if whole { e.tabs.len().saturating_sub(1) } else { usize::MAX })
+        })
+        .collect();
     let overflow = plan.len() < card_rows.len();
     // Drives the header-rule heartbeat — a plain `any()`, not a
     // count, so it's a distinct question from `footer_tally`'s "how many are
@@ -2190,18 +2254,12 @@ fn render_body(rows: &[TabRow], opts: &RenderOpts) -> Vec<Line> {
         flat.push(paint_if_cards(line, cards, width, &rail));
     }
 
-    // Peer sessions (in badge order: by name), each heading followed by as
-    // much of its tab tree as the leftover `child_budget` allows — earlier
-    // peers fill first, and every kept heading renders. The live lines of
-    // the later peers are held back first, so an earlier peer's idle lines
-    // never take the room a later peer's waiting pane needs.
-    let mut later_live: usize = peers_above.iter().chain(&peer_headings).map(|&(_, e)| peer_live_lines(e)).sum();
+    // Peer sessions (in badge order: by name), each heading followed by its
+    // share of the tab tree and, when granted, its tab lines (above).
+    let mut shares = peer_lines.into_iter().zip(peer_rules);
     let mut peer_block = |(heading, entry): (Line, &BadgeEntry)| {
-        let own_live = peer_live_lines(entry);
-        later_live -= own_live;
-        let budget = child_budget.saturating_sub(later_live).max(own_live.min(child_budget));
-        let children = render_peer_children(entry, budget, opts);
-        child_budget -= children.len();
+        let (budget, rules) = shares.next().unwrap_or_default();
+        let children = render_peer_children(entry, budget, rules, opts);
         std::iter::once(heading)
             .chain(children)
             .map(|line| paint_if_cards(line, cards, width, &rail))
@@ -2295,8 +2353,15 @@ fn render_body(rows: &[TabRow], opts: &RenderOpts) -> Vec<Line> {
             flat.push(finalize(line));
         }
 
-        // gap external separation (dark panel base in Cards).
-        let gaps = if drop_last_gap && n + 1 == plan.len() { 0 } else { spacing.gap };
+        // gap external separation (dark panel base in Cards). Between two
+        // cards the tab line takes the gap's row, or a row of its own when
+        // there is no gap (`local_rules` paid for it).
+        let last = n + 1 == plan.len();
+        let mut gaps = if drop_last_gap && last { 0 } else { spacing.gap };
+        if local_rules && !last {
+            flat.push(paint_if_cards(tab_rule(opts), cards, width, &rail));
+            gaps = gaps.saturating_sub(1);
+        }
         for _ in 0..gaps {
             flat.push(gap.clone());
         }
@@ -2327,9 +2392,14 @@ fn render_body(rows: &[TabRow], opts: &RenderOpts) -> Vec<Line> {
 /// preserve pre-footer scenario heights: passing a merely-large height (the
 /// old "enough to fit" sentinel) would now land in the bottom region's
 /// unbounded-filler branch.
+///
+/// Counted without `tab_separator`: a tab line that costs a row of its own
+/// needs rows past the footer's, so at the content-only height the rail
+/// draws none and the count stays a fixed point (lines in place of gaps
+/// cost nothing, so they draw there too).
 #[cfg(test)]
 pub(crate) fn body_line_count(rows: &[TabRow], opts: &RenderOpts) -> usize {
-    render_body(rows, opts).len()
+    render_body(rows, &RenderOpts { tab_separator: false, ..opts.clone() }).len()
 }
 
 /// One filler line: blank, rail-based, click-inert: the bottom region's pad.
@@ -2341,6 +2411,12 @@ fn bottom_filler() -> Line {
 /// border's muted gray, click-inert.
 fn section_rule(opts: &RenderOpts) -> Line {
     Line::new(format!("{}\n", Seg::new(opts.hues.sgr(Role::Muted), "─".repeat(opts.width))), None, LineBg::Rail)
+}
+
+/// The line between two tabs (`tab_separator`): a full-width `─` a step
+/// darker than `section_rule` (`Hues::tab_rule`), click-inert.
+fn tab_rule(opts: &RenderOpts) -> Line {
+    Line::new(format!("{}\n", Seg::new(opts.hues.tab_rule(), "─".repeat(opts.width))), None, LineBg::Rail)
 }
 
 /// The footer's top rule: a full-width ghost-colored `─` line.

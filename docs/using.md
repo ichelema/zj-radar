@@ -113,8 +113,19 @@ current Zellij mode (`NORMAL`, `LOCKED`, …) flush right.
 
 **Densities.** `cards` (the default) paints each tab as a tinted band using
 your theme's colors; `comfortable` separates tabs with a blank line;
-`compact` is flush. Card tints need a truecolor terminal, and so do the
+`compact` is flush. That is the look with `tab_separator false`: by default
+a line separates two tabs in every density (*Tab lines*, below). Card tints need a truecolor terminal, and so do the
 status colors of a truecolor theme.
+
+**Tab lines.** With [`tab_separator true`](configuration.md#options), the
+default, a dark full-width `─` line separates two tabs, a step darker than
+the line between two sessions. In `cards` and `comfortable` it takes the
+blank row between the two tabs; in `compact` it takes a row of its own. The
+expanded sessions of `session_tree true` draw it between their tabs too. The
+lines only use rows nothing else needs: on a short rail they go before any
+tab, pane, idle strip or footer line, and a section (your tabs, or one
+expanded session) shows all its lines or none. Without truecolor theme
+colors the line has the same gray as the line between two sessions.
 
 **Colors.** The rail takes every color from your active Zellij theme: the
 status colors from its error, success, and emphasis colors, the card tints

@@ -728,11 +728,13 @@ mod tests {
     fn make_state_with_tabs(tab_specs: &[(usize, &str, bool)]) -> State {
         // tab_specs: (position, name, active)
         // Uses Compact density so existing click-mapping tests (which hard-code
-        // line numbers assuming no gap lines) continue to pass unchanged.
+        // line numbers assuming no gap lines) continue to pass unchanged; the
+        // same goes for the tab lines (`tab_separator`), off here.
         let tabs = tab_specs.iter().map(|&(pos, name, active)| tab(pos, name, active)).collect();
         let mut state = State::default();
         state.runtime.tabs_changed(tabs);
-        state.runtime.config = config::Config { density: config::Density::Compact, ..config::Config::default() };
+        state.runtime.config =
+            config::Config { density: config::Density::Compact, tab_separator: false, ..config::Config::default() };
         state
     }
 
@@ -1130,13 +1132,29 @@ mod tests {
         // Lines: 0,1 header | 2 tab0 | 3 tab1
         let mut state = make_state_with_tabs(&[(0, "a", false), (1, "b", false)]);
         state.runtime.last_render_height = 100;
-        state.runtime.config = config::Config { density: config::Density::Compact, ..config::Config::default() };
+        state.runtime.config =
+            config::Config { density: config::Density::Compact, tab_separator: false, ..config::Config::default() };
 
         assert_eq!(state.tab_position_at_line(0), None);
         assert_eq!(state.tab_position_at_line(1), None);
         assert_eq!(state.tab_position_at_line(2), Some(0));
         assert_eq!(state.tab_position_at_line(3), Some(1));
         assert_eq!(state.tab_position_at_line(4), None);
+    }
+
+    #[test]
+    fn click_mapping_compact_tab_line_maps_to_none() {
+        // The default `tab_separator` with rows to spare: the line between the
+        // two tabs is its own row, click-inert, and the second tab moves down.
+        // Lines: 0,1 header | 2 tab0 | 3 tab line | 4 tab1
+        let mut state = make_state_with_tabs(&[(0, "a", false), (1, "b", false)]);
+        state.runtime.last_render_height = 100;
+        state.runtime.config = config::Config { density: config::Density::Compact, ..config::Config::default() };
+
+        assert_eq!(state.tab_position_at_line(2), Some(0));
+        assert_eq!(state.tab_position_at_line(3), None, "the tab line maps to None");
+        assert_eq!(state.tab_position_at_line(4), Some(1));
+        assert_eq!(state.tab_position_at_line(5), None);
     }
 
     #[test]

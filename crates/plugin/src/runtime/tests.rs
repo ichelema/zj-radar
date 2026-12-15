@@ -9,9 +9,17 @@ use std::collections::{HashMap, HashSet};
 
 /// The shared test config pins `spinner_fps` to 1: the cadence/timer-chain
 /// suite is about the 1 Hz chain (`Cadence::Fast`), so sub-second frames are
-/// opted into only by the frame tests (`frame_*`) that exercise them.
+/// opted into only by the frame tests (`frame_*`) that exercise them. It also
+/// pins `tab_separator` off: the suite predates the tab line and hard-codes
+/// rows, and the tab-line tests opt in.
 fn config() -> config::Config {
-    config::Config { naming: NamingMode::Off, density: Density::Compact, spinner_fps: 1, ..config::Config::default() }
+    config::Config {
+        naming: NamingMode::Off,
+        density: Density::Compact,
+        spinner_fps: 1,
+        tab_separator: false,
+        ..config::Config::default()
+    }
 }
 
 fn runtime_with_config(config: config::Config) -> PluginRuntime {
@@ -388,6 +396,24 @@ fn config_pipe_accepts_json_scalars() {
     assert_eq!(runtime.config.density, Density::Compact);
     assert_eq!(runtime.config.glyphs, GlyphSet::Nerd);
     assert!(!runtime.config.header);
+}
+
+#[test]
+fn config_pipe_turns_the_tab_line_on_and_off() {
+    // Two one-line tabs in compact with rows to spare: the tab line takes
+    // row 3, click-inert; the pipe turns it off and tab 1 moves up to row 3.
+    let mut runtime = granted_runtime();
+    runtime.config.tab_separator = true;
+    runtime.tabs_changed(vec![tab(0, "a", false), tab(1, "b", false)]);
+    runtime.render(100, 80);
+    assert!(runtime.mouse_click(3, 0).effects.is_empty(), "row 3 is the tab line");
+    assert_eq!(runtime.mouse_click(4, 0).effects, vec![Effect::SwitchTab { position: 1 }]);
+
+    let outcome = runtime.config_pipe(r#"{"tab_separator":false}"#);
+    assert!(outcome.render);
+    assert!(!runtime.config.tab_separator);
+    runtime.render(100, 80);
+    assert_eq!(runtime.mouse_click(3, 0).effects, vec![Effect::SwitchTab { position: 1 }]);
 }
 
 #[test]

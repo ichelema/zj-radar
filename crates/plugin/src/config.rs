@@ -146,6 +146,10 @@ pub struct Config {
     /// With `session_tree` on, start every peer collapsed (`▸`) until a fold
     /// says otherwise. Off, every session without a fold starts expanded.
     pub autocompact: bool,
+    /// Draw a dark full-width `─` line between two tabs, local and inside an
+    /// expanded peer's tree (`render::tab_rule`). The lines take only rows
+    /// no content needs.
+    pub tab_separator: bool,
     /// Show the current Zellij input mode flush right on the footer tally
     /// line (`render::footer_tally`). Opt-in: off renders and repaints
     /// exactly as if the mode were unknown, and a mode change costs nothing.
@@ -179,6 +183,7 @@ impl Default for Config {
             task_lines: TaskLines::default(),
             session_tree: false,
             autocompact: true,
+            tab_separator: true,
             show_mode: false,
             spinner_fps: DEFAULT_SPINNER_FPS,
             border: Border::default(),
@@ -261,6 +266,7 @@ config_fields! {
     header:              "header"              => parse_bool,
     session_tree:        "session_tree"        => parse_bool,
     autocompact:         "autocompact"         => parse_bool,
+    tab_separator:       "tab_separator"       => parse_bool,
     show_mode:           "show_mode"           => parse_bool,
     spinner_fps:         "spinner_fps"         => parse_fps,
 }
@@ -568,6 +574,18 @@ mod tests {
         let mut c = Config::default();
         c.apply_overrides(&map(&[("autocompact", "false")]));
         assert!(!c.autocompact);
+    }
+
+    #[test]
+    fn tab_separator_defaults_on_and_garbage_keeps_the_live_value() {
+        assert!(Config::default().tab_separator);
+        assert!(!Config::from_map(&map(&[("tab_separator", "false")])).tab_separator);
+        assert!(Config::from_map(&map(&[("tab_separator", "garbage")])).tab_separator);
+        let mut c = Config::default();
+        c.apply_overrides(&map(&[("tab_separator", "false")]));
+        assert!(!c.tab_separator, "the live override turns it off");
+        c.apply_overrides(&map(&[("tab_separator", "garbage")]));
+        assert!(!c.tab_separator, "garbage keeps the live value");
     }
 
     #[test]

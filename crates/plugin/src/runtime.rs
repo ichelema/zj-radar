@@ -1594,6 +1594,7 @@ impl PluginRuntime {
             badge: self.sessions.badge(),
             task_lines: self.config.task_lines,
             session_tree: self.config.session_tree,
+            tab_separator: self.config.tab_separator,
             mode: self.shown_mode(),
             mini: self.config.mini,
             sidebar_toggle: !self.config.mini && self.sibling.is_some(),

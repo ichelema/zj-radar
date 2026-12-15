@@ -492,6 +492,8 @@ fn build(input: &str) -> (Vec<TabRow>, RenderOpts) {
         badge: vec![],
         task_lines: crate::config::TaskLines::default(),
         session_tree: false,
+        // The product default: the reference shows the rail users get.
+        tab_separator: true,
         mode,
         mini,
         sidebar_toggle,
