@@ -113,7 +113,7 @@ const IDLE_TEXT_BLEND: f32 = 0.45;
 /// How far the line between two tabs (`Hues::tab_rule`) recedes from the
 /// theme's text base toward its background: past `Muted`, so it reads as a
 /// quieter line than the one between two sessions, on dark and light themes.
-const TAB_RULE_BLEND: f32 = 0.70;
+const TAB_RULE_BLEND: f32 = 0.85;
 
 /// Minimum channel-sum distance between a theme palette's text base and its
 /// background for the pair to stand in for the terminal's bg/fg. Below this
@@ -487,8 +487,8 @@ mod tests {
         assert_eq!(hues.sgr(Role::Accent), "\x1b[38;2;180;120;240m");
         // Muted recedes like `idle_text`: blend((200,200,200), (20,20,20), 0.45) = 119.
         assert_eq!(hues.sgr(Role::Muted), "\x1b[38;2;119;119;119m");
-        // The tab line recedes further: blend((200,200,200), (20,20,20), 0.70) = 74.
-        assert_eq!(hues.tab_rule(), "\x1b[38;2;74;74;74m");
+        // The tab line recedes further: blend((200,200,200), (20,20,20), 0.85) = 47.
+        assert_eq!(hues.tab_rule(), "\x1b[38;2;47;47;47m");
     }
 
     /// "Darker" means nearer the background on a light theme too: the tab

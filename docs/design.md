@@ -800,7 +800,7 @@ the lines of all-idle tabs, so a pane waiting on the user stays
 
 **Tab lines (`tab_separator`, on by default).** A `tab_rule` line, a
 full-width `─` in `Hues::tab_rule` (the theme's text base blended toward its
-background by 0.70, past `Role::Muted`'s 0.45; `Role::Muted` itself without
+background by 0.85, past `Role::Muted`'s 0.45; `Role::Muted` itself without
 truecolor), splits two consecutive tabs of the local cards and of an
 expanded peer's tree. The lines are the last thing `render_body` budgets:
 the cards, the idle strip, the footer and the peer trees plan exactly as
