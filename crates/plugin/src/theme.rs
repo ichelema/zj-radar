@@ -110,6 +110,11 @@ impl DerivedColors {
 /// How far `idle_text` (and the theme's `Muted` hue) recedes from fg toward bg.
 const IDLE_TEXT_BLEND: f32 = 0.45;
 
+/// How far the line between two tabs (`Hues::tab_rule`) recedes from the
+/// theme's text base toward its background: past `Muted`, so it reads as a
+/// quieter line than the one between two sessions, on dark and light themes.
+const TAB_RULE_BLEND: f32 = 0.70;
+
 /// Minimum channel-sum distance between a theme palette's text base and its
 /// background for the pair to stand in for the terminal's bg/fg. Below this
 /// the pair can't say which side is the background (say, near-white text on
@@ -213,11 +218,13 @@ impl ThemePalette {
     /// `Muted` blends base toward background by the `idle_text` factor when
     /// both are truecolor. Otherwise the blend has no RGB to work on, so it
     /// is `text_unselected.base` with the faint attribute (`2;38;5;N` or
-    /// `2;38;2;r;g;b`).
+    /// `2;38;2;r;g;b`). The tab line (`Hues::tab_rule`, not a status role)
+    /// blends the same pair further, by [`TAB_RULE_BLEND`], and falls back to
+    /// `Muted` the same way.
     pub fn hues(&self) -> Hues {
         let sgr = |c: ThemeColor| format!("\x1b[{}m", c.fg_params());
-        let muted = match (self.text_base.rgb(), self.text_background.rgb()) {
-            (Some(base), Some(bg)) => sgr(ThemeColor::Rgb(blend(base, bg, IDLE_TEXT_BLEND))),
+        let recede = |factor| match (self.text_base.rgb(), self.text_background.rgb()) {
+            (Some(base), Some(bg)) => sgr(ThemeColor::Rgb(blend(base, bg, factor))),
             _ => format!("\x1b[2;{}m", self.text_base.fg_params()),
         };
         Hues {
@@ -225,8 +232,9 @@ impl ThemePalette {
             attention: sgr(self.text_emphasis_0),
             working: sgr(self.error_emphasis_0),
             success: sgr(self.success_base),
-            muted,
+            muted: recede(IDLE_TEXT_BLEND),
             accent: sgr(self.success_emphasis_3),
+            tab_rule: recede(TAB_RULE_BLEND),
         }
     }
 
@@ -248,6 +256,7 @@ pub struct Hues {
     success: String,
     muted: String,
     accent: String,
+    tab_rule: String,
 }
 
 impl Hues {
@@ -261,6 +270,12 @@ impl Hues {
             Role::Accent => &self.accent,
         }
     }
+
+    /// The line between two tabs: `Muted` receded further toward the
+    /// background (`ThemePalette::hues`), or `Muted` itself without RGB.
+    pub fn tab_rule(&self) -> &str {
+        &self.tab_rule
+    }
 }
 
 impl Default for Hues {
@@ -273,6 +288,7 @@ impl Default for Hues {
             success: ansi(Role::Success),
             muted: ansi(Role::Muted),
             accent: ansi(Role::Accent),
+            tab_rule: ansi(Role::Muted),
         }
     }
 }
@@ -471,6 +487,25 @@ mod tests {
         assert_eq!(hues.sgr(Role::Accent), "\x1b[38;2;180;120;240m");
         // Muted recedes like `idle_text`: blend((200,200,200), (20,20,20), 0.45) = 119.
         assert_eq!(hues.sgr(Role::Muted), "\x1b[38;2;119;119;119m");
+        // The tab line recedes further: blend((200,200,200), (20,20,20), 0.70) = 74.
+        assert_eq!(hues.tab_rule(), "\x1b[38;2;74;74;74m");
+    }
+
+    /// "Darker" means nearer the background on a light theme too: the tab
+    /// line sits closer to the theme background than `Muted` does.
+    #[test]
+    fn tab_rule_sits_nearer_the_background_than_muted_on_dark_and_light_themes() {
+        let channel = |sgr: &str| -> i32 { sgr.trim_end_matches('m').rsplit(';').next().unwrap().parse().unwrap() };
+        for (base, bg) in [(200u8, 20u8), (40, 240)] {
+            let p = ThemePalette {
+                text_base: ThemeColor::Rgb((base, base, base)),
+                text_background: ThemeColor::Rgb((bg, bg, bg)),
+                ..rgb_palette()
+            };
+            let hues = p.hues();
+            let dist = |sgr: &str| (channel(sgr) - i32::from(bg)).abs();
+            assert!(dist(hues.tab_rule()) < dist(hues.sgr(Role::Muted)), "base {base} bg {bg}");
+        }
     }
 
     #[test]
@@ -492,6 +527,7 @@ mod tests {
         assert_eq!(hues.sgr(Role::Success), "\x1b[38;5;2m");
         assert_eq!(hues.sgr(Role::Accent), "\x1b[38;5;5m");
         assert_eq!(hues.sgr(Role::Muted), "\x1b[2;38;5;7m", "no RGB to blend: faint base");
+        assert_eq!(hues.tab_rule(), hues.sgr(Role::Muted), "no RGB to blend: the tab line is Muted");
         assert_eq!(p.surfaces(), None, "indexed colors carry no RGB to derive a panel from");
     }
 
@@ -508,6 +544,7 @@ mod tests {
         for role in [Role::Error, Role::Attention, Role::Working, Role::Success, Role::Muted, Role::Accent] {
             assert_eq!(hues.sgr(role), role.ansi(), "{role:?}");
         }
+        assert_eq!(hues.tab_rule(), Role::Muted.ansi());
     }
 
     #[test]

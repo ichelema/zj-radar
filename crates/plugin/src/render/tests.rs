@@ -148,6 +148,9 @@ fn ro(width: usize, now_tick: u64) -> RenderOpts {
         badge: vec![],
         task_lines: crate::config::TaskLines::default(),
         session_tree: false,
+        // Off, so the whole pre-existing suite pins that the option off
+        // renders exactly as before the tab line; tab-line tests opt in.
+        tab_separator: false,
         mode: None,
         mini: false,
         sidebar_toggle: false,
@@ -3949,7 +3952,7 @@ fn peer_session_tree_lists_tabs_and_agents_with_tab_targets() {
         }],
         focus_pane: None,
     }];
-    let lines = render_peer_children(&peer, usize::MAX, &ro(36, 18));
+    let lines = render_peer_children(&peer, usize::MAX, false, &ro(36, 18));
     assert_eq!(lines.len(), 2);
     assert!(lines[0].text.contains("└ ") && lines[0].text.contains("PR 8577"));
     assert!(lines[1].text.contains("└ ") && lines[1].text.contains("reviewing CI"));
@@ -3974,7 +3977,7 @@ fn peer_lines_with_pane_ids_focus_the_pane_not_a_tab() {
     };
     peer.tabs =
         vec![SummaryTab { position: 0, name: "t".into(), panes: vec![pane(9, "a"), pane(4, "b")], focus_pane: None }];
-    let targets: Vec<(Option<u32>, Option<usize>)> = render_peer_children(&peer, usize::MAX, &ro(36, 18))
+    let targets: Vec<(Option<u32>, Option<usize>)> = render_peer_children(&peer, usize::MAX, false, &ro(36, 18))
         .iter()
         .map(|l| l.target.as_ref().map(|t| (t.pane_id, t.session_tab_position())).unwrap())
         .collect();
@@ -4018,7 +4021,7 @@ fn peer_with_every_status() -> BadgeEntry {
 #[test]
 fn snapshot_peer_tree_colors() {
     let opts = RenderOpts { hues: Rc::new(truecolor_palette().hues()), ..ro(30, 0) };
-    let tree = RenderedRail::from_lines(render_peer_children(&peer_with_every_status(), usize::MAX, &opts));
+    let tree = RenderedRail::from_lines(render_peer_children(&peer_with_every_status(), usize::MAX, false, &opts));
     insta::assert_snapshot!("peer_tree_fg_map", fg_map(&tree.ansi, 30));
 }
 
@@ -4027,7 +4030,7 @@ fn snapshot_peer_tree_colors() {
 #[test]
 fn snapshot_peer_tree_idle_agent_and_idle_shell() {
     let peer = peer_with_panes(&[("claude", "idle", "bash agent"), ("other", "idle", "bash shell")]);
-    let tree = RenderedRail::from_lines(render_peer_children(&peer, usize::MAX, &ro(30, 0)));
+    let tree = RenderedRail::from_lines(render_peer_children(&peer, usize::MAX, false, &ro(30, 0)));
     insta::assert_snapshot!("peer_tree_idle_agent_and_idle_shell_grid", grid(&tree.ansi, 30));
 }
 
@@ -4039,7 +4042,7 @@ fn snapshot_peer_tree_idle_agent_and_idle_shell() {
 fn peer_lines_take_the_status_colors_of_local_pane_lines() {
     let peer = peer_with_every_status();
     let opts = ro(40, 0);
-    let text: Vec<String> = render_peer_children(&peer, usize::MAX, &opts).into_iter().map(|l| l.text).collect();
+    let text: Vec<String> = render_peer_children(&peer, usize::MAX, false, &opts).into_iter().map(|l| l.text).collect();
     let hue = |role| opts.hues.sgr(role);
     let glyph = |role, glyph: &str| Seg::bold(hue(role), glyph.to_string()).to_string();
     let dim = tc_fg(opts.theme.dim_strong);
@@ -4068,7 +4071,7 @@ fn colored_peer_lines_keep_the_grid_and_fit_any_width() {
     let peer = peer_with_panes(&[("claude", "running", "work on it"), ("claude", "pending", "ask")]);
     let mark = Kind::Claude.mark(GlyphSet::Plain);
     let grid = |width| -> Vec<String> {
-        render_peer_children(&peer, usize::MAX, &ro(width, 0)).iter().map(|l| strip_sgr(&l.text)).collect()
+        render_peer_children(&peer, usize::MAX, false, &ro(width, 0)).iter().map(|l| strip_sgr(&l.text)).collect()
     };
     assert_eq!(
         grid(30),
@@ -4118,7 +4121,7 @@ fn a_running_peer_pane_spins_unless_steady_and_eases_on_the_wall_clock() {
 #[test]
 fn a_peer_tab_line_spins_with_its_liveliest_running_pane() {
     let tab_line = |panes: &[(&str, &str, &str)]| {
-        let line = render_peer_children(&peer_with_panes(panes), usize::MAX, &ro(40, 2)).remove(0);
+        let line = render_peer_children(&peer_with_panes(panes), usize::MAX, false, &ro(40, 2)).remove(0);
         (strip_sgr(&line.text), line.spin)
     };
     let (server, agent) = (("server", "running", ""), ("claude", "running", ""));
@@ -4135,7 +4138,7 @@ fn a_peer_line_reports_its_spinner_only_while_the_glyph_fits() {
     let spinner = crate::status::working_spin(0);
     let mut cut = 0;
     for width in 0..14 {
-        for line in render_peer_children(&peer, usize::MAX, &ro(width, 0)) {
+        for line in render_peer_children(&peer, usize::MAX, false, &ro(width, 0)) {
             let drawn = line.text.contains(spinner);
             cut += usize::from(!drawn);
             assert_eq!(line.spin == PeerSpin::Full, drawn, "width {width}: {:?}", line.text);
@@ -4182,14 +4185,14 @@ fn clipped_peer_tree_ends_on_an_elbow() {
     // 2 tabs × 2 agents = 6 lines; a 4-line budget shows t0, a0.0, a0.1, t1.
     // The last shown tab and the last shown pane of each tab take `└`, even
     // though more exist past the cut.
-    let lines = render_peer_children(&peer_with_tree("p", 2, 2), 4, &ro(36, 0));
+    let lines = render_peer_children(&peer_with_tree("p", 2, 2), 4, false, &ro(36, 0));
     let text: Vec<String> = lines.iter().map(|l| super::test_util::grid(&l.text, 36)).collect();
     assert_eq!(text.len(), 4, "{text:?}");
     assert!(text[0].starts_with("  ├ ") && text[0].contains("t0"), "{text:?}");
     assert!(text[1].starts_with("    ├ ") && text[1].contains("a0.0"), "{text:?}");
     assert!(text[2].starts_with("    └ ") && text[2].contains("a0.1"), "{text:?}");
     assert!(text[3].starts_with("  └ ") && text[3].contains("t1"), "{text:?}");
-    assert!(render_peer_children(&peer_with_tree("p", 2, 2), 0, &ro(36, 0)).is_empty());
+    assert!(render_peer_children(&peer_with_tree("p", 2, 2), 0, false, &ro(36, 0)).is_empty());
 }
 
 #[test]
@@ -4207,7 +4210,7 @@ fn a_cut_peer_tree_drops_idle_preview_tabs_before_a_waiting_pane() {
     tabs.push(idle(7));
     peer.tabs = tabs;
     let text: Vec<String> =
-        render_peer_children(&peer, 4, &ro(36, 0)).iter().map(|l| super::test_util::grid(&l.text, 36)).collect();
+        render_peer_children(&peer, 4, false, &ro(36, 0)).iter().map(|l| super::test_util::grid(&l.text, 36)).collect();
     assert_eq!(text.len(), 4, "{text:?}");
     assert!(text[0].contains("idle0") && text[1].contains("idle1"), "the first idle tabs keep their place: {text:?}");
     assert!(text[2].starts_with("  └ ") && text[2].contains("t0"), "{text:?}");
@@ -4233,7 +4236,10 @@ fn a_cut_peer_tree_drops_idle_pane_lines_first() {
         SummaryTab { position: 1, name: "api".into(), panes: vec![pane("pending", "approve?")], ..Default::default() },
     ];
     let text = |budget| -> Vec<String> {
-        render_peer_children(&peer, budget, &ro(36, 0)).iter().map(|l| super::test_util::grid(&l.text, 36)).collect()
+        render_peer_children(&peer, budget, false, &ro(36, 0))
+            .iter()
+            .map(|l| super::test_util::grid(&l.text, 36))
+            .collect()
     };
     let cut = text(4);
     assert_eq!(cut.len(), 4, "{cut:?}");
@@ -5177,5 +5183,232 @@ fn header_without_toggle_is_unchanged() {
         assert!(!strip_sgr(&off.ansi).contains('«'));
         // Only the title line differs; everything below it is byte-identical.
         assert_eq!(off.ansi.split_once('\n').unwrap().1, on.ansi.split_once('\n').unwrap().1);
+    }
+}
+
+// ── Tab lines (`tab_separator`, ICH-749) ──
+
+/// `opts` with truecolor hues, so a tab line (`Hues::tab_rule`) is told apart
+/// from the session rule (`Role::Muted`) by its color alone.
+fn tab_line_palette(opts: RenderOpts) -> RenderOpts {
+    RenderOpts { hues: Rc::new(truecolor_palette().hues()), ..opts }
+}
+
+/// The row indexes of the tab lines in `rail`.
+fn tab_line_rows(rail: &RenderedRail, opts: &RenderOpts) -> Vec<usize> {
+    let seg = format!("{}{}", opts.hues.tab_rule(), "─".repeat(opts.width));
+    rail.ansi.split('\n').enumerate().filter(|(_, l)| l.contains(&seg)).map(|(i, _)| i).collect()
+}
+
+fn idle_tabs(n: u32) -> Vec<TabRow> {
+    (1..=n).map(|i| tab(i, format!("t{i}"), display(Status::Idle, 0, 0, None))).collect()
+}
+
+/// A peer expanded under the current session `work`, with `tabs` tabs of
+/// one pane each in `status`.
+fn badge_with_peer(tabs: usize, status: Status) -> Vec<BadgeEntry> {
+    let mut peer = peer_with_tree("zeta", tabs, 1);
+    for pane in peer.tabs.iter_mut().flat_map(|t| t.panes.iter_mut()) {
+        pane.status = status.as_wire().into();
+    }
+    vec![badge_entry("work", true, 0, 0, None, false), peer]
+}
+
+/// Criterion 6, first case: in compact, N one-line tabs and a body (the rows
+/// under the header less the footer's) of 2N-2 rows draw no line; 2N-1 rows
+/// draw all N-1.
+#[test]
+fn compact_tab_lines_need_a_row_each_past_the_footer() {
+    use crate::config::Density;
+    for n in 2..=5u32 {
+        let rows = idle_tabs(n);
+        let base = RenderOpts { tab_separator: true, ..ro_full(30, 0, Density::Compact, GlyphSet::Plain) };
+        let footer = footer_len(&base);
+        for (body, lines) in [(2 * n - 2, 0), (2 * n - 1, n - 1)] {
+            let opts = RenderOpts { height: 2 + body as usize + footer, ..base.clone() };
+            let rail = render_rail(&rows, &opts);
+            let text = grid(&rail.ansi, 30);
+            assert_eq!(tab_line_rows(&rail, &opts).len(), lines as usize, "n={n} body={body}:\n{text}");
+            for i in 1..=n {
+                assert!(text.contains(&format!(" t{i}")), "n={n} body={body}: tab {i} shows:\n{text}");
+            }
+            assert!(!text.contains("idle ▾"), "n={n} body={body}: no idle strip:\n{text}");
+            assert!(text.contains("alt-[n] jump"), "n={n} body={body}: the whole footer stays:\n{text}");
+        }
+    }
+}
+
+/// Criterion 6, second case: a peer with two tabs, each with a waiting pane,
+/// and 4 rows for its tree shows its 4 content rows and no line; with 5 rows
+/// the line comes.
+#[test]
+fn a_peer_tree_takes_its_tab_line_only_with_a_row_past_its_content() {
+    use crate::config::Density;
+    let rows = idle_tabs(1);
+    let base = RenderOpts {
+        badge: badge_with_peer(2, Status::Pending),
+        session_tree: true,
+        ..tab_line_palette(ro_full(30, 0, Density::Compact, GlyphSet::Plain))
+    };
+    let peer_rows = |rail: &RenderedRail| {
+        rail.targets.iter().filter(|t| t.as_ref().is_some_and(|t| t.session.as_deref() == Some("zeta"))).count()
+    };
+    // The lowest height where the heading and all 4 tree rows show.
+    let h = (1..60)
+        .find(|&height| peer_rows(&render_rail(&rows, &RenderOpts { height, ..base.clone() })) == 5)
+        .expect("the whole tree fits at some height");
+    for (height, lines) in [(h, 0), (h + 1, 1)] {
+        let opts = RenderOpts { height, tab_separator: true, ..base.clone() };
+        let rail = render_rail(&rows, &opts);
+        let text = grid(&rail.ansi, 30);
+        assert_eq!(peer_rows(&rail), 5, "height {height}: heading + 4 tree rows:\n{text}");
+        assert_eq!(tab_line_rows(&rail, &opts).len(), lines, "height {height}:\n{text}");
+    }
+}
+
+/// Criteria 5–7 at every height: a tab line never costs a content row (the
+/// footer included), sits between two rows of one section with a row under
+/// it, is click-inert, and a section has all its lines or none.
+#[test]
+fn tab_lines_give_way_to_every_content_row_at_every_height() {
+    use crate::config::Density;
+    let mut above = peer_with_tree("alpha", 3, 1);
+    above.tabs[1].panes[0].status = Status::Idle.as_wire().into();
+    let mut below = peer_with_tree("zeta", 2, 2);
+    below.tabs[0].panes[1].status = Status::Pending.as_wire().into();
+    let badge = vec![above, badge_entry("work", true, 0, 0, None, false), below];
+    let local = scenario_canonical();
+    // (density, section) pairs that drew their lines at some height, so the
+    // checks below are not vacuous.
+    let mut drew = std::collections::BTreeSet::new();
+    let content = |rail: &RenderedRail, lines: &[usize]| -> Vec<(String, Option<RailTarget>)> {
+        let text: Vec<&str> = rail.ansi.split('\n').collect();
+        (0..rail.line_count())
+            .filter(|i| !lines.contains(i) && !strip_sgr(text[*i]).trim().is_empty())
+            .map(|i| (strip_sgr(text[i]), rail.targets[i].clone()))
+            .collect()
+    };
+    for density in [Density::Compact, Density::Comfortable, Density::Cards] {
+        for tree in [false, true] {
+            for rows in [&local[..2], &local[..]] {
+                for height in 1..=48 {
+                    let off = RenderOpts {
+                        height,
+                        badge: badge.clone(),
+                        session_tree: tree,
+                        ..tab_line_palette(ro_full(32, 0, density, GlyphSet::Plain))
+                    };
+                    let on = RenderOpts { tab_separator: true, ..off.clone() };
+                    let (a, b) = (render_rail(rows, &off), render_rail(rows, &on));
+                    let case = format!("{density:?} tree={tree} tabs={} height={height}", rows.len());
+                    let shown = grid(&b.ansi, 32);
+                    assert!(b.line_count() <= height, "{case}: fits:\n{shown}");
+                    assert_eq!(b.line_count(), b.targets.len(), "{case}: lockstep");
+                    let lines = tab_line_rows(&b, &on);
+                    assert_eq!(content(&a, &[]), content(&b, &lines), "{case}: same content rows:\n{shown}");
+                    let session = |i: usize| b.targets[i].as_ref().map(|t| t.session.clone());
+                    for &r in &lines {
+                        assert!(b.targets[r].is_none() && b.hotspots[r].is_none(), "{case}: row {r} click-inert");
+                        assert!(r > 0 && r + 1 < b.line_count(), "{case}: row {r} inside the rail:\n{shown}");
+                        assert!(
+                            session(r - 1).is_some() && session(r - 1) == session(r + 1),
+                            "{case}: row {r} between two rows of one section:\n{shown}"
+                        );
+                    }
+                    // All or none, per section: the local cards (tab
+                    // positions, session-less targets) and each peer tree
+                    // (its `├`/`└` tab rows).
+                    let text: Vec<String> = b.ansi.split('\n').map(strip_sgr).collect();
+                    let local_tabs = (0..b.line_count())
+                        .filter(|&i| {
+                            let local = |i: usize| b.targets[i].as_ref().filter(|t| t.session.is_none());
+                            local(i).is_some()
+                                && (i == 0 || local(i - 1).map(|t| t.tab_position) != local(i).map(|t| t.tab_position))
+                        })
+                        .count();
+                    let sections = [None, Some("alpha"), Some("zeta")];
+                    for name in sections {
+                        let in_section = |i: usize| session(i) == Some(name.map(String::from));
+                        let tabs = match name {
+                            None => local_tabs,
+                            Some(_) => (0..b.line_count())
+                                .filter(|&i| {
+                                    in_section(i) && (text[i].starts_with("  ├") || text[i].starts_with("  └"))
+                                })
+                                .count(),
+                        };
+                        let drawn = lines.iter().filter(|&&r| in_section(r + 1)).count();
+                        if drawn > 0 {
+                            drew.insert((format!("{density:?}"), name));
+                        }
+                        assert!(
+                            drawn == 0 || drawn + 1 == tabs,
+                            "{case}: section {name:?} has {drawn} lines for {tabs} tabs:\n{shown}"
+                        );
+                    }
+                }
+            }
+        }
+        for name in [None, Some("alpha"), Some("zeta")] {
+            assert!(
+                drew.contains(&(format!("{density:?}"), name)),
+                "{density:?}: section {name:?} never drew its lines"
+            );
+        }
+    }
+}
+
+#[test]
+fn snapshot_tab_lines_in_every_density() {
+    use crate::config::Density;
+    for (density, name) in [
+        (Density::Compact, "tab_lines_compact_grid"),
+        (Density::Comfortable, "tab_lines_comfortable_grid"),
+        (Density::Cards, "tab_lines_cards_grid"),
+    ] {
+        let opts = RenderOpts { tab_separator: true, ..ro_full(30, 22, density, GlyphSet::Plain) };
+        insta::assert_snapshot!(name, grid(&render(&scenario_canonical(), &opts), 30));
+    }
+}
+
+#[test]
+fn snapshot_tab_lines_in_a_peer_tree() {
+    use crate::config::Density;
+    let opts = RenderOpts {
+        badge: badge_with_peer(3, Status::Running),
+        session_tree: true,
+        tab_separator: true,
+        ..ro_full(30, 22, Density::Compact, GlyphSet::Plain)
+    };
+    insta::assert_snapshot!("tab_lines_peer_tree_grid", grid(&render(&idle_tabs(2), &opts), 30));
+}
+
+/// Criterion 4: the tab line wears `Hues::tab_rule`, the line between two
+/// sessions stays `Role::Muted`.
+#[test]
+fn tab_lines_wear_their_own_hue_and_the_session_rule_stays_muted() {
+    use crate::config::Density;
+    let opts = RenderOpts {
+        height: 40,
+        badge: badge_with_peer(2, Status::Running),
+        session_tree: true,
+        tab_separator: true,
+        ..tab_line_palette(ro_full(32, 0, Density::Compact, GlyphSet::Plain))
+    };
+    assert_ne!(opts.hues.tab_rule(), opts.hues.sgr(Role::Muted));
+    let rail = render_rail(&idle_tabs(2), &opts);
+    assert_eq!(tab_line_rows(&rail, &opts).len(), 2, "one local, one in the peer tree:\n{}", grid(&rail.ansi, 32));
+    let session_rule = format!("{}{}", opts.hues.sgr(Role::Muted), "─".repeat(32));
+    assert_eq!(rail.ansi.matches(&session_rule).count(), 1, "the one line between the two sessions");
+}
+
+/// Criterion 8: the mini rail is the same with the tab line on.
+#[test]
+fn the_mini_rail_ignores_tab_lines() {
+    let rows = scenario_canonical();
+    for height in [3, 6, 20] {
+        let off = RenderOpts { mini: true, height, ..ro(4, 0) };
+        let on = RenderOpts { tab_separator: true, ..off.clone() };
+        assert_eq!(render(&rows, &off), render(&rows, &on), "height {height}");
     }
 }
