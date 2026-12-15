@@ -1359,6 +1359,27 @@ fn after_a_toggle_only_the_rail_left_on_screen_asks_for_previews() {
     mini.control_pipe("sidebar-toggle");
     assert!(manifest(&mut mini, false, false).is_empty(), "a manifest older than the mini's collapse");
     assert!(manifest(&mut mini, true, false).is_empty(), "the mini is down");
+
+    // Full rail → mini again, the tab hidden in between: the reveal asks, and
+    // settles the request held back, so a later manifest asks nothing.
+    mini.control_pipe("sidebar-toggle");
+    assert!(manifest(&mut mini, false, false).is_empty(), "held back");
+    mini.visibility_changed(false);
+    assert_eq!(manifest(&mut mini, false, true), ["zeta"], "the reveal asks");
+    mini.session_preview("zeta", zeta_preview(&[("api", &[7])]));
+    assert!(manifest(&mut mini, false, true).is_empty(), "nothing is owed after the reveal");
+
+    // The same through `Visible(true)`, the pair learned with no manifest
+    // (`session_pair_changed`).
+    mini.control_pipe("sidebar-toggle");
+    manifest(&mut mini, true, false);
+    mini.control_pipe("sidebar-toggle");
+    assert!(manifest(&mut mini, false, false).is_empty(), "held back again");
+    mini.visibility_changed(false);
+    mini.pair_changed(mini_row(false, true));
+    assert_eq!(preview_requests(&mini.visibility_changed(true)), ["zeta"], "the reveal asks");
+    mini.session_preview("zeta", zeta_preview(&[("api", &[7])]));
+    assert!(manifest(&mut mini, false, true).is_empty(), "nothing is owed after that reveal either");
 }
 
 #[test]

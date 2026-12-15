@@ -817,6 +817,8 @@ impl PluginRuntime {
         if !self.permission.granted() || !self.paints() || !self.placed {
             return;
         }
+        // A reveal asks for every expanded peer: nothing held back is owed.
+        self.previews_owed &= !matches!(trigger, PreviewTrigger::Reveal);
         let names = self.sessions.preview_requests(trigger, crate::clock::now_ms());
         effects.extend(names.into_iter().map(|name| Effect::RequestSessionPreview { name }));
     }
