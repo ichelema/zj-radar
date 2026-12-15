@@ -10,8 +10,9 @@ Aggiornato il 2026-12-15. Questo file dice solo cosa fare nella prossima session
   in merge senza `2_work-simplify` e senza review indipendente, per scelta dell'utente.
 - Nessuna issue in corso: nessun worktree di issue, nessun branch locale di issue, nessuna PR aperta su
   `ichelema/zj-radar`.
-- Prossima in coda: ICH-749 (linea scura tra i tab, chiave `tab_separator`), creata il 2026-12-15 in Todo. Dopo
-  viene ICH-664 (pannello float con l'overview di agenti e sessioni) ([memory/piano.md](memory/piano.md)).
+- Prossima in coda: ICH-749 (linea scura tra i tab, chiave `tab_separator`). Dopo vengono ICH-752 (il mini rail
+  mostra le sessioni e i tab dei peer) e ICH-664 (pannello float con l'overview di agenti e sessioni)
+  ([memory/piano.md](memory/piano.md)). ICH-749 e ICH-752 sono in Todo, create il 2026-12-15.
 - ICH-680 è Blocked e aspetta il merge di zellij#6102 (fix di ICH-678 nel fork Zellij, `dist` `608bd1661`).
 - Ultima suite: la CI di `main` su `765e08e` (run `49061575005`) è `success` (`checks`, `test-macos`, `msrv`).
 - Produzione: sulla VPS il plugin e la CLI sono dal 2026-12-13 la build release di `main` `765e08e` (dotfiles
@@ -31,7 +32,8 @@ Aggiornato il 2026-12-15. Questo file dice solo cosa fare nella prossima session
    /trinity:workflow:1_create-worktree main ICH-749
    ```
 
-3. Dopo la chiusura di ICH-749 viene ICH-664. Prima di ICH-664 chiedi all'utente le decisioni della sezione sotto.
+3. Dopo la chiusura di ICH-749 viene ICH-752, con lo stesso passo 2: le scelte dell'utente sono già nella issue.
+4. Dopo ICH-752 viene ICH-664. Prima di ICH-664 chiedi all'utente le decisioni della sezione sotto.
    ICH-664 cambia un non-goal di `docs/design.md` §12 (la issue dice §13) e serve un ADR, ma nel repository non c'è
    ancora una cartella per gli ADR. Il clone di zaag citato dalla issue (`/Dati/Sviluppo/Progetti/Vendor/zaag`) non
    esiste sulla VPS.
