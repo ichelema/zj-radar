@@ -113,7 +113,8 @@ current Zellij mode (`NORMAL`, `LOCKED`, …) flush right.
 
 **Densities.** `cards` (the default) paints each tab as a tinted band using
 your theme's colors; `comfortable` separates tabs with a blank line;
-`compact` is flush. Card tints need a truecolor terminal, and so do the
+`compact` is flush. That is the look with `tab_separator false`: by default
+a line separates two tabs in every density (*Tab lines*, below). Card tints need a truecolor terminal, and so do the
 status colors of a truecolor theme.
 
 **Tab lines.** With [`tab_separator true`](configuration.md#options), the
