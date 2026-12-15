@@ -2617,7 +2617,7 @@ fn render_mini(rows: &[TabRow], opts: &RenderOpts) -> RenderedRail {
     let room = opts.height.saturating_sub(1 + local.len());
     let tree = opts.shows_peer_tree() && opts.width >= MINI_TREE_MIN_COLS && folded == 0;
     let mut lines = vec![toggle];
-    match tree.then(|| mini_sessions(rows, local.clone(), room, opts)).flatten() {
+    match tree.then(|| mini_sessions(rows, &local, room, opts)).flatten() {
         Some(sessions) => lines.extend(sessions),
         None => lines.extend(local),
     }
@@ -2636,7 +2636,7 @@ fn render_mini(rows: &[TabRow], opts: &RenderOpts) -> RenderedRail {
 /// peers first, the live lines of later peers held back first, and inside a
 /// peer the idle tabs go first, from the last (as in `render_body`). No rule
 /// ends the mini: every rule has a title under it.
-fn mini_sessions(rows: &[TabRow], local: Vec<Line>, room: usize, opts: &RenderOpts) -> Option<Vec<Line>> {
+fn mini_sessions(rows: &[TabRow], local: &[Line], room: usize, opts: &RenderOpts) -> Option<Vec<Line>> {
     let current = opts.badge.iter().position(|e| e.is_current);
     let peers: Vec<&BadgeEntry> = opts.badge.iter().filter(|e| !e.is_current).collect();
     let above = current.map_or(0, |c| opts.badge[..c].iter().filter(|e| !e.is_current).count());
@@ -2647,44 +2647,39 @@ fn mini_sessions(rows: &[TabRow], local: Vec<Line>, room: usize, opts: &RenderOp
         return None;
     }
 
-    // Each expanded peer's tab lines out of what the titles and rules leave.
-    let live = |e: &BadgeEntry| e.tabs.iter().filter(|t| peer_tab_face(t, opts).0 != Status::Idle).count();
-    let shown_tabs = |e: &BadgeEntry| if e.collapsed { 0 } else { e.tabs.len() };
-    let mut spare = room - fixed;
-    let mut later_live: usize = peers.iter().filter(|e| !e.collapsed).map(|e| live(e)).sum();
-    let budgets: Vec<usize> = peers
+    // Each expanded peer's tab faces, once; a folded peer shows none.
+    let faces: Vec<Vec<(Status, char, PeerSpin)>> = peers
         .iter()
-        .map(|e| {
-            if e.collapsed {
-                return 0;
-            }
-            let own_live = live(e);
+        .map(|e| if e.collapsed { Vec::new() } else { e.tabs.iter().map(|t| peer_tab_face(t, opts)).collect() })
+        .collect();
+    // Each peer's tab lines out of what the titles and rules leave.
+    let live = |faces: &[(Status, char, PeerSpin)]| faces.iter().filter(|f| f.0 != Status::Idle).count();
+    let mut spare = room - fixed;
+    let mut later_live: usize = faces.iter().map(|f| live(f)).sum();
+    let budgets: Vec<usize> = faces
+        .iter()
+        .map(|f| {
+            let own_live = live(f);
             later_live -= own_live;
             let budget = spare.saturating_sub(later_live).max(own_live.min(spare));
-            let lines = shown_tabs(e).min(budget);
+            let lines = f.len().min(budget);
             spare -= lines;
             lines
         })
         .collect();
 
+    let peer = |i: usize| mini_peer(peers[i], &faces[i], budgets[i], opts);
     let current_role = rows.iter().find(|r| r.active).map_or(Role::Accent, |r| spine_role(r.display.status));
-    let mut local_lines = local_section.then(|| {
+    let local_lines = local_section.then(|| {
         let title = current.map(|c| mini_title(&opts.badge[c], None, current_role, opts));
-        title.into_iter().chain(local).collect::<Vec<_>>()
+        title.into_iter().chain(local.iter().cloned()).collect::<Vec<_>>()
     });
     let mut out: Vec<Line> = Vec::new();
-    for i in 0..=peers.len() {
-        let section = match i.cmp(&above) {
-            std::cmp::Ordering::Less => Some(mini_peer(peers[i], budgets[i], opts)),
-            std::cmp::Ordering::Equal => local_lines.take(),
-            std::cmp::Ordering::Greater => Some(mini_peer(peers[i - 1], budgets[i - 1], opts)),
-        };
-        if let Some(section) = section {
-            if !out.is_empty() {
-                out.push(section_rule(opts));
-            }
-            out.extend(section);
+    for section in (0..above).map(&peer).chain(local_lines).chain((above..peers.len()).map(&peer)) {
+        if !out.is_empty() {
+            out.push(section_rule(opts));
         }
+        out.extend(section);
     }
     Some(out)
 }
@@ -2724,15 +2719,14 @@ fn mini_title(entry: &BadgeEntry, glyph: Option<(Status, char)>, current_role: R
     Line::new(text, target, LineBg::None)
 }
 
-/// A peer's mini section: its title, then `budget` of its tab lines, `NN ●`
-/// with the tab's Zellij position, or `?` when only the items know the tab
-/// (no preview yet, a failed one, or a tab the preview does not list). Under
-/// a cut the idle tabs go first, from the last. The title ends in the
-/// glyph of its counts (like the full rail heading's) when a tab line with
-/// a counted state is not on screen: the peer folded, or cut.
-fn mini_peer(entry: &BadgeEntry, budget: usize, opts: &RenderOpts) -> Vec<Line> {
-    let faces: Vec<(Status, char, PeerSpin)> =
-        if entry.collapsed { Vec::new() } else { entry.tabs.iter().map(|t| peer_tab_face(t, opts)).collect() };
+/// A peer's mini section: its title, then `budget` of its tab lines (`faces`,
+/// one per tab, none when folded), `NN ●` with the tab's Zellij position, or
+/// `?` when only the items know the tab (no preview yet, a failed one, or a
+/// tab the preview does not list). Under a cut the idle tabs go first, from
+/// the last. The title ends in the glyph of its counts (like the full rail
+/// heading's) when a tab line with a counted state is not on screen: the
+/// peer folded, or cut.
+fn mini_peer(entry: &BadgeEntry, faces: &[(Status, char, PeerSpin)], budget: usize, opts: &RenderOpts) -> Vec<Line> {
     let mut shown: Vec<usize> = (0..faces.len()).collect();
     let mut excess = shown.len().saturating_sub(budget);
     let mut i = shown.len();
