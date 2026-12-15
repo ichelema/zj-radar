@@ -273,27 +273,33 @@ fn truncate(s: &str, max: usize) -> std::borrow::Cow<'_, str> {
         Cow::Borrowed("")
     } else {
         // Reserve 1 column for '…' (which itself has display width 1).
-        let budget = max.saturating_sub(1);
-        let mut kept = String::new();
-        let mut used = 0usize;
-        for c in s.chars() {
-            let w = UnicodeWidthChar::width(c).unwrap_or(0);
-            if used + w > budget {
-                break;
-            }
-            kept.push(c);
-            used += w;
-        }
-        // A cut mid-cluster can strand a trailing zero-width joiner, which would
-        // try to fuse with the following '…' into mojibake. Drop trailing ZWJs so
-        // the ellipsis stands alone. (Combining marks on the last kept base char
-        // are harmless and left in place.)
-        while kept.ends_with('\u{200d}') {
-            kept.pop();
-        }
+        let mut kept = cut_to(s, max - 1);
         kept.push('…');
         Cow::Owned(kept)
     }
+}
+
+/// `s` cut to `max` columns, with no `…` (the mini's titles are too narrow
+/// to spend a column on it; `truncate` adds its own).
+fn cut_to(s: &str, max: usize) -> String {
+    let mut kept = String::new();
+    let mut used = 0usize;
+    for c in s.chars() {
+        let w = UnicodeWidthChar::width(c).unwrap_or(0);
+        if used + w > max {
+            break;
+        }
+        kept.push(c);
+        used += w;
+    }
+    // A cut mid-cluster can strand a trailing zero-width joiner, which would
+    // try to fuse with what follows ('…', a glyph) into mojibake. Drop
+    // trailing ZWJs. (Combining marks on the last kept base char are
+    // harmless and left in place.)
+    while kept.ends_with('\u{200d}') {
+        kept.pop();
+    }
+    kept
 }
 
 /// A click target. `session: None` (the vast majority — tabs and panes in
@@ -2617,25 +2623,6 @@ fn render_mini(rows: &[TabRow], opts: &RenderOpts) -> RenderedRail {
     }
     lines.truncate(opts.height);
     RenderedRail::from_lines(lines)
-}
-
-/// `s` cut to `max` columns, with no `…`: the mini's titles are too narrow
-/// to spend a column on it.
-fn cut_to(s: &str, max: usize) -> String {
-    let mut kept = String::new();
-    let mut used = 0usize;
-    for c in s.chars() {
-        let w = UnicodeWidthChar::width(c).unwrap_or(0);
-        if used + w > max {
-            break;
-        }
-        kept.push(c);
-        used += w;
-    }
-    while kept.ends_with('\u{200d}') {
-        kept.pop();
-    }
-    kept
 }
 
 /// The mini's sessions under `»` (ICH-752), in the full rail's order: the
