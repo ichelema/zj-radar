@@ -807,7 +807,9 @@ the cards, the idle strip, the footer and the peer trees plan exactly as
 with the option off, and the lines take only the rows all of that leaves
 over. The local cards come first, then each peer tree in drawing order; each
 section gets all its lines or none, and the first section that does not fit
-stops the rest, so a taller rail never takes a line away. Between two cards
+stops the rest, so with the same content shown a taller rail never takes a
+line away. Content still comes first: a row more that unfolds idle tabs out
+of the strip can leave the lines no rows. Between two cards
 with a gap the line takes the gap's row and costs nothing (`cards`,
 `comfortable`); in `compact` each line costs a row. A peer tree takes lines
 only when shown whole. The lines carry no target, so lockstep holds. One

@@ -2202,8 +2202,10 @@ fn render_body(rows: &[TabRow], opts: &RenderOpts) -> Vec<Line> {
     // The tab lines come last, out of `spare`: the rows every content line
     // (cards, idle strip, footer, peer trees) leaves over. The local cards
     // first, then each peer tree in drawing order, every section all or
-    // none, stopping at the first section that does not fit, so a taller
-    // rail never takes a line away. Between two cards with a gap the line
+    // none, stopping at the first section that does not fit, so with the
+    // same content shown a taller rail never takes a line away (a row more
+    // that unfolds idle tabs out of the strip goes to them, not to the
+    // lines). Between two cards with a gap the line
     // takes the gap's row and costs nothing; a peer tree takes lines only
     // when shown whole.
     let mut fits = opts.tab_separator;
