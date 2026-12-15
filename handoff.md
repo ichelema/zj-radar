@@ -1,6 +1,6 @@
 # Handoff — prossima sessione
 
-Aggiornato il 2026-12-13. Questo file dice solo cosa fare nella prossima sessione. Le regole di lavoro sono in
+Aggiornato il 2026-12-15. Questo file dice solo cosa fare nella prossima sessione. Le regole di lavoro sono in
 [CLAUDE.md](CLAUDE.md), la memoria del progetto in [memory/indice.md](memory/indice.md).
 
 ## Stato
@@ -10,7 +10,8 @@ Aggiornato il 2026-12-13. Questo file dice solo cosa fare nella prossima session
   in merge senza `2_work-simplify` e senza review indipendente, per scelta dell'utente.
 - Nessuna issue in corso: nessun worktree di issue, nessun branch locale di issue, nessuna PR aperta su
   `ichelema/zj-radar`.
-- Prossima in coda: ICH-664 (pannello float con l'overview di agenti e sessioni) ([memory/piano.md](memory/piano.md)).
+- Prossima in coda: ICH-749 (linea scura tra i tab, chiave `tab_separator`), creata il 2026-12-15 in Todo. Dopo
+  viene ICH-664 (pannello float con l'overview di agenti e sessioni) ([memory/piano.md](memory/piano.md)).
 - ICH-680 è Blocked e aspetta il merge di zellij#6102 (fix di ICH-678 nel fork Zellij, `dist` `608bd1661`).
 - Ultima suite: la CI di `main` su `765e08e` (run `49061575005`) è `success` (`checks`, `test-macos`, `msrv`).
 - Produzione: sulla VPS il plugin e la CLI sono dal 2026-12-13 la build release di `main` `765e08e` (dotfiles
@@ -23,18 +24,21 @@ Aggiornato il 2026-12-13. Questo file dice solo cosa fare nella prossima session
 ## Prossimo passo
 
 1. Se non li hai già fatti, esegui i passi 1–5 di «Come riprendere il lavoro» in [CLAUDE.md](CLAUDE.md).
-2. Prima di ICH-664 chiedi all'utente le decisioni della sezione sotto. ICH-664 cambia un non-goal di
-   `docs/design.md` §12 (la issue dice §13) e serve un ADR, ma nel repository non c'è ancora una cartella per gli ADR.
-   Il clone di zaag citato dalla issue (`/Dati/Sviluppo/Progetti/Vendor/zaag`) non esiste sulla VPS.
-3. Leggi ICH-664 per intero, fai il recall in Hindsight su ICH-664 e leggi le pagine «Decisions» e «Conventions».
-   Poi proponi il comando e fermati:
+2. Leggi ICH-749 per intero, fai il recall in Hindsight su ICH-749 e leggi le pagine «Decisions» e «Conventions».
+   Le scelte dell'utente sono già nella issue. Poi proponi il comando e fermati:
 
    ```text
-   /trinity:workflow:1_create-worktree main ICH-664
+   /trinity:workflow:1_create-worktree main ICH-749
    ```
+
+3. Dopo la chiusura di ICH-749 viene ICH-664. Prima di ICH-664 chiedi all'utente le decisioni della sezione sotto.
+   ICH-664 cambia un non-goal di `docs/design.md` §12 (la issue dice §13) e serve un ADR, ma nel repository non c'è
+   ancora una cartella per gli ADR. Il clone di zaag citato dalla issue (`/Dati/Sviluppo/Progetti/Vendor/zaag`) non
+   esiste sulla VPS.
 
 ## Decisioni che servono all'utente
 
+- ICH-749: il colore della linea tra i tab (fattore di partenza 0.70) va confermato dal vivo prima del merge.
 - ICH-664: dove scrivere l'ADR (nella issue o in una cartella nuova di `docs/`) e su quale macchina lavorare, se
   serve il clone di zaag.
 - ICH-701, seguito ([memory/punti-aperti.md](memory/punti-aperti.md)): con molte sessioni le linee tolgono righe alle
