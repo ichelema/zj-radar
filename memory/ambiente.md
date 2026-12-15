@@ -85,11 +85,12 @@ Progetto, macchine, produzione, Zellij installato, GitHub, CI, Linear e Hindsigh
   da chezmoi (repository pubblico `ichelema/dotfiles`): cambia la sorgente (`chezmoi source-path <target>`), poi
   `chezmoi apply <target>` dei soli target, poi commit e push dei dotfiles. Non copiare solo sulla destinazione.
 - Il grant in `~/.cache/zellij/permissions.kdl` è legato al path del wasm.
-- Build in produzione al 2026-12-13: release di `main` `765e08e` (ICH-713; wasm `5a81701e…`, CLI `38994ee4…` che
-  incorpora quel wasm), compilata e applicata sulla VPS (dotfiles `5fd5291`). Il wasm release si chiama
+- Build in produzione al 2026-12-15: release di `main` `4508978` (ICH-749; wasm `ad33277d…`, CLI `49ae4357…` che
+  incorpora quel wasm), compilata e applicata sulla VPS (dotfiles `920fdba`, che mette anche `tab_separator true`
+  nel blocco `radar` di `config.kdl.tmpl`). Il wasm release si chiama
   `target/wasm32-wasip1/release/zj_radar.wasm`. L'altra macchina la riceve con `chezmoi git -- pull --ff-only` e
-  `chezmoi apply` dei due target. Backup della build precedente (`ea1383d`) in
-  `~/.claude/tmp/zj-radar-bak-20261213-765e08e/` sulla VPS. Le sessioni Zellij aperte usano il plugin vecchio fino
+  `chezmoi apply` dei tre target (config, wasm, CLI). Backup della build precedente (`765e08e`) e della config in
+  `~/.claude/tmp/zj-radar-bak-20261215-4508978/` sulla VPS. Le sessioni Zellij aperte usano il plugin vecchio fino
   al riavvio.
 - Il repository dei dotfiles ha `pull.rebase=true`: con un file modificato da un'altra sessione,
   `chezmoi git -- pull --ff-only` fallisce («Eseguine il commit o lo stash») anche se il remoto non tocca quel file.
@@ -97,6 +98,9 @@ Progetto, macchine, produzione, Zellij installato, GitHub, CI, Linear e Hindsigh
   tuoi file per nome.
 - Il blocco zsh di `setup shell` è attivo in `~/.config/zsh/.zshrc` tramite `.chezmoitemplates/zsh/zshrc.linux` (il
   `CLAUDE.md` del repository chezmoi dice «zsh solo Windows»: non è vero).
+- `chezmoi apply` senza TTY si ferma con «has changed since chezmoi last wrote it» e non applica nessun target se
+  la destinazione è cambiata fuori da chezmoi: controlla con `chezmoi diff` che la sola differenza sia la tua, poi
+  `chezmoi apply --force <target>` (2026-12-15, `config.kdl`).
 - `chezmoi diff` qui apre meld: usa `--use-builtin-diff --no-pager`. Un `chezmoi apply` completo toglie chiavi runtime
   da `~/.pi/agent/settings.json`: applica solo i target che servono.
 - Keybind dell'utente per il radar (`config.kdl.tmpl`): la modalità `tmux`, aperta da `Alt+a` (blocco `shared`) o da
