@@ -2738,8 +2738,14 @@ fn mini_peer(entry: &BadgeEntry, faces: &[(Status, char, PeerSpin)], budget: usi
         }
     }
     shown.truncate(budget);
+    // Only the states the counts count (a Done tab off the mini lights
+    // nothing); items past the tree's caps (`MAX_TABS`, `MAX_PANES_PER_TAB`)
+    // count but never show.
     let counted = |s: Status| s == Status::Running || s.needs_you();
-    let hidden_counted = entry.collapsed || (0..faces.len()).any(|t| !shown.contains(&t) && counted(faces[t].0));
+    let in_tree = entry.tabs.iter().flat_map(|t| &t.panes).filter(|p| counted(Status::from_wire(&p.status))).count();
+    let hidden_counted = entry.collapsed
+        || entry.running + entry.attention > in_tree
+        || (0..faces.len()).any(|t| !shown.contains(&t) && counted(faces[t].0));
     let glyph = (hidden_counted && (entry.attention > 0 || entry.running > 0)).then(|| {
         let status = if entry.attention > 0 { Status::Pending } else { Status::Running };
         (status, status.glyph_for(opts.glyphs))

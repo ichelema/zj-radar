@@ -5277,6 +5277,31 @@ fn mini_peer_title_takes_its_glyph_only_while_a_counted_line_is_off_screen() {
     assert_eq!(last(folded(2, 0), 3), format!("ze{r}"), "running alone");
     assert_eq!(last(folded(0, 0), 3), "zet", "nothing counted");
     assert_eq!(last(mini_peer_entry("zeta", &[(Some(0), "pending")]), 3), format!(" 1{p}"), "shown: no glyph");
+    // A counted item past the tree's caps (`MAX_TABS`, `MAX_PANES_PER_TAB`)
+    // never shows: its count alone lights the glyph.
+    let past_caps = BadgeEntry { attention: 1, ..mini_peer_entry("zeta", &[(Some(0), "idle")]) };
+    let mut badge = mini_badge();
+    badge[2] = past_caps;
+    let plain = strip_sgr(&render(&rows, &RenderOpts { badge, ..mini_tree_opts(3, 20) }));
+    assert!(plain.contains(&format!("\nze{p}\n")), "{plain}");
+}
+
+/// Only counted lines light a peer title's glyph, like the counts it comes
+/// from: a Done tab cut off leaves none, a cut Running tab does.
+#[test]
+fn a_done_tab_off_the_mini_lights_no_glyph() {
+    let r = Status::Running.glyph_for(GlyphSet::Plain);
+    let rows = rows_of(&[Status::Idle]);
+    // Height 9: `»`, three titles, two rules, one local tab, one line for
+    // alpha's live tab and one for zeta's first tab.
+    let title = |tabs: &[(Option<usize>, &str)]| {
+        let mut badge = mini_badge();
+        badge[2] = BadgeEntry { running: 1, ..mini_peer_entry("zeta", tabs) };
+        let plain = strip_sgr(&render(&rows, &RenderOpts { badge, ..mini_tree_opts(3, 9) }));
+        plain.lines().find(|l| l.starts_with("ze")).unwrap_or_else(|| panic!("{plain}")).to_string()
+    };
+    assert_eq!(title(&[(Some(0), "running"), (Some(1), "done")]), "zet", "the Done tab is cut");
+    assert_eq!(title(&[(Some(0), "done"), (Some(1), "running")]), format!("ze{r}"), "the Running tab is cut");
 }
 
 /// Criteria 6 and 9: from 3 columns on every line fits the width, the click

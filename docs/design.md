@@ -978,7 +978,9 @@ follows the fold the full rail's clicks and the `session-expand` /
 or before its grant, starts from the default fold. The current session's
 fold does not apply: the local tabs always show. A peer title ends in the
 glyph of its counts (`◆` with attention, else the running glyph) while a
-counted line of that peer is off the mini: folded, or cut.
+counted line of that peer is off the mini: folded, cut, or past the
+tree's caps. Only counted states light it, like the counts: a Done tab cut
+off does not.
 
 The local tabs come first: `»` and the local tab lines plan on the whole
 height as without the tree (`plan_overflow`). The sessions come in only
