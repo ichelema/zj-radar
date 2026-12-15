@@ -14,8 +14,9 @@ Aggiornato il 2026-12-15. Questo file dice solo cosa fare nella prossima session
   ([memory/piano.md](memory/piano.md)).
 - ICH-680 è Blocked e aspetta il merge di zellij#6102 (fix di ICH-678 nel fork Zellij, `dist` `608bd1661`).
 - Ultima suite: la CI di `main` su `4508978` (run `49470628620`) è `success`.
-- Produzione: ICH-749 non è in produzione. Sulla VPS il plugin e la CLI sono dal 2026-12-13 la build release di
-  `main` `765e08e` (dotfiles `5fd5291`); le sessioni Zellij aperte usano il plugin vecchio fino al riavvio.
+- Produzione: sulla VPS il plugin e la CLI sono dal 2026-12-15 la build release di `main` `4508978` (ICH-749,
+  dotfiles `920fdba`, con `tab_separator true` nella config); le sessioni Zellij aperte usano il plugin vecchio
+  fino al riavvio.
   `/usr/local/bin/zellij` è dal 2026-12-08 la build di `dist` con il fix di ICH-678 (sha256 `3125a878…`). Nei
   dotfiles (`d9fa113`) `Alt+a` apre la modalità `tmux` del radar, con `density "compact"` e `session_tree true`. Sul
   PC plugin e config restano vecchi finché non esegui lì `chezmoi git -- pull --ff-only` e
@@ -40,7 +41,6 @@ Aggiornato il 2026-12-15. Questo file dice solo cosa fare nella prossima session
 
 ## Decisioni che servono all'utente
 
-- ICH-749: mettere o no in produzione la build di `main` `4508978` (regola 3).
 - ICH-749, seguiti ([memory/punti-aperti.md](memory/punti-aperti.md)): quattro test suggeriti dalla review e il
   colore provato solo con il tema di default; aprire o no una issue.
 - ICH-664: dove scrivere l'ADR (nella issue o in una cartella nuova di `docs/`) e su quale macchina lavorare, se
