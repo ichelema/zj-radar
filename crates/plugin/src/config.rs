@@ -267,7 +267,7 @@ config_fields! {
     session_tree:        "session_tree"        => parse_bool,
     autocompact:         "autocompact"         => parse_bool,
     tab_separator:       "tab_separator"       => parse_bool,
-    show_mode:          "show_mode"           => parse_bool,
+    show_mode:           "show_mode"           => parse_bool,
     spinner_fps:         "spinner_fps"         => parse_fps,
 }
 
