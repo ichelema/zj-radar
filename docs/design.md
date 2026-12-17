@@ -526,7 +526,15 @@ over from the server that saved it.
 
 - **At load** a mini instance collapses its pane. It does so blind, before
   any event: Zellij sends no state to a plugin without the grant, which a
-  mini asks for only on `grant-ready` (*Permissions* above).
+  mini asks for only on `grant-ready` (*Permissions* above). Zellij drops
+  the first `ModeUpdate` and the `GlobalAttentionUpdate` snapshot it sends
+  at `subscribe`, and a grant replays neither. So every granted answer
+  subscribes to `GlobalAttentionUpdate` again (`Effect::ReplayGlobalAttention`)
+  and Zellij sends the snapshot again: one subscription per granted answer,
+  not a read, nothing blocks. The snapshot names the current session too
+  (*Why not `SessionUpdate`*, §9). The palette and the input mode come only
+  with `ModeUpdate`: a mini keeps the default colors until the client
+  changes mode or tab, or another plugin loads.
 - **Its first manifest** settles a mini (`PluginRuntime::settle`). It comes
   back up when its full rail is collapsed, or when its pane has no name yet
   and another tab shows its mini (a tab opened in mini mode). Then it names
@@ -1000,6 +1008,10 @@ list is refreshed only on request: a plugin calling the blocking
 §1. `GlobalAttentionUpdate` is pushed and already carries each peer's counts
 and attention panes. The session's own name arrives push-style via
 `Event::ModeUpdate`, and may legitimately be `None` before Zellij assigns one.
+`GlobalAttentionUpdate` names it too (`current_session`), and that name
+fills only a name no `ModeUpdate` has given: a mini granted late never got
+the first `ModeUpdate`. `ModeUpdate` wins, since it carries a rename at
+once while the global update lags it by up to a peer scan.
 The one `SessionUpdate` a rail takes for its pair (§5, *The rail pair*) is
 read for the current session's pane manifest only, never for the peer list.
 
