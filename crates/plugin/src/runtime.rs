@@ -31,8 +31,9 @@
 //!   (`SessionUpdate`'s peer list never populates without a plugin calling
 //!   the blocking `get_session_list()`, which stock zj-radar never does —
 //!   see `docs/design.md`, "Why not SessionUpdate").
-//! - [`global_attention_changed`](PluginRuntime::global_attention_changed) —
-//!   every other session, from Zellij's `GlobalAttentionUpdate`.
+//! - [`global_attention_with_current`](PluginRuntime::global_attention_with_current) —
+//!   every other session, from Zellij's `GlobalAttentionUpdate`, and the
+//!   current session's name when no `ModeUpdate` has given it yet.
 //! - [`timer`](PluginRuntime::timer) — periodic tick (animation +
 //!   needs-permission repaint + cross-session cycle commit).
 //! - [`mouse_click`](PluginRuntime::mouse_click) — resolved against the cached
