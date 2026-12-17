@@ -31,8 +31,9 @@
 //!   (`SessionUpdate`'s peer list never populates without a plugin calling
 //!   the blocking `get_session_list()`, which stock zj-radar never does —
 //!   see `docs/design.md`, "Why not SessionUpdate").
-//! - [`global_attention_changed`](PluginRuntime::global_attention_changed) —
-//!   every other session, from Zellij's `GlobalAttentionUpdate`.
+//! - [`global_attention_with_current`](PluginRuntime::global_attention_with_current) —
+//!   every other session, from Zellij's `GlobalAttentionUpdate`, and the
+//!   current session's name when no `ModeUpdate` has given it yet.
 //! - [`timer`](PluginRuntime::timer) — periodic tick (animation +
 //!   needs-permission repaint + cross-session cycle commit).
 //! - [`mouse_click`](PluginRuntime::mouse_click) — resolved against the cached
@@ -242,6 +243,12 @@ pub(crate) enum Effect {
     WatchSession {
         selectable: bool,
     },
+    /// Subscribe to `GlobalAttentionUpdate` again, at a granted answer:
+    /// Zellij sends its snapshot to every `subscribe` that names the event,
+    /// but drops the one of `load` for an instance without the grant (a mini
+    /// asks late, on `grant-ready`), and a grant replays no lost event. A
+    /// subscription, not a read: nothing blocks, one per granted answer.
+    ReplayGlobalAttention,
     /// Name this mini rail's pane (`rename_plugin_pane`, [`MINI_PANE_TITLE`]
     /// and the server's pid): the full rail's only way to tell a ready mini
     /// sibling from any other plugin pane, since `PaneInfo` carries no alias
@@ -1478,10 +1485,28 @@ impl PluginRuntime {
         self.project(effects, change, self.last_now_epoch_s)
     }
 
+    /// Test-only: a `GlobalAttentionUpdate` that names no current session,
+    /// what most tests drive.
+    #[cfg(test)]
+    pub(crate) fn global_attention_changed(&mut self, peers: Vec<SessionSummary>) -> Outcome {
+        self.global_attention_with_current(String::new(), peers)
+    }
+
     /// `GlobalAttentionUpdate`: every other session on this Zellij server,
     /// already converted to the badge's `SessionSummary` shape. Asks again
     /// for an expanded peer whose cached preview these items contradict.
-    pub(crate) fn global_attention_changed(&mut self, peers: Vec<SessionSummary>) -> Outcome {
+    ///
+    /// `current` is the session's own name (`GlobalAttention.current_session`).
+    /// It fills only a name no `ModeUpdate` has given yet: an instance without
+    /// the grant missed that first `ModeUpdate`, and the next comes only with a
+    /// mode change. `ModeUpdate` stays the authority: it carries a rename's
+    /// draft and a rename at once, while this name lags a rename by up to a
+    /// peer scan.
+    pub(crate) fn global_attention_with_current(&mut self, current: String, peers: Vec<SessionSummary>) -> Outcome {
+        if self.own_session_name.is_empty() && !current.is_empty() {
+            self.own_session_name = current;
+            self.summary_gen = None;
+        }
         self.sessions.set_show_trees(self.peer_trees());
         let change = RadarChange { render: self.sessions.update_global(peers), ..RadarChange::default() };
         let mut effects = Vec::new();
@@ -1533,6 +1558,7 @@ impl PluginRuntime {
         // A placed rail's first manifest asked before it could: ask now.
         if granted {
             self.ask_previews(PreviewTrigger::Reveal, &mut effects);
+            effects.push(Effect::ReplayGlobalAttention);
         }
         self.send_grant_ready(&mut effects);
         Outcome::with_effects(true, effects)

@@ -258,6 +258,7 @@ impl State {
                     subscribe(&[EventType::SessionUpdate]);
                     set_selectable(selectable);
                 }
+                Effect::ReplayGlobalAttention => subscribe(&[EventType::GlobalAttentionUpdate]),
                 Effect::NameMiniPane => {
                     if let Some(plugin_id) = self.plugin_id {
                         rename_plugin_pane(plugin_id, &self.mini_title);
@@ -515,6 +516,7 @@ impl ZellijPlugin for State {
                 self.handle_outcome(outcome) || paired
             }
             Event::GlobalAttentionUpdate(global) => {
+                let current = global.current_session;
                 let peers = global
                     .sessions
                     .into_iter()
@@ -541,7 +543,7 @@ impl ZellijPlugin for State {
                         .summary()
                     })
                     .collect();
-                let outcome = self.runtime.global_attention_changed(peers);
+                let outcome = self.runtime.global_attention_with_current(current, peers);
                 self.handle_outcome(outcome)
             }
             Event::SessionPreview(preview) => {

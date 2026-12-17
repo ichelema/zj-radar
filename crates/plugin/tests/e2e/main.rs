@@ -1954,6 +1954,55 @@ fn a_tab_opened_in_mini_mode_comes_up_mini() {
     eprintln!("[e2e] PASS: a tab opened in mini mode came up on the mini rail");
 }
 
+/// ICH-766: a mini asks for its grant late (ICH-522), so Zellij dropped the
+/// `ModeUpdate` that names the session and the global attention snapshot.
+/// Its badge stayed empty and the mini drew no session tree until a mode
+/// change and a new global push. At its grant it now subscribes again for
+/// the snapshot and takes the session name from it. Nothing between the
+/// grant and the checks may change the mode or move a client between tabs:
+/// both send a `ModeUpdate` that would hide the bug.
+#[test]
+#[ignore = "e2e: requires zellij + built wasm; run via `just test-e2e`"]
+fn a_mini_shows_the_session_tree_right_after_its_grant() {
+    let wasm = plugin_wasm_path();
+    assert!(
+        wasm.exists(),
+        "Plugin wasm not found at {wasm:?}. Build it:\n  cargo build --release --target wasm32-wasip1 -p zj-radar-plugin"
+    );
+    let layout = mini_rail_layout(&wasm, &["one"]);
+    // Every rail, full and mini, in both templates. The mini cuts titles to
+    // its width, so the two names differ in their first letters.
+    let tree_layout = layout
+        .replace(".wasm\"\n", ".wasm\" { session_tree true; }\n")
+        .replace("mini true", "mini true\n                    session_tree true");
+    assert_eq!(tree_layout.matches("session_tree true").count(), 4, "{tree_layout}");
+    let pid = std::process::id();
+    let a = ZellijSession::start(&format!("alf_{pid}"), &tree_layout, &wasm, pre_grant_permissions(&wasm));
+    let wait = Duration::from_secs(10);
+    assert!(a.wait_until(wait, |s| ready_minis(s) == 1), "the mini never got its grant: {:?}", a.panes());
+
+    let b = a.start_sibling(&format!("bet_{pid}"), &sidebar_layout(&wasm));
+    let listed = a.wait_until(wait, |s| sidebar_region(&s.screen(), 32).contains(&b.name));
+    assert!(listed, "A's full rail never listed {}:\n{}", b.name, sidebar_region(&a.screen(), 32));
+
+    let tree = |s: &ZellijSession| {
+        let mini = sidebar_region(&s.screen(), 5);
+        mini.contains("alf") && mini.contains("───") && mini.contains("be")
+    };
+    toggle_sidebar(&a);
+    assert!(a.wait_until(wait, |s| terminal_x(s, 0) == Some(5)), "toggle → mini: {:?}", a.panes());
+    // Granted before B existed: the peer comes with B's push, the name only
+    // from the snapshot this mini asked for again at its grant.
+    assert!(a.wait_until(wait, tree), "tab one's mini shows no session tree:\n{}", sidebar_region(&a.screen(), 5));
+
+    // A new tab's mini loads, and is granted, after every push so far.
+    a.run_action_checked(&["new-tab"]);
+    assert!(a.wait_until(wait, |s| terminal_x(s, 1) == Some(5)), "a tab opened in mini mode: {:?}", a.panes());
+    let shown = a.wait_until(wait, tree);
+    assert!(shown, "the new tab's mini shows no session tree:\n{}", sidebar_region(&a.screen(), 5));
+    eprintln!("[e2e] PASS: a mini shows the session tree right after its grant");
+}
+
 /// ICH-494: with two rails per tab, a tab's collapsed rail gets no
 /// `Visible(false)` when its tab leaves the screen; if it answered
 /// `attention-next` with its frozen view it would step a second time once

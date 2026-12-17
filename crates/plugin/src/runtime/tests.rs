@@ -233,7 +233,9 @@ fn permission_result_updates_selectability() {
     // yet, that state is selectable. The flip to passive is the manifest's
     // job (`rail_turns_passive_only_once_a_terminal_pane_shares_its_tab`).
     // No manifest also means no word on its pair: it looks at the session.
-    let effects = vec![Effect::SetSelectable(true), Effect::WatchSession { selectable: true }];
+    // The grant also asks Zellij again for the global attention snapshot.
+    let effects =
+        vec![Effect::SetSelectable(true), Effect::WatchSession { selectable: true }, Effect::ReplayGlobalAttention];
     assert_eq!(outcome, Outcome { render: true, effects });
 }
 
@@ -1280,6 +1282,96 @@ fn a_mini_keeps_the_peer_trees_it_draws() {
     let badge = mini.sessions.badge();
     let zeta = badge.iter().find(|e| e.name == "zeta").expect("zeta in the badge");
     assert!(!zeta.collapsed && zeta.tabs.len() == 1, "the tree is in the render key: {zeta:?}");
+}
+
+fn replays(outcome: &Outcome) -> bool {
+    outcome.effects.contains(&Effect::ReplayGlobalAttention)
+}
+
+/// ICH-766: Zellij drops the global attention snapshot of `load` for an
+/// instance without the grant, and a grant replays no lost event. Every
+/// granted answer subscribes again, so Zellij sends the snapshot again.
+#[test]
+fn a_granted_answer_asks_for_the_global_attention_snapshot_again() {
+    let mut full = PluginRuntime::default();
+    full.load(config());
+    assert!(replays(&full.permission_result(true)), "a full rail");
+    assert!(replays(&full.permission_result(true)), "a repeated answer asks again");
+    let mut denied = PluginRuntime::default();
+    denied.load(config());
+    assert!(!replays(&denied.permission_result(false)), "a denial gets no snapshot");
+
+    let mut mini = runtime_with_config(mini_config());
+    let _ = mini.load(mini_config());
+    let _ = mini.control_pipe("grant-ready-now");
+    assert!(mini.permission.is_requesting(), "the mini asked");
+    assert!(replays(&mini.permission_result(true)), "a mini");
+}
+
+/// ICH-766: a mini asks for its grant late, so the first `ModeUpdate`, the
+/// only one before a mode change, never reached it. The snapshot names the
+/// current session: with it the badge has the current session and the
+/// peer, and the mini draws the session tree.
+#[test]
+fn a_mini_with_no_mode_update_takes_its_session_name_from_the_snapshot() {
+    let tree = config::Config { session_tree: true, mini: true, ..config() };
+    let mut mini = runtime_with_config(tree.clone());
+    mini.load(tree);
+    mini.permission_result(true);
+    mini.tabs_changed(vec![tab(0, "team", true)]);
+    (mini.collapsed, mini.hidden) = (true, true);
+    let out = mini.global_attention_with_current("work".into(), vec![fresh(ZETA)]);
+    assert!(!out.render, "a collapsed mini paints nothing");
+    let names: Vec<String> = mini.sessions.badge().into_iter().map(|e| e.name).collect();
+    assert_eq!(names, ["work", "zeta"]);
+    mini.collapsed = false;
+    assert!(mini.visibility_changed(true).render, "its reveal paints the session tree");
+    let rail = mini.render(20, 4);
+    assert!(rail.contains("wor") && rail.contains("───") && rail.contains("ze"), "both session titles:\n{rail}");
+}
+
+/// ICH-766: `ModeUpdate` stays the authority on the session name. It carries
+/// a rename at once (and a rename's draft as it is typed), while the
+/// snapshot lags a rename by up to a peer scan.
+#[test]
+fn the_snapshot_name_never_overrides_the_mode_update_one() {
+    let names = |rt: &PluginRuntime| rt.sessions.badge().into_iter().map(|e| e.name).collect::<Vec<_>>();
+    let mut rt = granted_runtime();
+    rt.session_name_changed(Some("work2".into()));
+    rt.global_attention_with_current("work".into(), vec![fresh(ZETA)]);
+    assert_eq!(names(&rt), ["work2", "zeta"], "a rename the peer scan has not seen yet");
+
+    let mut rt = granted_runtime();
+    rt.global_attention_with_current("work".into(), vec![fresh(ZETA)]);
+    rt.global_attention_with_current(String::new(), vec![fresh(ZETA)]);
+    assert_eq!(names(&rt), ["work", "zeta"], "an empty name clears nothing");
+    rt.session_name_changed(Some("renamed".into()));
+    assert_eq!(names(&rt), ["renamed", "zeta"], "a later ModeUpdate still renames");
+}
+
+/// ICH-766: a rail that missed its `ModeUpdate` had no own session, so a
+/// right click on a waiting pane marked nothing seen. The snapshot's name
+/// brings it back.
+#[test]
+fn a_rail_named_by_the_snapshot_marks_panes_seen() {
+    let rail = |current: &str| {
+        let mut rt = granted_runtime();
+        rt.global_attention_with_current(current.into(), vec![fresh(ZETA)]);
+        rt.tabs_changed(vec![tab(0, "a", true)]);
+        rt.own_plugin_tab_changed(Some(0));
+        rt.radar.set_tab_panes_for_position(0, vec![pane(10)]);
+        rt.push(10, Status::from_wire("pending"));
+        let _ = rt.render(100, 80);
+        rt
+    };
+    let seen = |rt: &mut PluginRuntime| {
+        let line = (0..rt.last_render_height as isize)
+            .find(|&l| rt.target_at_line(l) == Some((0, Some(10))))
+            .expect("pane 10 has a line");
+        rt.mouse_right_click(line, 0).effects
+    };
+    assert_eq!(seen(&mut rail("")), vec![], "no session to mark the pane in");
+    assert_eq!(seen(&mut rail("work")), vec![Effect::MarkSeen { session: "work".into(), pane_id: 10 }]);
 }
 
 #[test]

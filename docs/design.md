@@ -344,7 +344,8 @@ closes the tab exactly as before.
   action costs every rail instance of that client one wasm `update` call that
   sets one field and requests no repaint. With 12 tabs that is about 0.4 ms
   of server CPU per key, and the cost grows with the tab count.
-- `ModeUpdate`: `ModeInfo.session_name` (the source §9 depends on),
+- `ModeUpdate`: `ModeInfo.session_name` (the name §9 depends on; a rail
+  granted late takes it from `GlobalAttentionUpdate` until then),
   `ModeInfo.mode` for the `show_mode` footer label, and the active theme
   (`ModeInfo.style.colors`). Zellij re-sends it to the newly active tab on
   every tab switch, so a revealed rail's label and colors are current.
@@ -526,7 +527,15 @@ over from the server that saved it.
 
 - **At load** a mini instance collapses its pane. It does so blind, before
   any event: Zellij sends no state to a plugin without the grant, which a
-  mini asks for only on `grant-ready` (*Permissions* above).
+  mini asks for only on `grant-ready` (*Permissions* above). Zellij drops
+  the first `ModeUpdate` and the `GlobalAttentionUpdate` snapshot it sends
+  at `subscribe`, and a grant replays neither. So every granted answer
+  subscribes to `GlobalAttentionUpdate` again (`Effect::ReplayGlobalAttention`)
+  and Zellij sends the snapshot again: one subscription per granted answer,
+  not a read, nothing blocks. The snapshot names the current session too
+  (*Why not `SessionUpdate`*, §9). The palette and the input mode come only
+  with `ModeUpdate`: a mini keeps the default colors until the client
+  changes mode or tab, or another plugin loads.
 - **Its first manifest** settles a mini (`PluginRuntime::settle`). It comes
   back up when its full rail is collapsed, or when its pane has no name yet
   and another tab shows its mini (a tab opened in mini mode). Then it names
@@ -759,7 +768,7 @@ still counts as attention.
 counts over every reported item, a tree over every item, tabs in first-seen
 item order, the tree bounded by `MAX_TABS` and `MAX_PANES_PER_TAB`, labels
 sanitized.
-`PluginRuntime::global_attention_changed` hands the set to
+`PluginRuntime::global_attention_with_current` hands the set to
 `Sessions::update_global`. Zellij owns liveness: a session it reports is live,
 one it stops reporting is gone, so there is no file IO and no staleness
 grading.
@@ -922,8 +931,9 @@ it does not place, or a tab renamed since. A peer expanded by
 `autocompact false` has no click to ask on, so a `GlobalAttentionUpdate`
 also asks for one with no cache yet (a peer that just appeared). Only a rail
 a manifest placed on screen asks (`PluginRuntime::placed`): a fresh instance
-counts as visible even in a background tab, and its first
-`GlobalAttentionUpdate` lands before its grant. So a rail's first manifest
+counts as visible even in a background tab, and a push can land before its
+grant (the snapshot of `load` does not: Zellij drops it and sends it again
+at the grant, §5 *The rail pair*). So a rail's first manifest
 asks like a reveal, and so does the grant when the manifest came first. A
 `config.v1` that turns `session_tree` on or flips `autocompact` asks like a
 reveal too. Never the timer, never a hidden
@@ -1000,6 +1010,10 @@ list is refreshed only on request: a plugin calling the blocking
 §1. `GlobalAttentionUpdate` is pushed and already carries each peer's counts
 and attention panes. The session's own name arrives push-style via
 `Event::ModeUpdate`, and may legitimately be `None` before Zellij assigns one.
+`GlobalAttentionUpdate` names it too (`current_session`), and that name
+fills only a name no `ModeUpdate` has given: a mini granted late never got
+the first `ModeUpdate`. `ModeUpdate` wins, since it carries a rename at
+once while the global update lags it by up to a peer scan.
 The one `SessionUpdate` a rail takes for its pair (§5, *The rail pair*) is
 read for the current session's pane manifest only, never for the peer list.
 
