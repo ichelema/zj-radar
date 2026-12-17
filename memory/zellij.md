@@ -53,9 +53,21 @@ il plugin e per le prove. Controlla un fatto sul sorgente prima di basarci un fi
   (`deciding_record`). Fix proposto: zellij#5906 (ICH-462).
 - Le istanze nei tab nascosti non ricevono `PaneUpdate` né `TabUpdate` fino alla rivelazione; ricevono
   `PaneAttentionChanged` e `GlobalAttentionUpdate`. Alla rivelazione `PaneUpdate` può arrivare prima di `TabUpdate`.
-- Un'istanza appena caricata riceve il primo `GlobalAttentionUpdate`, e a volte il primo manifest, prima della sua
-  grant. Ogni istanza nuova parte visibile, anche in un tab in background: solo il primo manifest prova che la rail è
-  sullo schermo (`PluginRuntime.placed`, ICH-655).
+- Un'istanza appena caricata può ricevere una push di `GlobalAttentionUpdate`, e a volte il primo manifest, prima del
+  suo `PermissionRequestResult`. Ogni istanza nuova parte visibile, anche in un tab in background: solo il primo
+  manifest prova che la rail è sullo schermo (`PluginRuntime.placed`, ICH-655).
+- Prima della grant i permessi del plugin valgono `None` (`plugin_loader.rs`): `check_event_permission` scarta
+  `ModeUpdate`, `TabUpdate`, `PaneUpdate` e `GlobalAttentionUpdate` (tutti `ReadApplicationState`), e la grant non
+  li rimanda. Così si perdono lo snapshot di `GlobalAttentionUpdate` della `subscribe` del `load` e il primo
+  `ModeUpdate` (ICH-766, sorgente di `dist`).
+- Ogni `subscribe` che nomina `GlobalAttentionUpdate` fa rimandare lo snapshot (`last_global_attention`, ramo
+  `PluginSubscribedToEvents` di `plugins/mod.rs`; lo stesso vale per `InitialKeybinds`, `HostTerminalThemeChanged`,
+  `SessionHistoryUpdate`). `ModeUpdate` invece riparte solo con `RequestStateUpdateForPlugins` (load riuscito di un
+  plugin), un cambio di modo o di tab, una rinomina o un reconfigure, e solo verso i tab con un client sopra: nessun
+  comando del plugin lo chiede. In modo RenameSession `ModeUpdate` porta la bozza del nome
+  (`displayed_session_name` in `screen.rs`); il nome nuovo arriva ai peer al giro successivo (fino a 5 s).
+- `GlobalAttention.current_session` (zellij-tile 0.46.0) è il nome della sessione corrente: è il nome che marca la
+  voce `is_current`, ed è presente anche con l'attention disabilitata.
 - Un Done o Error di un pane visibile è marcato «visto» subito: Working → Idle, e il Done resta solo in
   `PaneAttention.remembered` fino al `mark_seen` successivo. Per vedere una riga done metti il pane in un tab nascosto.
 - Con un record root, un Done visto legge Idle con source diversa da `ProgramStatus`: la regola «record più grave»

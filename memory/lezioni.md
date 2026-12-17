@@ -67,6 +67,12 @@ sono in [zellij.md](zellij.md).
     chiede, e accende `previews_owed`. Il manifest successivo chiede come un reveal. Una richiesta `Reveal` che passa
     i controlli salda il debito in `ask_previews`, da qualunque percorso arrivi: il `||` in `manifest_reveals` da solo
     lasciava il debito acceso (finding #1 della review).
+- Nome della sessione corrente (ICH-766): due fonti. `learn_session_name` (da `ModeUpdate`) vince sempre;
+  `global_attention_with_current` riempie solo un nome vuoto con `GlobalAttention.current_session`. Ogni
+  `permission_result(true)` emette `Effect::ReplayGlobalAttention` (la glue rifà la `subscribe`, Zellij rimanda lo
+  snapshot). `global_attention_changed` è un wrapper `#[cfg(test)]` con il nome vuoto, usato dai test vecchi: per il
+  percorso di produzione usa `global_attention_with_current`. Senza nome non funziona `MarkSeen` (click destro);
+  `session-next` invece seleziona già il peer.
 - `Sessions::badge()` gira a ogni evento (dentro `current_render_key`): `merge` è un percorso caldo, niente lavoro
   O(n²) lì.
 - Un repaint parte da `RadarChange.render`; la `RenderKey` può solo scartare un frame identico. Un input nuovo che
@@ -123,6 +129,11 @@ sono in [zellij.md](zellij.md).
   niente» gira in `Cards`. Una fixture di peer con un agente Running e `animating` false descrive uno stato che
   `PeerSession::summary` non produce: `working_zeta` ricava il flag dal kind. La densità di default è `cards`:
   l'e2e con il layout di default non vede il battito.
+- e2e del mini con i peer (ICH-766, `a_mini_shows_the_session_tree_right_after_its_grant`): il mini taglia i titoli a
+  3 colonne, quindi i nomi delle sessioni devono differire nelle prime lettere (`alf_…`, `bet_…`). Un solo peer: con
+  due peer basta metà del fix per avere 2 voci nel badge. `session_tree true` va su tutti i nodi plugin, anche in
+  `new_tab_template`. Tra la grant e i controlli niente `go-to-tab`, cambi di modo o output: mandano un
+  `ModeUpdate` o una push che nascondono il bug.
 - Un test e2e sul colore di una riga di un peer confronta il colore del glifo con quello di un agente locale al
   lavoro nella stessa sessione, non con un valore scritto a mano: il tema decide il colore.
 - Colore di un ruolo nei test di render (ICH-702, review): `ro()` usa `Hues::default()`, dove `hues.sgr(role)` è
@@ -288,6 +299,11 @@ sono in [zellij.md](zellij.md).
   - Il mini ignora il fold della sessione corrente.
   - Il numero vecchio dopo una chiusura o uno spostamento di tab nel peer è un limite accettato (seguiti B e C in
     [punti-aperti.md](punti-aperti.md)).
+- ICH-766 (scelte dell'utente del 2026-12-17): opzione A, lo snapshot di `GlobalAttentionUpdate` riempie solo un
+  nome della sessione vuoto e `ModeUpdate` resta l'autorità. Scartata «vince l'ultimo arrivato»: il titolo
+  oscillerebbe con la bozza della rinomina e tornerebbe al nome vecchio per fino a 5 s dopo una rinomina. Il replay
+  vale per ogni grant concessa (rail grande e mini). Nessuna nuova eccezione push-driven: è una sottoscrizione, come
+  `Effect::WatchSession`. La palette persa resta fuori perimetro ([punti-aperti.md](punti-aperti.md)).
 - Merge con `test-macos` senza runner (ICH-691, ICH-752): quando GitHub non assegna il runner macOS («not acquired by
   Runner») e gli altri job sono verdi, l'utente fa il merge lo stesso.
 - Lingua di Linear, PR e commit: regola 2 di [regole.md](regole.md).
