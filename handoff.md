@@ -38,6 +38,3 @@ Aggiornato il 2026-12-19. Questo file dice solo cosa fare nella prossima session
 
 - ICH-664: dove scrivere l'ADR (nella issue o in una cartella nuova di `docs/`) e su quale macchina lavorare, se serve
   il clone di zaag (`/Dati/Sviluppo/Progetti/Vendor/zaag` non esiste sulla VPS).
-- Seguiti rimasti senza issue in [memory/punti-aperti.md](memory/punti-aperti.md): patch al fork Zellij per ICH-766 e
-  ICH-777 (`ModeUpdate` alla grant, risveglio dei peer alla rinomina) e per ICH-752 (posizione dei tab); il resto sono
-  test mancanti e limiti già accettati.
