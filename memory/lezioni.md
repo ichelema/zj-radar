@@ -134,6 +134,13 @@ sono in [zellij.md](zellij.md).
   due peer basta metà del fix per avere 2 voci nel badge. `session_tree true` va su tutti i nodi plugin, anche in
   `new_tab_template`. Tra la grant e i controlli niente `go-to-tab`, cambi di modo o output: mandano un
   `ModeUpdate` o una push che nascondono il bug.
+- e2e del client lampo (ICH-776, `a_client_killed_before_its_minis_settle_leaves_every_tab_mini`): `attach_client`
+  aspetta il `»` del mini, cioè il `settle`; per un client che se ne va prima servono `attach_client_now` e
+  `kill_client`. Il test fallisce se il client vive 500 ms o più dall'attach («the second client lived N ms»): su un
+  attach in modo mini il full rail trova il mini già nominato e manda `grant-ready`, non `grant-ready-now`, quindi
+  nessun mini nuovo ha la grant (e il `settle`) prima di 500 ms (`grant_wait_ms`). Sulla VPS il client vive 403–409 ms:
+  su una macchina carica un fallimento sul tempo non è una regressione. Con il wasm di `main` fallisce su «the shown
+  tab lost its rail».
 - Un test e2e sul colore di una riga di un peer confronta il colore del glifo con quello di un agente locale al
   lavoro nella stessa sessione, non con un valore scritto a mano: il tema decide il colore.
 - Colore di un ruolo nei test di render (ICH-702, review): `ro()` usa `Hues::default()`, dove `hues.sgr(role)` è
@@ -216,6 +223,11 @@ sono in [zellij.md](zellij.md).
 - Le copie fatte con `git archive` hanno la data del commit: con una `target/` condivisa cargo può riusare il binario
   di test di un'altra copia, e il confronto con `main` risulta nullo. Fai `touch` dei sorgenti o usa una `target/`
   nuova (review di ICH-701).
+- Il 2026-12-18 la VPS (11 GiB di RAM, 511 MiB di swap) si è bloccata per pressione di memoria, senza OOM kill, ed è
+  stata riavviata (`journalctl -b -1`, «Under memory pressure»). In parallelo giravano un `cargo build` senza
+  `CARGO_BUILD_JOBS` di un'altra sessione, lo Zellij di `2_work-verify` e un `bun test`. Con più sessioni sulla VPS
+  lancia build ed e2e uno alla volta, sempre con `CARGO_BUILD_JOBS=4`. Dopo un crash l'ultimo passo della sessione
+  persa si legge nel suo transcript, `~/.claude/projects/<cartella del worktree>/<sessione>.jsonl`.
 
 ## Scelte di design chiuse
 
@@ -304,6 +316,13 @@ sono in [zellij.md](zellij.md).
   oscillerebbe con la bozza della rinomina e tornerebbe al nome vecchio per fino a 5 s dopo una rinomina. Il replay
   vale per ogni grant concessa (rail grande e mini). Nessuna nuova eccezione push-driven: è una sottoscrizione, come
   `Effect::WatchSession`. La palette persa resta fuori perimetro ([punti-aperti.md](punti-aperti.md)).
+- ICH-776 (scelta dell'utente del 2026-12-18): riparo alla visita. Dopo un client che si stacca prima del `settle` dei
+  suoi mini, il mini del tab guardato da un client rimasto si riapre subito; un tab in background resta senza rail
+  fino alla prima visita e lì torna in mini (criterio 1 riscritto). Un mini ricorda in `chose_shown` la propria
+  ultima scelta, che i manifest non sovrascrivono: una regola su `collapsed` scattava con un manifest vecchio durante
+  un toggle e divideva la sessione. Scartati: niente collasso cieco al `load` (il mini resta aperto accanto al full
+  rail all'avvio e in ogni tab nuovo) e riparo attivo via pipe (i collassi tardivi del client staccato sfuggono a un
+  solo sguardo).
 - Merge con `test-macos` senza runner (ICH-691, ICH-752): quando GitHub non assegna il runner macOS («not acquired by
   Runner») e gli altri job sono verdi, l'utente fa il merge lo stesso.
 - Lingua di Linear, PR e commit: regola 2 di [regole.md](regole.md).

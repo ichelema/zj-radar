@@ -8,6 +8,11 @@ il plugin e per le prove. Controlla un fatto sul sorgente prima di basarci un fi
 - Zellij tiene un'istanza di plugin per pane e per client (`PluginKey = (PluginId, ClientId)`): ogni attach crea
   istanze nuove, quindi lo stato «ultimo comando emesso» di un'istanza non è una verità (ICH-521).
 - Le istanze girano su un pool di thread fissati per plugin id, in ordine di `HashMap` (fisso per server, arbitrario).
+- Il collasso di un pane (`set_self_collapsed`) vale per il pane, non per il client: il collasso cieco al `load` del
+  mini di un client che si collega chiude il mini anche per gli altri client. `PaneUpdate` arriva a un'istanza
+  `(plugin, client)` solo se quel client guarda il tab (`targeted_plugin_ids` in `zellij-server/src/screen.rs`): se il
+  client nuovo se ne va prima del `settle`, i tab che nessuno guarda restano senza rail fino a una visita (ICH-776,
+  riprodotto dal vivo su 0.47.0).
 - Una pipe senza destinazione (keybind `MessagePlugin` senza plugin, `zellij pipe`) passa da `pipe_to_all_plugins` e
   arriva alle istanze di tutti i client. `PipeSource::Keybind` non nomina il client.
 - Le azioni del plugin (`switch_session`, `switch_tab_to`, `rebind_keys`) agiscono su `env.client_id` per i plugin non

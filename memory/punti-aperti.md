@@ -103,6 +103,8 @@ si chiude, rimuovi la sua voce. Una issue nuova parte solo con la conferma dell'
 - `run_print_cmd_emits_session_scoped_zellij_invocation` (`cli_run.rs`) non isola PATH né `XDG_CACHE_HOME`: chiama il
   vero `zellij list-sessions` e legge il vero `permissions.kdl` (sola lettura).
 - `BgTasks.waiting` è sempre false in produzione: solo i test di render lo mettono a true.
+- `shellcheck` 0.12.0 della VPS segnala SC2337 in `demo/record.sh` riga 29 (`rustup target list --installed | grep
+  -q`): `just ci` fallisce in `test-bash` sulla VPS prima di bats, non in CI. Preesistente, visto con ICH-776.
 
 ## Fuori dal repository
 
