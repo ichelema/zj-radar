@@ -340,6 +340,8 @@ sono in [zellij.md](zellij.md).
   un toggle e divideva la sessione. Scartati: niente collasso cieco al `load` (il mini resta aperto accanto al full
   rail all'avvio e in ogni tab nuovo) e riparo attivo via pipe (i collassi tardivi del client staccato sfuggono a un
   solo sguardo).
+- ICH-701 (scelta dell'utente del 2026-12-19): con molte sessioni e `session_tree`, titoli e linee dei peer possono
+  togliere tutte le card locali (in `compact` a 20 righe con 8 peer): resta così, nessuna precedenza alle card locali.
 - Merge con `test-macos` senza runner (ICH-691, ICH-752): quando GitHub non assegna il runner macOS («not acquired by
   Runner») e gli altri job sono verdi, l'utente fa il merge lo stesso.
 - Lingua di Linear, PR e commit: regola 2 di [regole.md](regole.md).
