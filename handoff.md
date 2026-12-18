@@ -13,10 +13,10 @@ Aggiornato il 2026-12-19. Questo file dice solo cosa fare nella prossima session
 - Ultima suite: la CI di `main` su `638ba11` (run `50410102926`) alla chiusura era in coda. La run precedente su
   `ff946dd` ha `checks` e `msrv` verdi e `test-macos` annullato senza runner (caso noto). Sul branch: test host 942,
   clippy, fmt, `just test-e2e` 39/39, verifica dal vivo PASS.
-- Produzione: sulla VPS il plugin e la CLI sono ancora la build release di `main` `d1bdd02` (ICH-766, dotfiles
-  `41497e5`): ICH-776 e ICH-777 non sono in produzione. `/usr/local/bin/zellij` è la build di `dist` con il fix di
-  ICH-678. Sul PC plugin e CLI restano vecchi finché non esegui lì `chezmoi git -- pull --ff-only` e
-  `chezmoi apply ~/.config/zellij/plugins/zj_radar.wasm ~/.local/bin/zj-radar`.
+- Produzione: sulla VPS il plugin e la CLI sono la build release di `main` `638ba11` (ICH-776 e ICH-777, dotfiles
+  `f147d0f`), dal 2026-12-19. Le sessioni Zellij aperte usano il plugin vecchio fino al riavvio.
+  `/usr/local/bin/zellij` è la build di `dist` con il fix di ICH-678. Sul PC plugin e CLI restano vecchi finché non
+  esegui lì `chezmoi git -- pull --ff-only` e `chezmoi apply ~/.config/zellij/plugins/zj_radar.wasm ~/.local/bin/zj-radar`.
 
 ## Prossimo passo
 
@@ -34,8 +34,6 @@ Aggiornato il 2026-12-19. Questo file dice solo cosa fare nella prossima session
 
 ## Decisioni che servono all'utente
 
-- Mettere in produzione ICH-776 e ICH-777 (wasm e CLI sulla VPS, poi i dotfiles): solo su richiesta, procedura in
-  [memory/ambiente.md](memory/ambiente.md).
 - ICH-664: dove scrivere l'ADR (nella issue o in una cartella nuova di `docs/`) e su quale macchina lavorare, se serve
   il clone di zaag (`/Dati/Sviluppo/Progetti/Vendor/zaag` non esiste sulla VPS).
 - Seguiti senza issue in [memory/punti-aperti.md](memory/punti-aperti.md): ICH-777 (patch Zellij che sveglia il
