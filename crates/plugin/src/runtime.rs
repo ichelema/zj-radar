@@ -547,6 +547,12 @@ pub(crate) struct PluginRuntime {
     /// Mini only: it has taken its place from a manifest (see
     /// [`settle`](Self::settle)).
     settled: bool,
+    /// Mini only: the last side this instance chose for its pane, shown or
+    /// not: collapsed at `load`, then `settle`, a toggle, the edge or a
+    /// repair. No manifest overwrites it, unlike `collapsed`: a manifest
+    /// older than the choice must not pass for another client's collapse
+    /// (see [`pair_changed`](Self::pair_changed)).
+    chose_shown: bool,
     /// One `SessionUpdate` is asked for and not here yet (`Effect::WatchSession`).
     session_look: bool,
     /// Ticks until this rail asks for one (0 = none due): a toggle that found
@@ -703,7 +709,8 @@ impl PluginRuntime {
         self.sync_selectable(&mut effects);
         // The mini rail starts collapsed, granted or not. Blind, since no
         // state reaches a plugin before its grant: `settle` brings it back up
-        // where the session shows its minis.
+        // where the session shows its minis, or, if this client leaves
+        // first, another client's settled instance does (`pair_changed`).
         if self.config.mini {
             (self.collapsed, self.hidden) = (true, true);
             effects.push(Effect::SetCollapsed(true));
@@ -1238,8 +1245,16 @@ impl PluginRuntime {
     /// Each rail follows the other into mini mode only, on the edge: the mini
     /// coming up collapses the full rail, the full rail going away brings the
     /// mini up. Nothing but a toggle leaves mini mode, so the collapse every
-    /// new mini instance does at `load` moves no one, and a stale manifest
-    /// racing a toggle repeats a state and moves nothing either.
+    /// new mini instance does at `load` moves no full rail, and a stale
+    /// manifest racing a toggle repeats a state and moves nothing either.
+    ///
+    /// A settled mini that chose to be shown comes back up whenever its full
+    /// rail is collapsed: its pane can only have gone down by another
+    /// client's new instance, collapsing blind at `load`. That instance's
+    /// `settle` would bring it back, but its client may leave first and
+    /// leave the tab with no rail (ICH-776). A toggle is no such collapse:
+    /// it reaches every instance of the pane before any manifest it causes,
+    /// and changes the choice.
     pub(crate) fn pair_changed(&mut self, pair: Pair) -> Outcome {
         let mut effects = Vec::new();
         let was = std::mem::replace(&mut self.sibling, pair.sibling);
@@ -1249,7 +1264,7 @@ impl PluginRuntime {
         if self.config.mini {
             if !self.settled {
                 self.settle(pair, &mut effects);
-            } else if pair.sibling == Some(true) && was != pair.sibling {
+            } else if pair.sibling == Some(true) && (was != pair.sibling || self.chose_shown) {
                 self.set_collapsed(false, &mut effects);
             }
             return self.collapse_outcome(effects);
@@ -1290,6 +1305,7 @@ impl PluginRuntime {
     fn settle(&mut self, pair: Pair, effects: &mut Vec<Effect>) {
         self.settled = true;
         let shown = pair.sibling == Some(true) || (!pair.named && pair.peer_mini_shown);
+        self.chose_shown = shown;
         self.collapsed = !shown;
         self.hidden |= !shown;
         if shown {
@@ -1322,6 +1338,7 @@ impl PluginRuntime {
     /// later expanded in a background tab would otherwise act and paint with a
     /// frozen view. `Visible(true)` or the next manifest clears it once shown.
     fn set_collapsed(&mut self, collapsed: bool, effects: &mut Vec<Effect>) -> bool {
+        self.chose_shown = !collapsed;
         if self.collapsed == collapsed {
             return false;
         }

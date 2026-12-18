@@ -1917,6 +1917,63 @@ fn mini_mode_survives_a_client_attaching_and_detaching() {
     eprintln!("[e2e] PASS: mini mode held while a second client attached and detached");
 }
 
+/// ICH-776: the new mini instances of a client that attaches in mini mode
+/// collapse their panes blind at load, and only their `settle`, after the
+/// grant wait, brings them back. A client killed before that left every tab
+/// with no rail, and the visits and toggles that followed split the session
+/// between full and mini. The remaining client's mini brings back the tab it
+/// shows at once, and a tab in the background on its first visit; a tab
+/// still unvisited moves with the next toggles.
+#[test]
+#[ignore = "e2e: requires zellij + built wasm; run via `just test-e2e`"]
+fn a_client_killed_before_its_minis_settle_leaves_every_tab_mini() {
+    let wasm = plugin_wasm_path();
+    assert!(
+        wasm.exists(),
+        "Plugin wasm not found at {wasm:?}. Build it:\n  cargo build --release --target wasm32-wasip1 -p zj-radar-plugin"
+    );
+    let s = ZellijSession::start(
+        &format!("zjr_minik_{}", std::process::id()),
+        &mini_rail_layout(&wasm, &["one", "two", "three"]),
+        &wasm,
+        pre_grant_permissions(&wasm),
+    );
+    let wait = Duration::from_secs(10);
+    let every_tab = |s: &ZellijSession, x: u64| (0..3).all(|tab| terminal_x(s, tab) == Some(x));
+
+    assert!(s.wait_until(wait, |s| ready_minis(s) == 3), "the mini rails never named their panes: {:?}", s.panes());
+    toggle_sidebar(&s);
+    assert!(s.wait_until(wait, |s| every_tab(s, 5)), "toggle → mini in every tab: {:?}", s.panes());
+
+    // Killed once its minis have collapsed the background tabs, which no
+    // manifest brings back, and before any of them can settle: on attach a
+    // mini asks for its grant no sooner than 500 ms after `grant-ready`
+    // (`grant_wait_ms`), and settles only once granted. A kill any later may
+    // come after a settle, and the run would not reproduce the drop-off.
+    let attached = std::time::Instant::now();
+    let mut other = s.attach_client_now();
+    let collapsed = |s: &ZellijSession| (1..3).all(|tab| terminal_x(s, tab) == Some(0));
+    assert!(s.wait_until(wait, collapsed), "the new minis never collapsed their panes: {:?}", s.panes());
+    other.kill_client();
+    let lived = attached.elapsed().as_millis();
+    assert!(lived < 500, "the second client lived {lived} ms: its minis may have settled before the kill");
+
+    assert!(s.wait_until(wait, |s| terminal_x(s, 0) == Some(5)), "the shown tab lost its rail: {:?}", s.panes());
+    std::thread::sleep(Duration::from_secs(3)); // past the late instances of the killed client
+    assert_eq!(terminal_x(&s, 0), Some(5), "a late instance took the rail: {:?}", s.panes());
+    // No settle of the killed client's minis brought a background tab back.
+    assert!(collapsed(&s), "a background tab came back before its visit: {:?}", s.panes());
+
+    s.run_action_checked(&["go-to-tab", "2"]);
+    assert!(s.wait_until(wait, |s| terminal_x(s, 1) == Some(5)), "a visited tab came up with no mini: {:?}", s.panes());
+    s.run_action_checked(&["go-to-tab", "1"]);
+    toggle_sidebar(&s);
+    assert!(s.wait_until(wait, |s| every_tab(s, 32)), "toggle → full in every tab: {:?}", s.panes());
+    toggle_sidebar(&s);
+    assert!(s.wait_until(wait, |s| every_tab(s, 5)), "toggle → mini in every tab: {:?}", s.panes());
+    eprintln!("[e2e] PASS: a client killed {lived} ms after it attached, before its minis settled, left every tab on the mini rail");
+}
+
 /// ICH-494: a tab opened while the session shows its mini rails comes up on
 /// the mini rail too, and the next toggle takes it along.
 #[test]

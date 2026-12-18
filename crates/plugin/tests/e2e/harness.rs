@@ -70,6 +70,15 @@ enum Launch {
     Background,
     /// Attach to a session that already runs (`attach_client`).
     Attach,
+    /// `Attach`, but return as soon as the client runs, before its rails
+    /// draw (`attach_client_now`).
+    AttachNow,
+}
+
+impl Launch {
+    fn attaches(self) -> bool {
+        matches!(self, Launch::Attach | Launch::AttachNow)
+    }
 }
 
 pub struct ZellijSession {
@@ -310,6 +319,14 @@ impl ZellijSession {
         Self::start_internal(&self.name, "", self.isolated.shared(), rows, cols, Launch::Attach)
     }
 
+    /// [`attach_client`](Self::attach_client) that returns as soon as the
+    /// client process runs, before its rails draw: a client that may drop off
+    /// before its instances settle (ICH-776).
+    pub fn attach_client_now(&self) -> ZellijSession {
+        let (rows, cols) = *self.size.lock().unwrap();
+        Self::start_internal(&self.name, "", self.isolated.shared(), rows, cols, Launch::AttachNow)
+    }
+
     /// `start`, but the session is created detached
     /// (`zellij attach --create-background`) and the PTY client attaches only
     /// after its plugins have loaded with no client connected.
@@ -331,7 +348,7 @@ impl ZellijSession {
         assert_zellij_version();
 
         // Kill any previous session with this name to avoid conflicts.
-        if launch != Launch::Attach {
+        if !launch.attaches() {
             let _ = isolated.command("zellij").args(["delete-session", name, "--force"]).output();
             let _ = isolated.command("zellij").args(["kill-session", name]).output();
             std::thread::sleep(Duration::from_millis(300));
@@ -341,7 +358,7 @@ impl ZellijSession {
         let dir = std::env::temp_dir().join(format!("zjradar-e2e-{name}"));
         std::fs::create_dir_all(&dir).unwrap();
         let layout_path = dir.join("layout.kdl");
-        if launch != Launch::Attach {
+        if !launch.attaches() {
             std::fs::write(&layout_path, layout_kdl).unwrap();
         }
 
@@ -354,7 +371,7 @@ impl ZellijSession {
         let mut cmd = CommandBuilder::new("zellij");
         let config = isolated.config_home().join("zellij").join("config.kdl");
         cmd.args(["--config", config.to_str().unwrap()]);
-        if launch == Launch::Attach {
+        if launch.attaches() {
             cmd.args(["attach", name]);
         } else if launch == Launch::Background {
             let created = isolated
@@ -410,7 +427,9 @@ impl ZellijSession {
             isolated,
             probes: AtomicU32::new(0),
         };
-        s.wait_until_ready();
+        if launch != Launch::AttachNow {
+            s.wait_until_ready();
+        }
         s
     }
 
@@ -425,6 +444,13 @@ impl ZellijSession {
     /// screen text, which lingers in the PTY buffer after death.
     pub fn is_alive(&mut self) -> bool {
         matches!(self._child.try_wait(), Ok(None))
+    }
+
+    /// Kill the client process this PTY drives, at once and with no detach,
+    /// as a client that drops off. The session lives on; `Drop` still ends it.
+    pub fn kill_client(&mut self) {
+        let _ = self._child.kill();
+        let _ = self._child.wait();
     }
 
     /// Poll the PTY buffer until the plugin's " RADAR" header appears, indicating
