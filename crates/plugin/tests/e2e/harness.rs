@@ -135,6 +135,8 @@ pub struct IsolatedEnvironment {
     socket: EnvironmentRoot,
     /// `bash` resolved from `PATH`: a fixed `/bin/bash` is absent on NixOS.
     shell: std::path::PathBuf,
+    /// Variables a test adds to every process (`set_env`), siblings included.
+    extra_env: Vec<(&'static str, std::ffi::OsString)>,
 }
 
 impl IsolatedEnvironment {
@@ -152,6 +154,7 @@ impl IsolatedEnvironment {
             shell: std::env::var_os("PATH")
                 .and_then(|path| find_bash(&path))
                 .expect("the e2e panes run bash, but there is no executable `bash` in an absolute PATH entry"),
+            extra_env: Vec::new(),
         };
         // Zellij ≥ 0.46 opens its desktop-setup wizard over the terminal pane
         // of a home where it is not the default terminal yet, swallowing every
@@ -173,7 +176,14 @@ impl IsolatedEnvironment {
             root: EnvironmentRoot::Shared(self.root.path().to_path_buf()),
             socket: EnvironmentRoot::Shared(self.socket.path().to_path_buf()),
             shell: self.shell.clone(),
+            extra_env: self.extra_env.clone(),
         }
+    }
+
+    /// Add `key=value` to the environment of every Zellij process, and so of
+    /// the server the first one starts. Call before `ZellijSession::start`.
+    pub fn set_env(&mut self, key: &'static str, value: &str) {
+        self.extra_env.push((key, value.into()));
     }
 
     fn home(&self) -> &Path {
@@ -245,6 +255,7 @@ impl IsolatedEnvironment {
             ("XDG_DATA_HOME", self.data_home().into()),
             ("ZELLIJ_SOCKET_DIR", self.socket_dir().into()),
         ]);
+        env.extend(self.extra_env.iter().cloned());
         env
     }
 
