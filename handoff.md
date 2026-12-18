@@ -8,7 +8,9 @@ Aggiornato il 2026-12-17. Questo file dice solo cosa fare nella prossima session
 - Ultimo merge su `main`: PR #47 (ICH-766, il mini rail mostra l'albero delle sessioni subito dopo la grant), merge
   `d1bdd02`. ICH-766 è Done.
 - Nessuna issue in corso: nessun worktree di issue, nessun branch di issue, nessuna PR aperta.
-- Prossima in coda: ICH-761, poi ICH-753 e ICH-664 ([memory/piano.md](memory/piano.md)).
+- Prossima in coda: ICH-776, poi ICH-777, ICH-761, ICH-753 e ICH-664 ([memory/piano.md](memory/piano.md)).
+- Sessione `Agent` sulla VPS: il 2026-12-18 era divisa tra full e mini (ICH-776); chiusi i mini di Notcurses e Tab #5
+  (`plugin_4`, `plugin_31`), quei due tab hanno solo il full rail fino a quando non li riapri.
 - ICH-680 è Blocked e aspetta il merge di zellij#6102.
 - Ultima suite: la CI di `main` su `d1bdd02` (run `50167243841`) era in coda alla chiusura della sessione. Sul branch
   la CI era verde salvo `test-macos`, annullato perché GitHub non ha assegnato il runner. Ultima CI verde su `main`:
@@ -23,14 +25,15 @@ Aggiornato il 2026-12-17. Questo file dice solo cosa fare nella prossima session
 1. Se non li hai già fatti, esegui i passi 1–5 di «Come riprendere il lavoro» in [CLAUDE.md](CLAUDE.md). Controlla
    l'esito della run `50167243841` su `main`; se è rossa per un motivo diverso dal runner macOS, apri prima
    [memory/punti-aperti.md](memory/punti-aperti.md) e la sezione «Test ed e2e» di [memory/lezioni.md](memory/lezioni.md).
-2. Leggi ICH-761 per intero, fai il recall in Hindsight su ICH-761 e leggi le pagine «Decisions» e «Conventions». Poi
-   proponi il comando e fermati:
+2. Leggi ICH-776 per intero (causa radice e riproduzione sono nella issue), fai il recall in Hindsight su ICH-776 e
+   leggi le pagine «Decisions» e «Conventions». Poi proponi il comando e fermati:
 
    ```text
-   /trinity:workflow:1_create-worktree main ICH-761
+   /trinity:workflow:1_create-worktree main ICH-776
    ```
 
-3. Dopo ICH-761 vengono ICH-753 e poi ICH-664. Prima di ICH-664 chiedi all'utente le decisioni della sezione sotto.
+3. Dopo ICH-776 vengono ICH-777, ICH-761, ICH-753 e poi ICH-664. Prima di ICH-664 chiedi all'utente le decisioni della
+   sezione sotto.
 
 ## Decisioni che servono all'utente
 
