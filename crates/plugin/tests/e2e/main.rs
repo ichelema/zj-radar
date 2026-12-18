@@ -1946,15 +1946,23 @@ fn a_client_killed_before_its_minis_settle_leaves_every_tab_mini() {
     assert!(s.wait_until(wait, |s| every_tab(s, 5)), "toggle → mini in every tab: {:?}", s.panes());
 
     // Killed once its minis have collapsed the background tabs, which no
-    // manifest brings back, and before their grant wait (500 ms at least).
+    // manifest brings back, and before any of them can settle: on attach a
+    // mini asks for its grant no sooner than 500 ms after `grant-ready`
+    // (`grant_wait_ms`), and settles only once granted. A kill any later may
+    // come after a settle, and the run would not reproduce the drop-off.
+    let attached = std::time::Instant::now();
     let mut other = s.attach_client_now();
     let collapsed = |s: &ZellijSession| (1..3).all(|tab| terminal_x(s, tab) == Some(0));
     assert!(s.wait_until(wait, collapsed), "the new minis never collapsed their panes: {:?}", s.panes());
     other.kill_client();
+    let lived = attached.elapsed().as_millis();
+    assert!(lived < 500, "the second client lived {lived} ms: its minis may have settled before the kill");
 
     assert!(s.wait_until(wait, |s| terminal_x(s, 0) == Some(5)), "the shown tab lost its rail: {:?}", s.panes());
     std::thread::sleep(Duration::from_secs(3)); // past the late instances of the killed client
     assert_eq!(terminal_x(&s, 0), Some(5), "a late instance took the rail: {:?}", s.panes());
+    // No settle of the killed client's minis brought a background tab back.
+    assert!(collapsed(&s), "a background tab came back before its visit: {:?}", s.panes());
 
     s.run_action_checked(&["go-to-tab", "2"]);
     assert!(s.wait_until(wait, |s| terminal_x(s, 1) == Some(5)), "a visited tab came up with no mini: {:?}", s.panes());
@@ -1963,7 +1971,7 @@ fn a_client_killed_before_its_minis_settle_leaves_every_tab_mini() {
     assert!(s.wait_until(wait, |s| every_tab(s, 32)), "toggle → full in every tab: {:?}", s.panes());
     toggle_sidebar(&s);
     assert!(s.wait_until(wait, |s| every_tab(s, 5)), "toggle → mini in every tab: {:?}", s.panes());
-    eprintln!("[e2e] PASS: a client killed before its minis settled left every tab on the mini rail");
+    eprintln!("[e2e] PASS: a client killed {lived} ms after it attached, before its minis settled, left every tab on the mini rail");
 }
 
 /// ICH-494: a tab opened while the session shows its mini rails comes up on
