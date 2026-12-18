@@ -546,6 +546,14 @@ over from the server that saved it.
   up. Nothing but a toggle leaves mini mode, so the collapse a new mini
   instance does at load moves no full rail, and a manifest that still shows
   the state before a toggle moves nothing.
+- **A settled mini that chose to be shown** comes back up whenever a manifest
+  shows its full rail collapsed: only another client's new instance,
+  collapsing blind at load, takes its pane down. That instance's `settle`
+  would bring it back, but its client may leave first (ICH-776). The choice
+  is the side the instance last picked (load, settle, toggle, edge, this
+  repair), never what a manifest showed: a manifest older than a toggle out
+  of mini mode can show the mini up and then both rails down before the full
+  rail lands, which is the toggle, not another client.
 - **`sidebar-toggle`** flips an instance that knows its pair: a full rail with
   a ready mini, a settled mini. Any other does not flip. It cannot tell which
   way the session went, because another client's instance may have moved its
@@ -568,6 +576,10 @@ With 12 tabs, 24 rails subscribed from `load` got their grant after 3.7–8.7 s
   their first manifest. That took 13–132 ms with 5 tabs, and up to about 2 s
   with 12, measured before a mini waited for its grant slot (*Permissions*,
   up to 2.1 s more; not measured again).
+- A client that leaves before its minis settle leaves the tabs no client
+  shows with no rail until one does: no manifest reaches their instances.
+  The tab a remaining client shows gets its mini back at once, a tab in the
+  background on its first visit, and a toggle moves both kinds along.
 - A tab whose rail did not know its pair follows a toggle one to two seconds
   late (2 s in a quiet session, where the toggle arms the ticks): a tab
   nobody visited, on the first toggle of a session. Showing the tab pairs

@@ -3568,6 +3568,49 @@ fn a_stale_manifest_after_a_toggle_does_not_undo_it() {
     assert_eq!(mini.pair_changed(mini_row(true, true)), Outcome::default());
 }
 
+/// ICH-776: a client that attaches in mini mode collapses every mini blind at
+/// `load`, and may leave before its instances settle. A mini that chose to be
+/// shown brings its pane back up, each time a late instance collapses it.
+#[test]
+fn a_shown_mini_comes_back_up_when_another_clients_load_collapses_it() {
+    let mut toggled = granted_mini();
+    toggled.control_pipe("sidebar-toggle"); // into mini mode
+    toggled.pair_changed(mini_row(false, true));
+    let mut attached = loaded_mini();
+    attached.pair_changed(mini_row(false, true)); // settled shown
+    for mut mini in [toggled, attached] {
+        assert_eq!(collapses(&mini.pair_changed(mini_row(true, true))), vec![false]);
+        mini.pair_changed(mini_row(false, true));
+        assert_eq!(collapses(&mini.pair_changed(mini_row(true, true))), vec![false], "a later instance");
+        assert_eq!(collapses(&mini.control_pipe("sidebar-toggle")), vec![true], "shown, so a toggle collapses it");
+    }
+
+    // Its full rail stays down through the blind collapse and the repair.
+    let mut full = full_with_mini();
+    full.control_pipe("sidebar-toggle"); // into mini mode
+    full.pair_changed(Pair { collapsed: true, ..mini_is(false) });
+    assert_eq!(collapses(&full.pair_changed(Pair { collapsed: true, ..mini_is(true) })), Vec::<bool>::new());
+    assert_eq!(collapses(&full.pair_changed(Pair { collapsed: true, ..mini_is(false) })), Vec::<bool>::new());
+    assert_eq!(collapses(&full.control_pipe("sidebar-toggle")), vec![false]);
+}
+
+/// The repair goes by what the mini chose, not by what a manifest showed: on
+/// the way out of mini mode a manifest older than its own collapse shows it
+/// up, and the next one, with both rails down before the full rail lands, is
+/// its own collapse. In full mode a blind collapse finds the mini down already.
+#[test]
+fn a_mini_does_not_take_its_own_collapse_for_another_clients() {
+    let mut mini = granted_mini();
+    mini.control_pipe("sidebar-toggle"); // into mini mode
+    mini.pair_changed(mini_row(false, true));
+    mini.control_pipe("sidebar-toggle"); // and out
+    mini.pair_changed(mini_row(false, true)); // another tab's rail landed first
+    assert_eq!(mini.pair_changed(mini_row(true, true)), Outcome::default());
+
+    let mut full_mode = granted_mini();
+    assert_eq!(full_mode.pair_changed(mini_row(true, false)), Outcome::default());
+}
+
 /// No manifest reaches a rail whose tab is in the background, so at its
 /// grant it asks for the session's, once.
 #[test]
