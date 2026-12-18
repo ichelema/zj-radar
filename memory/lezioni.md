@@ -67,8 +67,11 @@ sono in [zellij.md](zellij.md).
     chiede, e accende `previews_owed`. Il manifest successivo chiede come un reveal. Una richiesta `Reveal` che passa
     i controlli salda il debito in `ask_previews`, da qualunque percorso arrivi: il `||` in `manifest_reveals` da solo
     lasciava il debito acceso (finding #1 della review).
-- Nome della sessione corrente (ICH-766): due fonti. `learn_session_name` (da `ModeUpdate`) vince sempre;
-  `global_attention_with_current` riempie solo un nome vuoto con `GlobalAttention.current_session`. Ogni
+- Nome della sessione corrente (ICH-766, ICH-777): due fonti. `learn_session_name` (da `ModeUpdate`) vince sempre e
+  accende `session_name_confirmed` solo con un nome non vuoto; finché il flag è spento,
+  `global_attention_with_current` sostituisce il nome con ogni `GlobalAttention.current_session` non vuoto. Nel ramo
+  del cambio chiama `Sessions::set_own` prima di `update_global`: altrimenti, in quell'update, il peer che ha preso il
+  nome vecchio resta la sessione propria (niente anteprima, kind ricordato perso). Ogni
   `permission_result(true)` emette `Effect::ReplayGlobalAttention` (la glue rifà la `subscribe`, Zellij rimanda lo
   snapshot). `global_attention_changed` è un wrapper `#[cfg(test)]` con il nome vuoto, usato dai test vecchi: per il
   percorso di produzione usa `global_attention_with_current`. Senza nome non funziona `MarkSeen` (click destro);
@@ -134,6 +137,13 @@ sono in [zellij.md](zellij.md).
   due peer basta metà del fix per avere 2 voci nel badge. `session_tree true` va su tutti i nodi plugin, anche in
   `new_tab_template`. Tra la grant e i controlli niente `go-to-tab`, cambi di modo o output: mandano un
   `ModeUpdate` o una push che nascondono il bug.
+- e2e della rinomina (ICH-777, `a_mini_granted_right_after_a_rename_takes_the_new_session_name`): lo snapshot del
+  server resta vecchio fino al giro del servizio dei peer, quindi il test rallenta lo scan con
+  `IsolatedEnvironment::set_env("ZELLIJ_PEER_SCAN_INTERVAL_MS", "600000")`; senza, dipende da una finestra di 0–5 s.
+  Dopo la rinomina metti `a.name` al nome nuovo prima di `attach_client` (attach e `Drop` vanno per nome). Dopo
+  `kill_client` lo schermo da leggere è quello del client nuovo, e niente output nei pane: un `NewOutput` sveglia il
+  servizio e nasconde il bug. Il mini distingue la sessione corrente solo dal colore (l'accent di `»`): controlla
+  `fgcolor` delle celle, non solo il testo (finding #1 della review).
 - e2e del client lampo (ICH-776, `a_client_killed_before_its_minis_settle_leaves_every_tab_mini`): `attach_client`
   aspetta il `»` del mini, cioè il `settle`; per un client che se ne va prima servono `attach_client_now` e
   `kill_client`. Il test fallisce se il client vive 500 ms o più dall'attach («the second client lived N ms»): su un
@@ -311,11 +321,18 @@ sono in [zellij.md](zellij.md).
   - Il mini ignora il fold della sessione corrente.
   - Il numero vecchio dopo una chiusura o uno spostamento di tab nel peer è un limite accettato (seguiti B e C in
     [punti-aperti.md](punti-aperti.md)).
-- ICH-766 (scelte dell'utente del 2026-12-17): opzione A, lo snapshot di `GlobalAttentionUpdate` riempie solo un
-  nome della sessione vuoto e `ModeUpdate` resta l'autorità. Scartata «vince l'ultimo arrivato»: il titolo
+- ICH-766 (scelte dell'utente del 2026-12-17): opzione A, lo snapshot di `GlobalAttentionUpdate` dà il nome della
+  sessione solo finché nessun `ModeUpdate` lo dà (allentata da ICH-777, sotto) e `ModeUpdate` resta l'autorità.
+  Scartata «vince l'ultimo arrivato»: il titolo
   oscillerebbe con la bozza della rinomina e tornerebbe al nome vecchio per fino a 5 s dopo una rinomina. Il replay
   vale per ogni grant concessa (rail grande e mini). Nessuna nuova eccezione push-driven: è una sottoscrizione, come
   `Effect::WatchSession`. La palette persa resta fuori perimetro ([punti-aperti.md](punti-aperti.md)).
+- ICH-777 (scelte dell'utente del 2026-12-18): un nome che nessun `ModeUpdate` con nome non vuoto ha confermato
+  segue ogni snapshot, non solo quando è vuoto. `ModeUpdate(None)` e una bozza di rinomina cancellata (`Some("")`)
+  non confermano. Caso peggiore accettato: nome vecchio per al massimo uno scan dei peer dopo la rinomina. Scartate
+  `SessionUpdate` alla grant (arriva solo al prossimo report di stato, payload pesante) e «nessun codice». I passi
+  4–5 della riproduzione originale mostravano l'albero giusto letto male: nel mini la corrente si vede solo dal
+  colore, e i peer prima di lei in ordine alfabetico stanno sopra.
 - ICH-776 (scelta dell'utente del 2026-12-18): riparo alla visita. Dopo un client che si stacca prima del `settle` dei
   suoi mini, il mini del tab guardato da un client rimasto si riapre subito; un tab in background resta senza rail
   fino alla prima visita e lì torna in mini (criterio 1 riscritto). Un mini ricorda in `chose_shown` la propria

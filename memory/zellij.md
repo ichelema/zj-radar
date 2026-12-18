@@ -71,6 +71,13 @@ il plugin e per le prove. Controlla un fatto sul sorgente prima di basarci un fi
   plugin), un cambio di modo o di tab, una rinomina o un reconfigure, e solo verso i tab con un client sopra: nessun
   comando del plugin lo chiede. In modo RenameSession `ModeUpdate` porta la bozza del nome
   (`displayed_session_name` in `screen.rs`); il nome nuovo arriva ai peer al giro successivo (fino a 5 s).
+- Dopo una rinomina anche `GlobalAttention.current_session` (e `last_global_attention`, che il replay rimanda) resta
+  vecchio fino al giro di `PeerAttentionService`: `rename_session` aggiorna `current_session_name` ma non sveglia il
+  servizio, e `refresh_own_name` (`attention/peers.rs`) gira solo dopo uno scan (5 s) o un job (attention locale,
+  cartella dei socket). Ritardo misurato: 0,65–2,74 s (ICH-777, sorgente di `dist` e prova dal vivo). La variabile
+  `ZELLIJ_PEER_SCAN_INTERVAL_MS` del server (presente già in v0.46.0) cambia l'intervallo dello scan. I socket hanno
+  il nome dell'id della sessione: la rinomina non tocca la cartella dei socket. `/proc/<pid>/environ` del server
+  mostra ancora il `ZELLIJ_SESSION_NAME` di prima della rinomina, ma non è la fonte del nome.
 - `GlobalAttention.current_session` (zellij-tile 0.46.0) è il nome della sessione corrente: è il nome che marca la
   voce `is_current`, ed è presente anche con l'attention disabilitata.
 - Un Done o Error di un pane visibile è marcato «visto» subito: Working → Idle, e il Done resta solo in

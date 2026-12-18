@@ -9,8 +9,13 @@ si chiude, rimuovi la sua voce. Una issue nuova parte solo con la conferma dell'
   palette e il modo di input del primo `ModeUpdate`: il mini resta con i colori di default fino a un cambio di modo o
   di tab, o al load di un altro plugin. Nessuna API del plugin chiede un `ModeUpdate` ([zellij.md](zellij.md)); una
   strada è una patch al fork Zellij (`ModeUpdate` rimandato alla grant). Non provato dal vivo quanto si vede la
-  differenza con il tema di default. Caso peggiore accettato dell'opzione A: una grant nei 5 s dopo una rinomina
-  della sessione dà al mini il nome vecchio fino al prossimo `ModeUpdate`.
+  differenza con il tema di default. La stessa patch chiuderebbe anche il ritardo del nome di ICH-777.
+- **ICH-777** (fuori perimetro). Una patch al fork Zellij che sveglia `PeerAttentionService` alla rinomina toglierebbe
+  il ritardo dello snapshot (fino a uno scan): oggi un mini con la grant in quella finestra mostra il nome vecchio
+  fino al push successivo. Due difetti notati durante il lavoro, non aperti come issue:
+  - un'anteprima chiesta mentre il peer sta partendo torna `tabs=[]` senza errore: il full rail resta con `▾ <peer>`
+    senza tab, e il mini con il titolo del peer senza righe, fino a un reveal (visto dal vivo il 2026-12-18);
+  - nel mini la sessione corrente si distingue dai peer solo per il colore.
 - **ICH-752** (scelta dell'utente del 2026-12-15: niente issue per ora). Il numero del tab di un peer nel mini viene
   solo dall'anteprima. Due seguiti restano possibili.
   - (B) Dopo un'anteprima fallita, una nuova richiesta alla push successiva, al massimo 2 tentativi. Allarga la
