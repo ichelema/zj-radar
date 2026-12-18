@@ -36,8 +36,9 @@ Aggiornato il 2026-12-19. Questo file dice solo cosa fare nella prossima session
 
 - ICH-664: dove scrivere l'ADR (nella issue o in una cartella nuova di `docs/`) e su quale macchina lavorare, se serve
   il clone di zaag (`/Dati/Sviluppo/Progetti/Vendor/zaag` non esiste sulla VPS).
-- Seguiti senza issue in [memory/punti-aperti.md](memory/punti-aperti.md): ICH-777 (patch Zellij che sveglia il
-  servizio dei peer alla rinomina; anteprima vuota di un peer che sta partendo; sessione corrente del mini
-  riconoscibile solo dal colore), ICH-766 (palette del mini persa prima della grant), ICH-752 (retry dell'anteprima,
-  patch Zellij per la posizione dei tab), ICH-749, ICH-701, ICH-691, ICH-693, ICH-692, e l'avviso SC2337 che fa
-  fallire `test-bash` sulla VPS. Aprire o no una issue.
+- Issue nuove in Backlog del 2026-12-19, fuori dalla coda: ICH-785 (peer appena partito senza tab), ICH-786 (header
+  `N!` senza i peer), ICH-787 (SC2337 in `demo/record.sh`), ICH-788 (due test CLI non ermetici). Chiedi all'utente se
+  e dove metterle in [memory/piano.md](memory/piano.md).
+- Seguiti rimasti senza issue in [memory/punti-aperti.md](memory/punti-aperti.md): patch al fork Zellij per ICH-766 e
+  ICH-777 (`ModeUpdate` alla grant, risveglio dei peer alla rinomina) e per ICH-752 (posizione dei tab); il resto sono
+  test mancanti e limiti già accettati.
