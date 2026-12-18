@@ -1374,6 +1374,86 @@ fn a_rail_named_by_the_snapshot_marks_panes_seen() {
     assert_eq!(seen(&mut rail("work")), vec![Effect::MarkSeen { session: "work".into(), pane_id: 10 }]);
 }
 
+/// ICH-777 fixtures: a session that took the name `alf` this rail's session
+/// had before a rename, with a Claude pane at work and then idle.
+const ALF_WORK: &str = r#"{"session_name":"alf","running":1,"attention":0,"pane_kinds":[[7,"claude"]],
+    "tabs":[{"name":"api","panes":[{"pane_id":7,"kind":"claude","status":"running","label":"w"}]}]}"#;
+const ALF_IDLE: &str = r#"{"session_name":"alf","running":0,"attention":0,
+    "tabs":[{"name":"api","panes":[{"pane_id":7,"kind":"other","status":"idle","label":"w"}]}]}"#;
+
+fn badge_names(rt: &PluginRuntime) -> Vec<(String, bool)> {
+    rt.sessions.badge().into_iter().map(|e| (e.name, e.is_current)).collect()
+}
+
+/// ICH-777: a mini granted within a peer scan of a rename replays a snapshot
+/// that still names the session as before. With no `ModeUpdate` to correct
+/// it, the next snapshot's name replaces it; the old name kept the session
+/// that took it out of the badge (a peer named like the current session).
+#[test]
+fn an_unconfirmed_session_name_follows_each_snapshot() {
+    let mut rt = granted_runtime();
+    rt.global_attention_with_current("alf".into(), vec![]);
+    let out = rt.global_attention_with_current("zed".into(), vec![fresh(ALF_IDLE)]);
+    assert!(out.render, "the session tree changed");
+    assert_eq!(badge_names(&rt), [("alf".into(), false), ("zed".into(), true)]);
+
+    rt.tabs_changed(vec![tab(0, "a", true)]);
+    rt.own_plugin_tab_changed(Some(0));
+    rt.radar.set_tab_panes_for_position(0, vec![pane(10)]);
+    rt.push(10, Status::from_wire("pending"));
+    let _ = rt.render(100, 80);
+    let line = (0..rt.last_render_height as isize)
+        .find(|&l| rt.target_at_line(l) == Some((0, Some(10))))
+        .expect("pane 10 has a line");
+    let marked = rt.mouse_right_click(line, 0).effects;
+    assert_eq!(marked, vec![Effect::MarkSeen { session: "zed".into(), pane_id: 10 }], "not the other session");
+}
+
+/// ICH-777: the update that replaces the name must already see the session
+/// that took the old one as a peer — ask for its preview (`autocompact
+/// false` expands it) and remember its agent kind for when it goes idle.
+#[test]
+fn the_snapshot_that_renames_the_session_treats_the_old_name_as_a_peer() {
+    let tree_off = config::Config { session_tree: true, autocompact: false, ..config() };
+    let mut rt = PluginRuntime::default();
+    rt.load(tree_off);
+    rt.permission_result(true);
+    rt.global_attention_with_current("alf".into(), vec![]);
+    rt.tabs_changed(vec![tab(0, "team", true)]);
+    let out = rt.global_attention_with_current("zed".into(), vec![fresh(ALF_WORK)]);
+    assert_eq!(preview_requests(&out), ["alf"]);
+
+    rt.global_attention_with_current("zed".into(), vec![fresh(ALF_IDLE)]);
+    let badge = rt.sessions.badge();
+    let alf = badge.iter().find(|e| e.name == "alf").expect("alf in the badge");
+    let kinds: Vec<&str> = alf.tabs.iter().flat_map(|t| &t.panes).map(|p| p.kind.as_str()).collect();
+    assert_eq!(kinds, ["claude"], "the idle pane keeps the kind it reported at work");
+}
+
+/// ICH-777: only a `ModeUpdate` that names the session confirms the name;
+/// after it no snapshot changes it. A nameless one, or a rename's draft
+/// erased to nothing, leaves the name to the snapshot as before.
+#[test]
+fn only_a_mode_update_with_a_name_confirms_the_session_name() {
+    let mut rt = granted_runtime();
+    rt.global_attention_with_current("alf".into(), vec![fresh(ZETA)]);
+    rt.session_name_changed(Some("alf".into()));
+    rt.global_attention_with_current("old".into(), vec![fresh(ZETA)]);
+    assert_eq!(badge_names(&rt)[0], ("alf".into(), true), "confirmed by a ModeUpdate that changed nothing");
+
+    let mut rt = granted_runtime();
+    rt.global_attention_with_current("alf".into(), vec![fresh(ZETA)]);
+    rt.session_name_changed(None);
+    rt.global_attention_with_current("zed".into(), vec![fresh(ZETA)]);
+    assert_eq!(badge_names(&rt)[0], ("zed".into(), true), "a nameless ModeUpdate confirms nothing");
+
+    let mut rt = granted_runtime();
+    rt.session_name_changed(Some("work".into()));
+    rt.session_name_changed(Some(String::new()));
+    rt.global_attention_with_current("work".into(), vec![fresh(ZETA)]);
+    assert_eq!(badge_names(&rt)[0], ("work".into(), true), "an erased draft leaves the name to the snapshot");
+}
+
 #[test]
 fn with_autocompact_off_a_fresh_rail_shows_and_asks_for_the_peer_it_came_from() {
     // A click on another session's tab moves the client there: that session's

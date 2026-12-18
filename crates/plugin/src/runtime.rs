@@ -33,7 +33,7 @@
 //!   see `docs/design.md`, "Why not SessionUpdate").
 //! - [`global_attention_with_current`](PluginRuntime::global_attention_with_current) —
 //!   every other session, from Zellij's `GlobalAttentionUpdate`, and the
-//!   current session's name when no `ModeUpdate` has given it yet.
+//!   current session's name until a `ModeUpdate` gives it.
 //! - [`timer`](PluginRuntime::timer) — periodic tick (animation +
 //!   needs-permission repaint + cross-session cycle commit).
 //! - [`mouse_click`](PluginRuntime::mouse_click) — resolved against the cached
@@ -425,6 +425,11 @@ pub(crate) struct PluginRuntime {
     /// first `ModeUpdate` lands — `project` withholds the own badge row
     /// while empty.
     own_session_name: String,
+    /// The latest `ModeUpdate` named the session (a non-empty name). Until
+    /// then `GlobalAttention.current_session` stands in for the name: an
+    /// instance granted late never got a `ModeUpdate`, and the snapshot it
+    /// got at its grant may still carry the name from before a rename.
+    session_name_confirmed: bool,
     /// The Zellij input mode from the latest `ModeUpdate` (`mode_changed`);
     /// `None` until the first one lands. Tracked whether or not `show_mode`
     /// is on, so a live toggle shows the current mode at once — but it reaches
@@ -1476,6 +1481,9 @@ impl PluginRuntime {
             // Nameless: nothing to learn, but a shown mode may still repaint.
             return if change.render { self.project(vec![], change, self.last_now_epoch_s) } else { Outcome::none() };
         };
+        // A rename's draft erased to nothing names no session: the snapshot
+        // fills the name until the next keystroke, as before ICH-777.
+        self.session_name_confirmed = !name.is_empty();
         if name != self.own_session_name {
             // The name is the own row's identity, which no radar mutation
             // tracks — drop the cached generation so `project` re-derives it
@@ -1514,18 +1522,24 @@ impl PluginRuntime {
     /// for an expanded peer whose cached preview these items contradict.
     ///
     /// `current` is the session's own name (`GlobalAttention.current_session`).
-    /// It fills only a name no `ModeUpdate` has given yet: an instance without
-    /// the grant missed that first `ModeUpdate`, and the next comes only with a
-    /// mode change. `ModeUpdate` stays the authority: it carries a rename's
-    /// draft and a rename at once, while this name lags a rename by up to a
-    /// peer scan.
+    /// It stands in for the name until a `ModeUpdate` gives one
+    /// (`session_name_confirmed`): an instance without the grant missed that
+    /// first `ModeUpdate`, and the next comes only with a mode or tab change.
+    /// Each snapshot replaces the name it stands in for, since the one a late
+    /// grant replays can predate a rename (ICH-777). `ModeUpdate` stays the
+    /// authority: it carries a rename's draft and a rename at once, while
+    /// this name lags a rename by up to a peer scan.
     pub(crate) fn global_attention_with_current(&mut self, current: String, peers: Vec<SessionSummary>) -> Outcome {
-        if self.own_session_name.is_empty() && !current.is_empty() {
+        let mut renamed = false;
+        if !current.is_empty() && !self.session_name_confirmed && current != self.own_session_name {
             self.own_session_name = current;
-            self.summary_gen = None;
+            // Own row first: `update_global` and the preview requests below
+            // must already treat a peer that took the old name as a peer.
+            self.summary_gen = Some(self.radar.generation());
+            renamed = self.sessions.set_own(self.own_counts());
         }
         self.sessions.set_show_trees(self.peer_trees());
-        let change = RadarChange { render: self.sessions.update_global(peers), ..RadarChange::default() };
+        let change = RadarChange { render: self.sessions.update_global(peers) | renamed, ..RadarChange::default() };
         let mut effects = Vec::new();
         self.ask_previews(PreviewTrigger::Push, &mut effects);
         self.project(effects, change, self.last_now_epoch_s)

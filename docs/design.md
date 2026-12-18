@@ -1023,9 +1023,11 @@ list is refreshed only on request: a plugin calling the blocking
 and attention panes. The session's own name arrives push-style via
 `Event::ModeUpdate`, and may legitimately be `None` before Zellij assigns one.
 `GlobalAttentionUpdate` names it too (`current_session`), and that name
-fills only a name no `ModeUpdate` has given: a mini granted late never got
-the first `ModeUpdate`. `ModeUpdate` wins, since it carries a rename at
-once while the global update lags it by up to a peer scan.
+stands in for the name until a `ModeUpdate` gives one: a mini granted late
+never got the first `ModeUpdate`. Each update replaces the name it stands
+in for, since the snapshot replayed at a late grant can predate a rename.
+`ModeUpdate` wins, since it carries a rename at once while the global
+update lags it by up to a peer scan.
 The one `SessionUpdate` a rail takes for its pair (§5, *The rail pair*) is
 read for the current session's pane manifest only, never for the peer list.
 
