@@ -1354,24 +1354,27 @@ fn the_snapshot_name_never_overrides_the_mode_update_one() {
 /// brings it back.
 #[test]
 fn a_rail_named_by_the_snapshot_marks_panes_seen() {
-    let rail = |current: &str| {
+    let seen = |current: &str| {
         let mut rt = granted_runtime();
         rt.global_attention_with_current(current.into(), vec![fresh(ZETA)]);
-        rt.tabs_changed(vec![tab(0, "a", true)]);
-        rt.own_plugin_tab_changed(Some(0));
-        rt.radar.set_tab_panes_for_position(0, vec![pane(10)]);
-        rt.push(10, Status::from_wire("pending"));
-        let _ = rt.render(100, 80);
-        rt
+        right_click_a_waiting_pane(&mut rt)
     };
-    let seen = |rt: &mut PluginRuntime| {
-        let line = (0..rt.last_render_height as isize)
-            .find(|&l| rt.target_at_line(l) == Some((0, Some(10))))
-            .expect("pane 10 has a line");
-        rt.mouse_right_click(line, 0).effects
-    };
-    assert_eq!(seen(&mut rail("")), vec![], "no session to mark the pane in");
-    assert_eq!(seen(&mut rail("work")), vec![Effect::MarkSeen { session: "work".into(), pane_id: 10 }]);
+    assert_eq!(seen(""), vec![], "no session to mark the pane in");
+    assert_eq!(seen("work"), vec![Effect::MarkSeen { session: "work".into(), pane_id: 10 }]);
+}
+
+/// Seat a waiting pane 10 in the rail's own tab, render, and right-click its
+/// line: the effects a click to mark it seen emits.
+fn right_click_a_waiting_pane(rt: &mut PluginRuntime) -> Vec<Effect> {
+    rt.tabs_changed(vec![tab(0, "a", true)]);
+    rt.own_plugin_tab_changed(Some(0));
+    rt.radar.set_tab_panes_for_position(0, vec![pane(10)]);
+    rt.push(10, Status::from_wire("pending"));
+    let _ = rt.render(100, 80);
+    let line = (0..rt.last_render_height as isize)
+        .find(|&l| rt.target_at_line(l) == Some((0, Some(10))))
+        .expect("pane 10 has a line");
+    rt.mouse_right_click(line, 0).effects
 }
 
 /// ICH-777 fixtures: a session that took the name `alf` this rail's session
@@ -1396,16 +1399,7 @@ fn an_unconfirmed_session_name_follows_each_snapshot() {
     let out = rt.global_attention_with_current("zed".into(), vec![fresh(ALF_IDLE)]);
     assert!(out.render, "the session tree changed");
     assert_eq!(badge_names(&rt), [("alf".into(), false), ("zed".into(), true)]);
-
-    rt.tabs_changed(vec![tab(0, "a", true)]);
-    rt.own_plugin_tab_changed(Some(0));
-    rt.radar.set_tab_panes_for_position(0, vec![pane(10)]);
-    rt.push(10, Status::from_wire("pending"));
-    let _ = rt.render(100, 80);
-    let line = (0..rt.last_render_height as isize)
-        .find(|&l| rt.target_at_line(l) == Some((0, Some(10))))
-        .expect("pane 10 has a line");
-    let marked = rt.mouse_right_click(line, 0).effects;
+    let marked = right_click_a_waiting_pane(&mut rt);
     assert_eq!(marked, vec![Effect::MarkSeen { session: "zed".into(), pane_id: 10 }], "not the other session");
 }
 
