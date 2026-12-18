@@ -8,7 +8,8 @@ Aggiornato il 2026-12-19. Questo file dice solo cosa fare nella prossima session
 - Ultimo merge su `main`: PR #49 (ICH-777, un mini che riceve la grant subito dopo una rinomina prende il nome nuovo
   della sessione), merge `638ba11`. ICH-777 è Done.
 - Nessuna issue in corso: nessun worktree di issue, nessun branch di issue (locale o remoto), nessuna PR aperta.
-- Prossima in coda: ICH-761, poi ICH-753 e ICH-664 ([memory/piano.md](memory/piano.md)).
+- Prossima in coda: ICH-787, poi ICH-788, ICH-785, ICH-761, ICH-786, ICH-753 e ICH-664
+  ([memory/piano.md](memory/piano.md)).
 - ICH-680 è Blocked e aspetta il merge di zellij#6102.
 - Ultima suite: la CI di `main` su `638ba11` (run `50410102926`) alla chiusura era in coda. La run precedente su
   `ff946dd` ha `checks` e `msrv` verdi e `test-macos` annullato senza runner (caso noto). Sul branch: test host 942,
@@ -23,22 +24,20 @@ Aggiornato il 2026-12-19. Questo file dice solo cosa fare nella prossima session
 1. Se non li hai già fatti, esegui i passi 1–5 di «Come riprendere il lavoro» in [CLAUDE.md](CLAUDE.md). Controlla
    l'esito della run `50410102926` su `main`; se è rossa per un motivo diverso dal runner macOS, apri prima
    [memory/punti-aperti.md](memory/punti-aperti.md) e la sezione «Test ed e2e» di [memory/lezioni.md](memory/lezioni.md).
-2. Leggi ICH-761 per intero, fai il recall in Hindsight su ICH-761 e leggi le pagine «Decisions» e «Conventions». Poi
+2. Leggi ICH-787 per intero, fai il recall in Hindsight su ICH-787 e leggi le pagine «Decisions» e «Conventions». Poi
    proponi il comando e fermati:
 
    ```text
-   /trinity:workflow:1_create-worktree main ICH-761
+   /trinity:workflow:1_create-worktree main ICH-787
    ```
 
-3. Dopo ICH-761 vengono ICH-753 e poi ICH-664. Prima di ICH-664 chiedi all'utente le decisioni della sezione sotto.
+3. Poi segui la coda di [memory/piano.md](memory/piano.md). ICH-785 e ICH-786 chiedono una scelta dell'utente nel
+   piano. Prima di ICH-664 chiedi all'utente le decisioni della sezione sotto.
 
 ## Decisioni che servono all'utente
 
 - ICH-664: dove scrivere l'ADR (nella issue o in una cartella nuova di `docs/`) e su quale macchina lavorare, se serve
   il clone di zaag (`/Dati/Sviluppo/Progetti/Vendor/zaag` non esiste sulla VPS).
-- Issue nuove in Backlog del 2026-12-19, fuori dalla coda: ICH-785 (peer appena partito senza tab), ICH-786 (header
-  `N!` senza i peer), ICH-787 (SC2337 in `demo/record.sh`), ICH-788 (due test CLI non ermetici). Chiedi all'utente se
-  e dove metterle in [memory/piano.md](memory/piano.md).
 - Seguiti rimasti senza issue in [memory/punti-aperti.md](memory/punti-aperti.md): patch al fork Zellij per ICH-766 e
   ICH-777 (`ModeUpdate` alla grant, risveglio dei peer alla rinomina) e per ICH-752 (posizione dei tab); il resto sono
   test mancanti e limiti già accettati.
