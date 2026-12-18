@@ -2060,6 +2060,59 @@ fn a_mini_shows_the_session_tree_right_after_its_grant() {
     eprintln!("[e2e] PASS: a mini shows the session tree right after its grant");
 }
 
+/// ICH-777: after a rename the server's attention snapshot keeps the old
+/// session name until its peer service wakes (a scan, at most 5 s, or a peer
+/// event). A mini granted in that window took the old name from the snapshot
+/// replayed at its grant, and kept it past every later push: a new session
+/// with the old name then read as the current one and dropped out of the
+/// tree. The slowed scan holds the window open until the sibling starts.
+/// Nothing between the rename and the checks may change the mode or the tab,
+/// or print in a pane: a `ModeUpdate` or a peer event would hide the bug.
+#[test]
+#[ignore = "e2e: requires zellij + built wasm; run via `just test-e2e`"]
+fn a_mini_granted_right_after_a_rename_takes_the_new_session_name() {
+    let wasm = plugin_wasm_path();
+    assert!(
+        wasm.exists(),
+        "Plugin wasm not found at {wasm:?}. Build it:\n  cargo build --release --target wasm32-wasip1 -p zj-radar-plugin"
+    );
+    let layout = mini_rail_layout(&wasm, &["one"]);
+    let tree_layout = layout
+        .replace(".wasm\"\n", ".wasm\" { session_tree true; }\n")
+        .replace("mini true", "mini true\n                    session_tree true");
+    assert_eq!(tree_layout.matches("session_tree true").count(), 4, "{tree_layout}");
+    let pid = std::process::id();
+    let mut isolated = pre_grant_permissions(&wasm);
+    isolated.set_env("ZELLIJ_PEER_SCAN_INTERVAL_MS", "600000");
+    let mut a = ZellijSession::start(&format!("alf_{pid}"), &tree_layout, &wasm, isolated);
+    let wait = Duration::from_secs(10);
+    assert!(a.wait_until(wait, |s| ready_minis(s) == 1), "the mini never got its grant: {:?}", a.panes());
+
+    let renamed = format!("zed_{pid}");
+    a.run_action_checked(&["rename-session", &renamed]);
+    let listed = a.wait_until(wait, |s| s.isolated_session_names().contains(&renamed));
+    assert!(listed, "the session was never renamed: {:?}", a.isolated_session_names());
+    // `attach_client` and `Drop` go by `name`.
+    let old = std::mem::replace(&mut a.name, renamed);
+
+    // The new client's rails load fresh: its mini asks for its grant late and
+    // misses the `ModeUpdate` that names the session.
+    a.kill_client();
+    let c = a.attach_client();
+    toggle_sidebar(&c);
+    assert!(c.wait_until(wait, |s| terminal_x(s, 0) == Some(5)), "toggle → mini: {:?}", c.panes());
+    assert!(c.wait_for_sidebar(5, "»", wait), "the mini never drew:\n{}", sidebar_region(&c.screen(), 5));
+
+    let b = c.start_sibling(&old, &sidebar_layout(&wasm));
+    let tree = |s: &ZellijSession| {
+        let mini = sidebar_region(&s.screen(), 5);
+        mini.contains("al") && mini.contains("───") && mini.contains("ze")
+    };
+    let shown = c.wait_until(wait, tree);
+    assert!(shown, "the mini lost {} or took it for itself:\n{}", b.name, sidebar_region(&c.screen(), 5));
+    eprintln!("[e2e] PASS: a mini granted right after a rename takes the new session name");
+}
+
 /// ICH-494: with two rails per tab, a tab's collapsed rail gets no
 /// `Visible(false)` when its tab leaves the screen; if it answered
 /// `attention-next` with its frozen view it would step a second time once
