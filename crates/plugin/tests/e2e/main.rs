@@ -2110,6 +2110,20 @@ fn a_mini_granted_right_after_a_rename_takes_the_new_session_name() {
     };
     let shown = c.wait_until(wait, tree);
     assert!(shown, "the mini lost {} or took it for itself:\n{}", b.name, sidebar_region(&c.screen(), 5));
+    // The mini tells the current session only by its color, the accent of
+    // `»`, and draws the local tabs under it.
+    let screen = c.screen();
+    let mini = sidebar_region(&screen, 5);
+    let lines: Vec<&str> = mini.lines().collect();
+    let row = |prefix: &str| lines.iter().position(|l| l.starts_with(prefix)).expect("a line of the mini");
+    let fg = |row: usize, col: u16| screen.cell(row as u16, col).map(|cell| cell.fgcolor());
+    let accent = fg(row(" »"), 1);
+    assert_eq!(fg(row("ze"), 0), accent, "the renamed session is not the current one:\n{mini}");
+    assert_ne!(fg(row("al"), 0), accent, "the session that took the old name reads as current:\n{mini}");
+    assert!(
+        lines[row("ze") + 1].trim_start().starts_with('1'),
+        "the local tab is not under the current session:\n{mini}"
+    );
     eprintln!("[e2e] PASS: a mini granted right after a rename takes the new session name");
 }
 
