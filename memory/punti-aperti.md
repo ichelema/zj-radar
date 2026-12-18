@@ -5,25 +5,8 @@ si chiude, rimuovi la sua voce. Una issue nuova parte solo con la conferma dell'
 
 ## Seguiti delle issue
 
-- **ICH-766** (fuori perimetro, scelta dell'utente del 2026-12-17). Un rail che riceve la grant tardi perde anche la
-  palette e il modo di input del primo `ModeUpdate`: il mini resta con i colori di default fino a un cambio di modo o
-  di tab, o al load di un altro plugin. Nessuna API del plugin chiede un `ModeUpdate` ([zellij.md](zellij.md)); una
-  strada è una patch al fork Zellij (`ModeUpdate` rimandato alla grant). Non provato dal vivo quanto si vede la
-  differenza con il tema di default. La stessa patch chiuderebbe anche il ritardo del nome di ICH-777.
-- **ICH-777** (fuori perimetro). Una patch al fork Zellij che sveglia `PeerAttentionService` alla rinomina toglierebbe
-  il ritardo dello snapshot (fino a uno scan): oggi un mini con la grant in quella finestra mostra il nome vecchio
-  fino al push successivo. Nel mini la sessione corrente si distingue dai peer solo per il colore (bassa priorità).
-  L'anteprima vuota di un peer che sta partendo è ICH-785.
-- **ICH-752** (scelta dell'utente del 2026-12-15: niente issue per ora). Il numero del tab di un peer nel mini viene
-  solo dall'anteprima. Il seguito (B), una nuova richiesta dopo un'anteprima fallita, è ICH-785. Resta possibile:
-  - (C) Patch al fork Zellij perché ogni item porti la posizione del suo tab (`AttentionItem.tab_position`), oppure
-    la push porti la lista ordinata dei tab. Va proposta upstream e serve un bump di `zellij-tile` (oggi
-    `=0.46.0`). È l'unica strada al numero sempre giusto: oggi chiudere o spostare un tab senza agenti nel peer non
-    manda push, e il numero resta vecchio fino al reveal successivo. Verificato sul sorgente di `dist` da due
-    analisi indipendenti.
-
-  Non provato dal vivo il toggle con un manifest in ritardo (`previews_owed`), coperto solo dai test host. Il mini
-  con le sessioni ha un e2e e una prova dal vivo da ICH-766.
+- **ICH-777**: nel mini la sessione corrente si distingue dai peer solo per il colore (bassa priorità).
+- **ICH-752**: non provato dal vivo il toggle con un manifest in ritardo (`previews_owed`), coperto solo dai test host.
 - **ICH-749**: test suggeriti dalla review e non scritti: lo stop alla prima sezione che non entra (peer sopra con
   albero tagliato), la precedenza delle card locali sul peer con `spare` per una sola sezione, la striscia `+N idle`
   con almeno due card e la linea, il passaggio dalla striscia a tutti i tab. Colore provato dal vivo solo con il

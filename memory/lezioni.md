@@ -340,6 +340,12 @@ sono in [zellij.md](zellij.md).
   un toggle e divideva la sessione. Scartati: niente collasso cieco al `load` (il mini resta aperto accanto al full
   rail all'avvio e in ogni tab nuovo) e riparo attivo via pipe (i collassi tardivi del client staccato sfuggono a un
   solo sguardo).
+- Patch al fork Zellij (scelta dell'utente del 2026-12-19): nessuna patch per i limiti di ICH-766, ICH-777 e ICH-752,
+  che restano accettati. Non riproporle. I limiti: un rail con la grant tardi tiene la palette di default fino a un
+  `ModeUpdate` (cambio di modo o tab, load di un plugin); dopo una rinomina il nome può restare vecchio per al massimo
+  uno scan dei peer; il numero del tab di un peer resta vecchio dopo una chiusura o uno spostamento senza push, fino
+  al reveal successivo. Le patch scartate: `ModeUpdate` rimandato alla grant, risveglio di `PeerAttentionService`
+  alla rinomina, posizione del tab negli item (`AttentionItem.tab_position`).
 - ICH-701 (scelta dell'utente del 2026-12-19): con molte sessioni e `session_tree`, titoli e linee dei peer possono
   togliere tutte le card locali (in `compact` a 20 righe con 8 peer): resta così, nessuna precedenza alle card locali.
 - Merge con `test-macos` senza runner (ICH-691, ICH-752): quando GitHub non assegna il runner macOS («not acquired by
