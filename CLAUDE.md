@@ -22,8 +22,9 @@ zj-radar è una sidebar per Zellij (Rust → `wasm32-wasip1`) con una CLI `zj-ra
 | `handoff.md` | Cosa fare nella prossima sessione |
 | `memory/` | Memoria del progetto, con l'indice in `memory/indice.md`. `memory/metriche.jsonl` lo scrive `5_remove-worktree` |
 | `plans/` | Piani vecchi del fork (PR #1 e #2), ignorati da git |
-| `hindsight.config.json` | Mental model del bank Hindsight, escluso da git con `.git/info/exclude` |
+| `hindsight.config.json` | Missioni, mental model e pagine del bank Hindsight, escluso da git con `.git/info/exclude` |
 | `.claude/skills/zellij/` | Skill Zellij: config, layout, CLI e API dei plugin (docs 0.45.x) |
+| `.claude/skills/hindsight-zj-radar/` | Skill Hindsight: paragrafo «Stato del lavoro» del retain di chiusura e configurazione del bank |
 | `.claude/worktrees/` | Worktree del workflow: delle issue (`<prefisso>+<ID>`) e delle review (`review+…`, detached) |
 
 ## Come riprendere il lavoro
@@ -140,7 +141,7 @@ committare: segnala all'utente che la chiusura resta da fare.
 3. Le lezioni durevoli nel file del tema in `memory/`. I seguiti possibili e i finding lasciati aperti in
    [memory/punti-aperti.md](memory/punti-aperti.md). In [memory/piano.md](memory/piano.md) togli la issue dalla coda.
 4. Committa i file di `memory/` del passo 3 con `docs(memory): <ID> ... [skip ci]` e fai il push.
-5. Fai il retain in Hindsight (sezione «Hindsight»).
+5. Fai il retain in Hindsight (sezione «Hindsight»), compreso il paragrafo «Stato del lavoro».
 6. Riscrivi [handoff.md](handoff.md) (sezione «Come scrivere handoff.md»).
 7. Fermati e di' all'utente di aprire una sessione nuova.
 
@@ -187,6 +188,7 @@ Hindsight è la memoria a lungo termine tra le sessioni: tiene cause radice, dec
 che non stanno nel repository. Per il formato completo carica la skill `trinity:hindsight`.
 
 - Il bank è `zj-radar`: lo shim MCP lo ricava dal remote `origin`. Usa i tool `mcp__hindsight__*`, non comandi shell.
+  L'unica eccezione è la configurazione del bank (punto «Configurazione»).
 - Recall e retain automatici sono spenti: li chiami tu.
 - **Recall** (`mcp__hindsight__recall`) all'inizio di ogni issue, con una query sulla issue, sul codice e sui
   componenti; alla ripresa solo nei casi del passo 4 di «Come riprendere il lavoro». Riportane l'esito nel piano di
@@ -210,13 +212,16 @@ che non stanno nel repository. Per il formato completo carica la skill `trinity:
   | Concepts | `kp-b907fda8766d477d95c26f243e2a8887` |
 
   Se `get_page` risponde che la pagina non esiste, trova l'id con `mcp__hindsight__search_pages` e correggi questa
-  tabella. Come il recall, una pagina è un consiglio da controllare sul codice. I mental model del bank sono in
-  `hindsight.config.json`: si gestiscono dalla root del repository con
-  `bash /Dati/AI/Claude/Trinity/hooks/hindsight/ops/hindsight-mental-models.sh list|show|refresh`.
+  tabella. Come il recall, una pagina è un consiglio da controllare sul codice.
 
+- **Configurazione**: missioni, mental model e pagine del bank sono in `hindsight.config.json`, che non arriva da solo
+  nel bank. Dopo ogni modifica del file applicala al bank come dice «Configurazione del bank» di
+  `.claude/skills/hindsight-zj-radar/SKILL.md`. I mental model si leggono e si rigenerano dalla root del repository
+  con `bash /Dati/AI/Claude/Trinity/hooks/hindsight/ops/hindsight-mental-models.sh list|show|refresh`.
 - **Retain** (`mcp__hindsight__retain`) al passo 5 della chiusura e alla fine di ogni task significativo fuori dal
   workflow: cause radice, correzioni (file e funzione), decisioni dell'utente con la motivazione, approcci scartati e
-  trappole dei test. Il retain è asincrono: restituisce un `operation_id`.
+  trappole dei test. Il retain è asincrono: restituisce un `operation_id`. Al passo 5 della chiusura chiudi il
+  `content` con il paragrafo «Stato del lavoro» di `.claude/skills/hindsight-zj-radar/SKILL.md`.
   - `document_id`: `zj-radar-<id minuscolo>-<fase>`, per esempio `zj-radar-ich657-merge`.
   - `context`: una sola riga, che inizia con `Claude Code riferisce il proprio lavoro:` e nomina il dominio, per
     esempio `Claude Code riferisce il proprio lavoro: zj-radar, ICH-657 (righe dei pane senza stato)`.
