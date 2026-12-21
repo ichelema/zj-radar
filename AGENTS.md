@@ -47,7 +47,8 @@ are host-testable (`zellij-tile` is wasm-only).
   rail (`PluginRuntime::client_tab`); for an expanded peer in the session
   tree, one async `get_session_preview` per expand, reveal (a rail's first
   manifest counts), or push its cached tab list cannot explain (no list yet,
-  for a peer `autocompact false` expands) (`Effect::RequestSessionPreview`),
+  for a peer `autocompact false` expands; a failed list, at a push at least
+  2 s after the failure, twice at most) (`Effect::RequestSessionPreview`),
   never from the timer or a hidden rail; the full rail and the mini alike,
   whichever is on screen. See
   [`docs/smart-tabs-postmortem.md`](docs/smart-tabs-postmortem.md).

@@ -182,8 +182,10 @@ pub(crate) enum Effect {
     /// The fourth exception to the push-driven rule: only on an expand, a
     /// reveal (also a rail's first manifest, its grant, and a `config.v1`
     /// that expands peers) or a push the cached list cannot explain (or, for
-    /// a peer expanded by `autocompact false`, a push before any list), never
-    /// from the timer or a hidden or unplaced rail, one in flight per peer
+    /// a peer expanded by `autocompact false`, a push before any list; or,
+    /// after a failed answer, a push at least 2 s later, twice at most until
+    /// a good answer, an expand or a reveal), never from the timer or a
+    /// hidden or unplaced rail, one in flight per peer
     /// (`Sessions::preview_requests`).
     RequestSessionPreview {
         name: String,
@@ -1549,7 +1551,7 @@ impl PluginRuntime {
     /// when Zellij could not get them. Repaints when the tree changed, and
     /// asks once more when a push overtook the answer and still disagrees.
     pub(crate) fn session_preview(&mut self, name: &str, tabs: Option<Vec<PreviewTab>>) -> Outcome {
-        let changed = self.sessions.preview_arrived(name, tabs);
+        let changed = self.sessions.preview_arrived(name, tabs, crate::clock::now_ms());
         let mut effects = Vec::new();
         self.ask_previews(PreviewTrigger::Recheck, &mut effects);
         Outcome::with_effects(changed && self.paints(), effects)

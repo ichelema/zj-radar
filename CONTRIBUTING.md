@@ -27,7 +27,8 @@ the plugin.
   cwd (`Effect::ResolveRepo`); for `cmd.v1` verbs, one
   `get_focused_pane_info` per verb that reaches a visible rail
   (`PluginRuntime::client_tab`); for an expanded session-tree peer, one
-  async `get_session_preview` per expand, reveal, or unexplained push
+  async `get_session_preview` per expand, reveal, unexplained push, or push
+  at least 2 s after a failed answer (twice at most)
   (`Effect::RequestSessionPreview`), by the visible rail, full or mini.
   Polling melted the predecessor ([postmortem](docs/smart-tabs-postmortem.md));
   a PR that reintroduces it will not be accepted.

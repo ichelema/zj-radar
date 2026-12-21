@@ -30,7 +30,8 @@ session tree:
   `cmd.v1` verb that reaches a visible rail (§5, *Command verbs*).
 - `Effect::RequestSessionPreview`: one async `get_session_preview` for an
   expanded peer, per expand, reveal, or push its cached tab list cannot
-  explain; never from the timer or a hidden rail, one in flight per peer.
+  explain, or a push at least 2 s after a failed answer (twice at most);
+  never from the timer or a hidden rail, one in flight per peer.
   The full rail and the mini rail ask alike, whichever is on screen (§9,
   *Peer previews*).
 
@@ -337,7 +338,8 @@ closes the tab exactly as before.
 - `GlobalAttentionUpdate`: every session on the server (§9).
 - `SessionPreview`: the tab list of an expanded peer, the answer to
   `Effect::RequestSessionPreview` (§9, *Peer previews*). Zellij delivers it
-  only with `ReadPaneContents`.
+  only with `ReadPaneContents`. A list with no terminal pane is a failed
+  answer: a session still starting has no tab, or tabs with no pane yet.
 - `CwdChanged`, `RunCommandResult`: tab naming (§8).
 - `Timer`, `Mouse`, `PermissionRequestResult`, `Visible`.
 - `InputReceived`: the instance's client acted (*Whose press*, below). Each
@@ -954,8 +956,19 @@ blocking after 5 s, checked at the next trigger. A mismatch the next answer
 still shows is settled and asks no more, so a pane the preview never lists
 cannot loop. An answer that a push overtook (the push landed while it was in
 flight, so the answer may predate those items) settles nothing, and the same
-check runs as it lands: one more request if the items still disagree. After a
-failed answer only an expand or a reveal asks again.
+check runs as it lands: one more request if the items still disagree.
+
+After a failed answer a push asks again too (ICH-785): a session that just
+started answers with no tab, or with tabs that have no pane yet, and then
+sends no push of its own while its shells idle (Zellij pushes only a changed
+`SessionAttention`, and idle panes are not in it). So a later
+`GlobalAttentionUpdate`, from any session, asks again for an expanded peer
+whose answer failed, if it comes at least 2 s after the failure
+(`PREVIEW_RETRY_AFTER_MS`: a failure comes back in milliseconds, and pushes
+from a busy session would spend the retries before the peer is ready). Pushes
+ask at most twice (`PREVIEW_PUSH_RETRIES`); a good answer, an expand or a
+reveal gives both back. The check that runs as an answer lands never
+retries a failure, so one peer's answer cannot ask for another.
 
 `Sessions::badge()` merges an expanded peer's cached list with its items:
 every previewed tab in Zellij's order, `position` its Zellij position (a tab
@@ -972,7 +985,7 @@ switches to the peer and focuses that pane; a click on a tab line focuses the
 tab's first previewed terminal pane (`SummaryTab::focus_pane`), so a tab
 moved since the preview still lands right. The titles are as old as the
 cached list: a retitle sends no push, so it shows at the next request. Counts never read the list. A failed answer (an error, a timeout,
-or no tab) drops the cache, and the tree is the items' alone again; a
+or no terminal pane in any tab) drops the cache, and the tree is the items' alone again; a
 collapse keeps it, so the next expand shows it at once and asks for a fresh
 one. A peer that leaves `GlobalAttentionUpdate` loses its cache, and a late
 answer for it is dropped.
@@ -981,7 +994,9 @@ The limit is staleness: a push asks again only for an item the list cannot
 place. A tab opened, closed, renamed or moved without such an item (an
 all-idle tab, or a tab closed together with its items) shows at the next
 request (an expand, a reveal, or a push the list cannot explain); until then
-a closed tab still lists as idle.
+a closed tab still lists as idle. A peer whose answer failed while it was
+starting lists its tabs at the next push at least 2 s later; while every
+session stays still no push comes, and the tabs show at the next reveal.
 
 **Mini rail (ICH-752).** With `session_tree` on and two sessions or more,
 the mini rail shows them under `»` in the badge order: the peers sorting
