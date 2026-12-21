@@ -47,7 +47,9 @@ pub const EASE_AFTER_TICKS: u64 = 600;
 /// Columns of the shared tree prefix every child line starts with:
 /// spine-or-space (1) + connector `├`/`└` (1) + separating space (1) —
 /// exactly what [`child_prefix`] emits. Holding this fixed keeps the glyph
-/// aligned across all child lines (see `child_prefix`'s doc).
+/// aligned across all child lines (see `child_prefix`'s doc). Under the
+/// current session's heading of the session tree the cards indent one more
+/// column (`render_body`'s `indent`), which every width budget adds on top.
 const TREE_PREFIX_COLS: usize = 3;
 
 /// The steady mark for a Running *steady* row (`Kind::is_steady` — a service
@@ -59,8 +61,9 @@ const TREE_PREFIX_COLS: usize = 3;
 /// `desired_cadence`): identical rows across ticks fall to
 /// the render gate, and the cadence predicates count only
 /// `TrackedObservation::animating` rows (for a peer's tree, lines that are
-/// not `PeerSpin::Still`).
-const SERVICE_GLYPH: char = '▸';
+/// not `PeerSpin::Still`). A filled square, so it never reads as the session
+/// tree's `▸`/`▾` fold button.
+const SERVICE_GLYPH: char = '■';
 
 /// The dashed guide at the head of every background-task line — dashed
 /// because the work is detached from the agent, where the solid `│├└` tree
@@ -849,15 +852,18 @@ fn with_time_tag(identity: String, tag: Option<String>) -> String {
 /// The row's line 1: spine + glyph + tab number + name + bell, every column
 /// budget clamped so the emitted line never exceeds `width`. This is the
 /// densest width-math in the file, self-contained here so `render_row` reads
-/// as pane-roster logic.
-fn tab_header_line(row: &TabRow, opts: &RenderOpts, tab_target: &RailTarget) -> Line {
+/// as pane-roster logic. `indent` puts one blank column between the spine and
+/// the glyph (the cards under the session tree's current heading); only then
+/// does a width below the bare prefix fall back to one plain clamped line —
+/// without it the narrow-width output stays as it always was.
+fn tab_header_line(row: &TabRow, opts: &RenderOpts, tab_target: &RailTarget, indent: bool) -> Line {
     let hotspot = row
         .display
         .panes
         .iter()
         .any(PaneDisplay::is_program_pending)
         .then(|| HotspotAction::Acknowledge { target: tab_target.clone() });
-    let hotspot = HotspotSlot::new(opts.width, TAB_HEADER_HOTSPOT_MIN, hotspot);
+    let hotspot = HotspotSlot::new(opts.width, TAB_HEADER_HOTSPOT_MIN + usize::from(indent), hotspot);
     let width = hotspot.content_width();
     let st = row.display.status;
 
@@ -871,8 +877,8 @@ fn tab_header_line(row: &TabRow, opts: &RenderOpts, tab_target: &RailTarget) -> 
     // start at fixed columns; `▌` when active, plain space otherwise.
     let bar = spine_seg(row.active, st, &opts.hues);
 
-    // col 1: status glyph (working spins; eases to a slow blink for
-    // long-runners — see `spin_glyph`).
+    // col 1 (col 2 with `indent`): status glyph (working spins; eases to a
+    // slow blink for long-runners — see `spin_glyph`).
     let glyph_char = tab_glyph(row, opts);
     // The whole label (glyph + number + name) shares the status color so each
     // row reads as its state at a glance — design: "4 web" is green, "5 infra"
@@ -886,11 +892,18 @@ fn tab_header_line(row: &TabRow, opts: &RenderOpts, tab_target: &RailTarget) -> 
     let label_bold = st != Status::Idle;
 
     // left visible prefix is "X<glyph> <num> " — bar/glyph are 1 cell each.
-    // Bare minimum: bar(1, always reserved) + glyph(1) + sp(1) + num. At
-    // extreme-narrow widths clamp num so the prefix never exceeds `width`.
+    // Bare minimum: bar(1, always reserved, + the indent column) + glyph(1) +
+    // sp(1) + num. At extreme-narrow widths clamp num so the prefix never
+    // exceeds `width`.
     let num_full = row.number.to_string();
-    let bar_width = 1;
+    let bar_width = 1 + usize::from(indent);
     let bare_min = bar_width + 1 + 1; // bar + glyph + sp (before num)
+    if indent && width < bare_min {
+        let spine = if row.active { "▌" } else { " " };
+        let plain = format!("{spine} {glyph_char} {num_full} {}", row.name);
+        let line = Line::new(format!("{}\n", truncate(&plain, width)), Some(tab_target.clone()), LineBg::Card);
+        return hotspot.finish(line, hue(Role::Attention));
+    }
     let num_budget = width.saturating_sub(bare_min);
     let num = truncate(&num_full, num_budget);
     let num_w = UnicodeWidthStr::width(&*num);
@@ -940,8 +953,12 @@ fn tab_header_line(row: &TabRow, opts: &RenderOpts, tab_target: &RailTarget) -> 
     let sp_after_num = if has_trailing_sp { " " } else { "" };
     let label_text = format!("{glyph_char} {num}{sp_after_num}{name}");
     let label = Seg { color: &label_color, bold: label_bold, text: label_text.into() };
-    let line =
-        Line::new(format!("{}{}{}{}\n", bar, label, " ".repeat(gap), marker), Some(tab_target.clone()), LineBg::Card);
+    let indent = if indent { " " } else { "" };
+    let line = Line::new(
+        format!("{}{}{}{}{}\n", bar, indent, label, " ".repeat(gap), marker),
+        Some(tab_target.clone()),
+        LineBg::Card,
+    );
     hotspot.finish(line, hue(Role::Attention))
 }
 
@@ -966,7 +983,8 @@ const HOTSPOT_SLOT_COLS: usize = 2;
 
 // Hotspot admission minimums, one per hotspot-bearing line class: each is the
 // line's minimal meaningful visible prefix plus the `HOTSPOT_SLOT_COLS`
-// separator+glyph reservation `HotspotSlot::new` makes once admitted.
+// separator+glyph reservation `HotspotSlot::new` makes once admitted. An
+// indented card (`render_body`'s `indent`) adds its column to both.
 /// Tab header line: bar(1) + glyph(1) + sp(1) + 1-digit num(1) = 4, + slot.
 const TAB_HEADER_HOTSPOT_MIN: usize = 4 + HOTSPOT_SLOT_COLS;
 /// Pane identity line: tree prefix(3) + glyph(1) + sp(1) + mark(1) = 6, + slot.
@@ -1022,7 +1040,7 @@ impl HotspotSlot {
 /// Returns the full untruncated set of lines; overflow is the planner's job.
 #[cfg(test)]
 fn render_row(row: &TabRow, opts: &RenderOpts) -> Vec<Line> {
-    render_row_form(row, opts, false).0
+    render_row_form(row, opts, false, false).0
 }
 
 /// [`render_row`] in either card form, plus how many of the lines are
@@ -1033,8 +1051,9 @@ fn render_row(row: &TabRow, opts: &RenderOpts) -> Vec<Line> {
 /// anything the card owns. `task_lines count` pins the compact form (so the
 /// full form IS compact and the planner never re-renders); `off` hides tasks
 /// from both forms — no lines, no tag, and they don't make a pane "say
-/// something".
-fn render_row_form(row: &TabRow, opts: &RenderOpts, compact: bool) -> (Vec<Line>, usize) {
+/// something". `indent` shifts every line's text one column right after the
+/// spine (the cards under the session tree's current heading, `render_body`).
+fn render_row_form(row: &TabRow, opts: &RenderOpts, compact: bool, indent: bool) -> (Vec<Line>, usize) {
     use crate::config::TaskLines;
     let compact = compact || opts.width < TASK_LINES_MIN_WIDTH || opts.task_lines == TaskLines::Count;
     fn shown_tasks(pane: &PaneDisplay, mode: TaskLines) -> Option<&BgTasks> {
@@ -1045,7 +1064,7 @@ fn render_row_form(row: &TabRow, opts: &RenderOpts, compact: bool) -> (Vec<Line>
     let st = row.display.status;
     let tab_target = target_for_row(row);
 
-    lines.push(tab_header_line(row, opts, &tab_target));
+    lines.push(tab_header_line(row, opts, &tab_target, indent));
 
     // Theme-derived detail text colors: dim_strong for activity text on non-pending rows,
     // idle_text for the muted tree chars and identity mark glyph (neutral/vendor color).
@@ -1103,7 +1122,7 @@ fn render_row_form(row: &TabRow, opts: &RenderOpts, compact: bool) -> (Vec<Line>
         let pane_target =
             RailTarget { tab_position: tab_target.tab_position, pane_id: Some(pane.pane_id()), session: None };
         let hotspot = pane.is_program_pending().then(|| HotspotAction::Acknowledge { target: pane_target.clone() });
-        let hotspot = HotspotSlot::new(opts.width, PANE_LINE_HOTSPOT_MIN, hotspot);
+        let hotspot = HotspotSlot::new(opts.width, PANE_LINE_HOTSPOT_MIN + usize::from(indent), hotspot);
         let content_width = hotspot.content_width();
         let text = emit_pane_line(
             pane,
@@ -1116,6 +1135,7 @@ fn render_row_form(row: &TabRow, opts: &RenderOpts, compact: bool) -> (Vec<Line>
             &dim_strong,
             &idle_color,
             branch,
+            indent,
         );
         // `pane_target` is cloned: `RailTarget` dropped `Copy` when `session`
         // (a `String`) joined it.
@@ -1129,6 +1149,7 @@ fn render_row_form(row: &TabRow, opts: &RenderOpts, compact: bool) -> (Vec<Line>
                 tab_active: row.active,
                 tab_status: st,
                 branch,
+                indent,
                 guide_color: &idle_color,
                 label_color: &dim_strong,
                 since_tick: pane.since_tick().unwrap_or(opts.now_tick),
@@ -1167,14 +1188,23 @@ fn render_row_form(row: &TabRow, opts: &RenderOpts, compact: bool) -> (Vec<Line>
     if remaining > 0 {
         let more_text = format!("+{} more", remaining);
         // The prefix is the TREE_PREFIX_COLS-wide tree prefix (spine/space +
-        // connector + space), so reserve those columns before clamping the
-        // text to avoid overflow.
-        let clamped = truncate(&more_text, opts.width.saturating_sub(TREE_PREFIX_COLS));
-        let text = format!(
-            "{}{}\n",
-            child_prefix(row.active, st, Branch::Elbow, &idle_color, &opts.hues),
-            Seg::new(&idle_color, clamped),
-        );
+        // connector + space, + the indent column), so reserve those columns
+        // before clamping the text to avoid overflow.
+        let styled = |avail: usize| {
+            format!(
+                "{}{}",
+                child_prefix(row.active, st, Branch::Elbow, indent, &idle_color, &opts.hues),
+                Seg::new(&idle_color, truncate(&more_text, avail)),
+            )
+        };
+        let text = if indent {
+            let plain = || format!("{} └ {more_text}", if row.active { "▌" } else { " " });
+            prefixed_line(opts.width, TREE_PREFIX_COLS + 1, plain, styled)
+        } else {
+            // Unindented, the prefix stays even below its own width, as it
+            // always has.
+            format!("{}\n", styled(opts.width.saturating_sub(TREE_PREFIX_COLS)))
+        };
         lines.push(Line::new(text, Some(tab_target), child_bg));
     }
     (lines, task_line_count)
@@ -1207,8 +1237,11 @@ struct TaskLineCtx<'a> {
     opts: &'a RenderOpts,
     tab_active: bool,
     tab_status: Status,
-    /// The parent pane line's connector: `├` parents carry `│` down column 1.
+    /// The parent pane line's connector: `├` parents carry `│` down column 1
+    /// (column 2 with `indent`).
     branch: Branch,
+    /// The card is indented one column (`render_row_form`'s `indent`).
+    indent: bool,
     guide_color: &'a str,
     label_color: &'a str,
     /// The pane's last status change — drives the spinner's long-runner ease.
@@ -1268,26 +1301,28 @@ fn emit_task_lines(tasks: &BgTasks, ctx: &TaskLineCtx) -> Vec<String> {
 }
 
 /// The shared 5-col task-line prefix — spine/space + connector continuation +
-/// space + `┊` + space. With the glyph and its space that is 7 columns, so a
-/// task's glyph sits under the agent's mark and its label under the agent's
-/// text.
+/// space + `┊` + space (6 columns with the indent column after the spine).
+/// With the glyph and its space that is 7 columns (8), so a task's glyph sits
+/// under the agent's mark and its label under the agent's text.
 fn task_prefixed_line(ctx: &TaskLineCtx, plain_tail: &str, styled_tail: impl FnOnce(usize) -> String) -> String {
     let cont = match ctx.branch {
         Branch::Tee => "│",
         Branch::Elbow => " ",
     };
-    const PREFIX_VIS: usize = TREE_PREFIX_COLS + 2;
+    let indent = if ctx.indent { " " } else { "" };
+    let prefix_vis = TREE_PREFIX_COLS + 2 + usize::from(ctx.indent);
     prefixed_line(
         ctx.opts.width,
-        PREFIX_VIS,
+        prefix_vis,
         || {
             let spine = if ctx.tab_active { "▌" } else { " " };
-            format!("{spine}{cont} {TASK_GUIDE} {plain_tail}")
+            format!("{spine}{indent}{cont} {TASK_GUIDE} {plain_tail}")
         },
         |avail| {
             format!(
-                "{}{} {} {}",
+                "{}{}{} {} {}",
                 spine_seg(ctx.tab_active, ctx.tab_status, &ctx.opts.hues),
+                indent,
                 Seg::new(ctx.guide_color, cont),
                 Seg::new(ctx.guide_color, TASK_GUIDE.to_string()),
                 styled_tail(avail),
@@ -1411,6 +1446,7 @@ fn prefixed_line(
 /// Emit one pane line in the line-per-pane / tree design:
 /// Inactive: ` {connector} {glyph} {mark} {msg}` (space + `├`/`└` + space)
 /// Active:   `▌{connector} {glyph} {mark} {msg}` (spine + `├`/`└` + space)
+/// With `indent` one more space follows the spine or its space.
 // The params push this past clippy's 7-arg default; they are tightly coupled
 // render-context pieces (no natural sub-struct).
 #[allow(clippy::too_many_arguments)]
@@ -1425,6 +1461,7 @@ fn emit_pane_line(
     dim_strong: &str,
     conn_color: &str,
     branch: Branch,
+    indent: bool,
 ) -> String {
     let mark = pane.kind().mark(opts.glyphs);
     let mark_w = UnicodeWidthChar::width(mark).unwrap_or(1);
@@ -1436,14 +1473,16 @@ fn emit_pane_line(
         status.glyph_for(opts.glyphs)
     };
     let glyph_w = UnicodeWidthChar::width(glyph).unwrap_or(1);
-    // Prefix: the tree prefix (spine/space + connector + space) + glyph + 1 space + mark + 1 space
-    let prefix_vis = TREE_PREFIX_COLS + glyph_w + 1 + mark_w + 1;
+    // Prefix: the tree prefix (spine/space + connector + space, + the indent
+    // column) + glyph + 1 space + mark + 1 space
+    let prefix_vis = TREE_PREFIX_COLS + usize::from(indent) + glyph_w + 1 + mark_w + 1;
     prefixed_line(
         width,
         prefix_vis,
         || {
             let spine = if tab_active { "▌" } else { " " };
-            format!("{spine}{} {glyph} {mark} {}", branch.glyph(), identity)
+            let indent = if indent { " " } else { "" };
+            format!("{spine}{indent}{} {glyph} {mark} {}", branch.glyph(), identity)
         },
         |avail| {
             // Glyph bold on non-idle (matches line 1); mark bold + the stronger dim
@@ -1470,7 +1509,7 @@ fn emit_pane_line(
             let mark_seg = Seg::bold(dim_strong, mark.to_string());
             format!(
                 "{}{} {} {}",
-                child_prefix(tab_active, tab_status, branch, conn_color, &opts.hues),
+                child_prefix(tab_active, tab_status, branch, indent, conn_color, &opts.hues),
                 glyph_seg,
                 mark_seg,
                 activity,
@@ -1479,7 +1518,8 @@ fn emit_pane_line(
     )
 }
 
-/// Which tree connector a multi-pane child line draws at column 1.
+/// Which tree connector a multi-pane child line draws at column 1 (column 2
+/// in an indented card).
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 enum Branch {
     /// `├` — a child that has more siblings (or a `+N more` line) below it.
@@ -1507,9 +1547,19 @@ impl Branch {
 ///
 /// Holding the connector at a fixed column (1) whether or not the tab is active
 /// keeps the glyph aligned at column 3 across all child lines, so the per-line
-/// truncation budget is constant (`prefix_vis` in [`emit_pane_line`]).
-fn child_prefix(active: bool, tab_status: Status, branch: Branch, conn_color: &str, hues: &Hues) -> String {
-    format!("{}{} ", spine_seg(active, tab_status, hues), Seg::new(conn_color, branch.glyph()))
+/// truncation budget is constant (`prefix_vis` in [`emit_pane_line`]). With
+/// `indent` a space follows the spine: the connector moves to column 2 and
+/// the glyph to column 4.
+fn child_prefix(
+    active: bool,
+    tab_status: Status,
+    branch: Branch,
+    indent: bool,
+    conn_color: &str,
+    hues: &Hues,
+) -> String {
+    let indent = if indent { " " } else { "" };
+    format!("{}{indent}{} ", spine_seg(active, tab_status, hues), Seg::new(conn_color, branch.glyph()))
 }
 
 /// Measure visible (display) width of a string that may contain ANSI SGR escapes.
@@ -1772,7 +1822,8 @@ fn header_rule(width: usize, now_tick: u64, working: bool, accent: &str) -> Stri
 /// plain config wouldn't know about. Peer labels render in `idle_text`, so
 /// the badge reads as a status strip, not a second row of cards; a peer
 /// that is `selected` (the pending Alt+[/] cycle target) renders
-/// bold+accent. The current line — marker and label — takes one color,
+/// bold+accent. With `session_tree` on, a peer's `▸`/`▾` fold button is
+/// accent, selected or not. The current line — marker and label — takes one color,
 /// `current_role`: the active-tab spine's color (`spine_role`, chosen by
 /// `render_body`), so "you are here" reads at a glance and carries the
 /// local alarm like the spine does. Selected, the current label is bold in
@@ -1842,9 +1893,15 @@ fn render_session_badge(entries: &[BadgeEntry], opts: &RenderOpts, current_role:
                         &idle
                     };
                     let label_seg = if entry.selected { Seg::bold(color, clamped) } else { Seg::new(color, clamped) };
-                    // Peers' alignment space paints identically in any
-                    // color — byte-stable output.
-                    let marker_color = if entry.is_current { current } else { &idle };
+                    // A peer's fold button is accent; without the tree its
+                    // alignment space stays `idle`, so the output is byte-stable.
+                    let marker_color = if entry.is_current {
+                        current
+                    } else if opts.session_tree {
+                        accent
+                    } else {
+                        &idle
+                    };
                     format!("{} {}", Seg::new(marker_color, marker), label_seg)
                 },
             );
@@ -1924,9 +1981,11 @@ fn peer_tab_face(tab: &SummaryTab, opts: &RenderOpts) -> (Status, char, PeerSpin
 /// (`emit_pane_line`); a tab line colors its glyph alone, by its most severe
 /// pane; an Idle line recedes whole into `idle_text`.
 ///
-/// Connectors are judged on what is SHOWN: when `budget` cuts the tree, the
-/// last visible tab/pane takes `└`, so a clipped tree never ends on a
-/// dangling `├`.
+/// A tab line has no connector: its glyph sits at column 2 (`  ○ name`),
+/// under the heading's name. A pane line draws its connector at column 2 and
+/// its glyph at column 4 (`  └ ○ ⦿ label`). Connectors are judged on what is
+/// SHOWN: when `budget` cuts the tree, the last visible pane of a tab takes
+/// `└`, so a clipped tree never ends on a dangling `├`.
 ///
 /// With `rules`, a `tab_rule` line goes before every tab line but the first.
 /// The rules are on top of `budget`: `render_body` grants them only to a
@@ -1966,7 +2025,6 @@ fn render_peer_children(entry: &BadgeEntry, budget: usize, rules: bool, opts: &R
         }
     }
     shown.truncate(budget);
-    let last_tab = shown.last().map(|&(t, _)| t);
     shown
         .iter()
         .enumerate()
@@ -1978,18 +2036,17 @@ fn render_peer_children(entry: &BadgeEntry, budget: usize, rules: bool, opts: &R
             };
             let (text, glyph, spin) = match pane {
                 None => {
-                    let connector = if Some(t) == last_tab { "└" } else { "├" };
                     let (status, glyph, spin) = peer_tab_face(tab, opts);
                     let label = format!("{glyph} {}", tab.name);
-                    let plain = || format!("  {connector} {label}");
+                    let plain = || format!("  {label}");
                     let text = if status == Status::Idle {
-                        prefixed_line(width, 4, plain, |avail| {
-                            format!("  {connector} {}", Seg::new(&idle, truncate(&label, avail)))
+                        prefixed_line(width, 2, plain, |avail| {
+                            format!("  {}", Seg::new(&idle, truncate(&label, avail)))
                         })
                     } else {
-                        prefixed_line(width, 4 + cols(glyph) + 1, plain, |avail| {
+                        prefixed_line(width, 2 + cols(glyph) + 1, plain, |avail| {
                             format!(
-                                "  {connector} {} {}",
+                                "  {} {}",
                                 Seg::bold(opts.hues.sgr(status.role()), glyph.to_string()),
                                 Seg::new(&idle, truncate(&tab.name, avail)),
                             )
@@ -2004,17 +2061,17 @@ fn render_peer_children(entry: &BadgeEntry, budget: usize, rules: bool, opts: &R
                     let (status, glyph, spin) = peer_face(pane, opts);
                     let mark = Kind::from_source(&pane.kind).mark(opts.glyphs);
                     let label = format!("{glyph} {mark} {}", pane.label);
-                    let plain = || format!("    {branch} {label}");
+                    let plain = || format!("  {branch} {label}");
                     let text = if status == Status::Idle {
-                        prefixed_line(width, 6, plain, |avail| {
-                            format!("    {branch} {}", Seg::new(&idle, truncate(&label, avail)))
+                        prefixed_line(width, 4, plain, |avail| {
+                            format!("  {branch} {}", Seg::new(&idle, truncate(&label, avail)))
                         })
                     } else {
                         let text_color =
                             if status == Status::Pending { opts.hues.sgr(Role::Attention) } else { &dim_strong };
-                        prefixed_line(width, 6 + cols(glyph) + 1 + cols(mark) + 1, plain, |avail| {
+                        prefixed_line(width, 4 + cols(glyph) + 1 + cols(mark) + 1, plain, |avail| {
                             format!(
-                                "    {branch} {} {} {}",
+                                "  {branch} {} {} {}",
                                 Seg::bold(opts.hues.sgr(status.role()), glyph.to_string()),
                                 Seg::bold(&dim_strong, mark.to_string()),
                                 Seg::new(text_color, truncate(&pane.label, avail)),
@@ -2040,18 +2097,21 @@ fn peer_tree_lines(entry: &BadgeEntry) -> usize {
 
 /// Produce the idle-strip line as a raw (unpainted) `Line` value.
 /// Returns 0 lines if `strip_folded == 0`; else 1 line tagged `LineBg::Rail`.
-fn render_strip(strip_folded: usize, opts: &RenderOpts) -> Vec<Line> {
+/// `indent` (the indented cards above it) starts the text at column 2.
+fn render_strip(strip_folded: usize, opts: &RenderOpts, indent: bool) -> Vec<Line> {
     if strip_folded == 0 {
         return vec![];
     }
-    vec![Line::new(
-        format!(
-            "{}\n",
-            Seg::new(opts.hues.sgr(Role::Accent), truncate(&format!("+{} idle ▾", strip_folded), opts.width),),
-        ),
-        None,
-        LineBg::Rail,
-    )]
+    let label = format!("+{} idle ▾", strip_folded);
+    let accent = opts.hues.sgr(Role::Accent);
+    let lead = if indent { "  " } else { "" };
+    let text = prefixed_line(
+        opts.width,
+        lead.len(),
+        || format!("{lead}{label}"),
+        |avail| format!("{lead}{}", Seg::new(accent, truncate(&label, avail))),
+    );
+    vec![Line::new(text, None, LineBg::Rail)]
 }
 
 /// Header + one card block per kept row + idle strip — everything in
@@ -2156,10 +2216,14 @@ fn render_body(rows: &[TabRow], opts: &RenderOpts) -> Vec<Line> {
     // stay. Only while the badge draws, so the `▸` that unfolds is on screen.
     let folded = opts.session_tree && opts.badge.len() > 1 && opts.badge.iter().any(|e| e.is_current && e.collapsed);
     let card_rows: &[TabRow] = if folded { &[] } else { rows };
+    // Under the current session's heading (the tree draws it in `top_badge`
+    // alone) the cards and the idle strip indent one column, so the heading
+    // reads as their parent like a peer's heading over its tree.
+    let indent = tree && !top_badge.is_empty();
     let (mut blocks, metas): (Vec<Vec<Line>>, Vec<RowMeta>) = card_rows
         .iter()
         .map(|r| {
-            let (block, task_lines) = render_row_form(r, opts, false);
+            let (block, task_lines) = render_row_form(r, opts, false, indent);
             let meta =
                 RowMeta { status: r.display.status, full_lines: block.len(), compact_lines: block.len() - task_lines };
             (block, meta)
@@ -2255,7 +2319,7 @@ fn render_body(rows: &[TabRow], opts: &RenderOpts) -> Vec<Line> {
     // and `TabDisplay::animating` — the canonical cadence term
     // (`TrackedObservation::animating`), so the sweep only marches for work
     // the timer actually animates: a rail whose only Running rows are
-    // services (steady `▸`, no Fast cadence) must not draw a sweep that
+    // services (steady `■`, no Fast cadence) must not draw a sweep that
     // would only teleport once per Slow fire — motion promises bounded work
     // (`docs/activity-model.md` §1). The footer tally deliberately stays
     // Status-only — "1 working" for an up dev server is honest English, and
@@ -2343,7 +2407,7 @@ fn render_body(rows: &[TabRow], opts: &RenderOpts) -> Vec<Line> {
         // its compact form (tasks folded into a `+N` tag) before any further
         // squeeze; the planner counted exactly its `compact_lines`.
         if budget < metas[i].full_lines && metas[i].compact_lines < metas[i].full_lines {
-            let (compact, task_lines) = render_row_form(row, opts, true);
+            let (compact, task_lines) = render_row_form(row, opts, true, indent);
             debug_assert_eq!((compact.len(), task_lines), (metas[i].compact_lines, 0));
             blocks[i] = compact;
         }
@@ -2385,7 +2449,7 @@ fn render_body(rows: &[TabRow], opts: &RenderOpts) -> Vec<Line> {
 
     // Idle strip — directly under the local cards it summarizes, before any
     // peer tree, so the folded count never reads as a peer's.
-    for line in render_strip(strip_folded, opts) {
+    for line in render_strip(strip_folded, opts, indent) {
         flat.push(paint_if_cards(line, cards, width, &rail));
     }
 

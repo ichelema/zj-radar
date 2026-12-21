@@ -32,7 +32,9 @@ counts too; a service, a remote session or a shell command there does not.
 
 **Tab rows.** Column 0 is the spine: `▌` marks the focused tab. The glyph is
 the tab's dominant status, most urgent first: `✗` error, `◆` needs you, `⠋`
-working, `●` done, `○` idle. Then the tab number and name.
+working, `●` done, `○` idle. Then the tab number and name. With
+[`session_tree true`](#cross-session-badge), under your session's line, every
+row moves one column right of the spine.
 
 **Pane rows.** Every terminal pane in a tab gets a line under it, joined by
 `├` / `└`. Each line is status glyph, kind mark, then the text Zellij shows
@@ -91,7 +93,7 @@ without it the row shows only the state.
 **Remote sessions.** `ssh` into a host whose Zellij reports its status (its
 `attention.host_status` setting, on by default), attach there, and the local
 pane shows that session's status with the `⇄` mark. While the remote session
-is working, its row holds a steady `▸` instead of a spinner and its tab line
+is working, its row holds a steady `■` instead of a spinner and its tab line
 carries a right-aligned `⇄`.
 
 **Time tags.** Time appears only where it costs you something: a pane that
@@ -220,7 +222,11 @@ two) when it sorts after.
   your own tabs; each other session sits in its place. A thin gray line, the
   color of the rail's border, separates two sessions. Every session line
   starts with a fold button, `▸` (collapsed) or `▾` (expanded), in place of
-  the `•` marker; your own line keeps the color of the `▌` bar. Click the
+  the `•` marker; your own line keeps the color of the `▌` bar, the other
+  buttons are in the accent color. Under a session line its rows are indented:
+  a tab row starts at column 2, with no `├` / `└`, and a pane row draws its
+  `├` / `└` at column 2. Your own tabs move one column right of the spine,
+  and the `+N idle ▾` line under them starts at column 2. Click the
   button to expand or collapse that session; click the name to switch, as
   before. Other sessions start collapsed and yours expanded; with
   `autocompact false` ([configuration](configuration.md#options)) every
@@ -235,7 +241,7 @@ two) when it sorts after.
   glyph, by its most severe pane; an idle row stays muted. A working pane
   spins as it does in your own tabs (`spinner_fps`, easing to a slow blink
   after ten minutes of work), and a service or a remote session holds the
-  steady `▸`. The rail ticks for another session only while one of its
+  steady `■`. The rail ticks for another session only while one of its
   spinning rows, or the header heartbeat its agents drive, is on screen.
   Zellij does not report idle panes it never saw active, so the rail
   also asks Zellij for that session's tab list when you expand it or the
