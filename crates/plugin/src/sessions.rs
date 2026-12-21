@@ -27,6 +27,13 @@ const MAX_PREVIEW_PANES_PER_TAB: usize = 256;
 /// Zellij always answers (an error after its 1 s socket timeout), so only a
 /// lost event leaves one in flight; the next trigger past this asks again.
 const PREVIEW_IN_FLIGHT_MS: u64 = 5_000;
+/// How long after a failed answer a push may ask again (ICH-785). A peer
+/// still starting fails in milliseconds while pushes from busy sessions come
+/// fast, so a push right after the failure would spend the retry too early.
+const PREVIEW_RETRY_AFTER_MS: u64 = 2_000;
+/// The requests pushes may make after a failed answer, until a good answer,
+/// an expand or a reveal gives them back (ICH-785).
+const PREVIEW_PUSH_RETRIES: u8 = 2;
 
 /// One tab of a peer as its `SessionPreview` lists it, in Zellij's order: the
 /// only source of a tab whose panes `GlobalAttentionUpdate` never reports
@@ -81,7 +88,8 @@ pub(crate) enum PreviewTrigger<'a> {
     /// peers): every expanded peer.
     Reveal,
     /// A `GlobalAttentionUpdate`: every expanded peer the cache cannot
-    /// explain, and every peer expanded by default with no cache yet.
+    /// explain, every peer expanded by default with no cache yet, and every
+    /// expanded peer whose last answer failed long enough ago, a few times.
     Push,
     /// A preview answer just landed: the same check as `Push`, for the items
     /// a push brought while it was in flight.
@@ -102,6 +110,20 @@ struct PeerPreview {
     /// A push came while the request was in flight: its answer may be older
     /// than those items, so it settles nothing and the next push check asks.
     pushed_in_flight: bool,
+    /// When the last answer failed, until a good one. A peer that just
+    /// started answers with no tab, or no pane yet, then sends no push of its
+    /// own while its shells idle: a later push from any session asks again.
+    failed_at_ms: Option<u64>,
+    /// The requests pushes made since the last good answer, expand or reveal.
+    push_retries: u8,
+}
+
+impl PeerPreview {
+    /// Whether a push may ask again for this failed preview.
+    fn retry_due(&self, now_ms: u64) -> bool {
+        self.push_retries < PREVIEW_PUSH_RETRIES
+            && self.failed_at_ms.is_some_and(|at| now_ms.saturating_sub(at) >= PREVIEW_RETRY_AFTER_MS)
+    }
 }
 
 /// The `(pane id, tab name)` of every item the preview does not place in a
@@ -432,9 +454,12 @@ impl Sessions {
     /// marked in flight. Only an expanded live peer with trees on, and none
     /// with a request younger than [`PREVIEW_IN_FLIGHT_MS`]. A push asks only
     /// for a peer with a good preview that its items contradict in a way the
-    /// last answer did not already show, or for a peer expanded by default
-    /// (`autocompact false`) never asked yet, which no click will expand;
-    /// after a failed answer only a click or a reveal asks again.
+    /// last answer did not already show, for a peer expanded by default
+    /// (`autocompact false`) never asked yet, which no click will expand,
+    /// or for a peer whose answer failed at least [`PREVIEW_RETRY_AFTER_MS`]
+    /// ago, [`PREVIEW_PUSH_RETRIES`] times at most until a good answer, an
+    /// expand or a reveal. A recheck never retries a failure: only a push
+    /// does.
     pub(crate) fn preview_requests(&mut self, trigger: PreviewTrigger<'_>, now_ms: u64) -> Vec<String> {
         if !self.show_trees {
             return Vec::new();
@@ -454,9 +479,10 @@ impl Sessions {
                 PreviewTrigger::Expand(name) => p.session_name == name,
                 PreviewTrigger::Reveal => true,
                 PreviewTrigger::Push | PreviewTrigger::Recheck => match self.previews.get(&p.session_name) {
-                    Some(cached) => {
-                        cached.tabs.as_deref().is_some_and(|tabs| !incoherent(&p.tabs, tabs).is_subset(&cached.settled))
-                    }
+                    Some(cached) => match cached.tabs.as_deref() {
+                        Some(tabs) => !incoherent(&p.tabs, tabs).is_subset(&cached.settled),
+                        None => matches!(trigger, PreviewTrigger::Push) && cached.retry_due(now_ms),
+                    },
                     None => !self.expanded.contains_key(&p.session_name),
                 },
             })
@@ -470,32 +496,46 @@ impl Sessions {
                     return false;
                 }
                 preview.asked_at_ms = Some(now_ms);
+                match trigger {
+                    PreviewTrigger::Expand(_) | PreviewTrigger::Reveal => preview.push_retries = 0,
+                    PreviewTrigger::Push if preview.tabs.is_none() && preview.failed_at_ms.is_some() => {
+                        preview.push_retries += 1;
+                    }
+                    PreviewTrigger::Push | PreviewTrigger::Recheck => {}
+                }
                 true
             })
             .collect()
     }
 
-    /// A peer's `SessionPreview` answer: its tabs, or `None` when Zellij
-    /// could not get them (an error, a timeout, or no tab at all), which
-    /// drops the cache so the tree is the items' alone. An answer for a peer
-    /// gone since, or never asked for, is dropped. An answer that a push
-    /// overtook settles nothing, so a push check right after it asks once
-    /// more if the items still disagree. Returns whether the badge changed.
-    pub(crate) fn preview_arrived(&mut self, name: &str, tabs: Option<Vec<PreviewTab>>) -> bool {
+    /// A peer's `SessionPreview` answer at `now_ms`: its tabs, or `None` when
+    /// Zellij could not get them (an error or a timeout). No tab, or no
+    /// terminal pane in any (a session still starting), fails too. A failure
+    /// drops the cache so the tree is the items' alone, and a later push may
+    /// ask again (`preview_requests`). An answer for a peer gone since, or
+    /// never asked for, is dropped. An answer that a push overtook settles
+    /// nothing, so a push check right after it asks once more if the items
+    /// still disagree. Returns whether the badge changed.
+    pub(crate) fn preview_arrived(&mut self, name: &str, tabs: Option<Vec<PreviewTab>>, now_ms: u64) -> bool {
         let Some(peer) = self.peers.iter().find(|p| p.session_name == name) else {
             return false;
         };
         let Some(overtaken) = self.previews.get(name).map(|p| p.pushed_in_flight) else {
             return false;
         };
-        let tabs = tabs.filter(|tabs| !tabs.is_empty());
+        let tabs = tabs.filter(|tabs| tabs.iter().any(|tab| !tab.panes.is_empty()));
         let settled = match tabs.as_deref() {
             Some(tabs) if !overtaken => incoherent(&peer.tabs, tabs),
             _ => BTreeSet::new(),
         };
         let before = self.badge();
         if let Some(preview) = self.previews.get_mut(name) {
-            *preview = PeerPreview { tabs, asked_at_ms: None, settled, pushed_in_flight: false };
+            let (failed_at_ms, push_retries) = match tabs {
+                Some(_) => (None, 0),
+                None => (Some(now_ms), preview.push_retries),
+            };
+            *preview =
+                PeerPreview { tabs, asked_at_ms: None, settled, pushed_in_flight: false, failed_at_ms, push_retries };
         }
         self.badge() != before
     }
@@ -796,7 +836,7 @@ mod tests {
 
         s.update_global(vec![peer_kinds(&[], &[])]);
         assert_eq!(s.preview_requests(PreviewTrigger::Expand("alpha"), 0), ["alpha"]);
-        assert!(s.preview_arrived("alpha", Some(preview(&[("t", &[3, 4])]))));
+        assert!(s.preview_arrived("alpha", Some(preview(&[("t", &[3, 4])])), 0));
         assert_eq!(row_kinds(&s), [(3, "claude".into()), (4, "other".into())], "a row only the preview lists");
         let alpha = s.badge().into_iter().find(|e| e.name == "alpha").unwrap();
         assert_eq!((alpha.running, alpha.attention), (0, 0), "an idle agent counts for nothing");
@@ -981,15 +1021,15 @@ mod tests {
         assert!(s.preview_requests(PreviewTrigger::Push, 0).is_empty(), "collapsed by default: no ask");
         s.set_autocompact(false);
         assert_eq!(s.preview_requests(PreviewTrigger::Reveal, 0), ["alpha"], "a reveal asks, as for a click");
-        s.preview_arrived("alpha", Some(preview(&[("t", &[3, 4])])));
+        s.preview_arrived("alpha", Some(preview(&[("t", &[3, 4])])), 0);
         assert!(s.preview_requests(PreviewTrigger::Push, 10).is_empty(), "a cached preview that fits");
 
         s.update_global(vec![]);
         s.update_global(vec![peer_with_tree("one")]);
         assert_eq!(s.preview_requests(PreviewTrigger::Push, 20), ["alpha"], "never asked: the first push asks");
-        s.preview_arrived("alpha", None);
-        assert!(s.preview_requests(PreviewTrigger::Push, 30).is_empty(), "after a failed answer only a reveal");
-        assert_eq!(s.preview_requests(PreviewTrigger::Reveal, 40), ["alpha"]);
+        s.preview_arrived("alpha", None, 20);
+        assert!(s.preview_requests(PreviewTrigger::Push, 30).is_empty(), "a push right after a failed answer waits");
+        assert_eq!(s.preview_requests(PreviewTrigger::Reveal, 40), ["alpha"], "a reveal does not");
 
         let mut s = Sessions::default();
         s.set_show_trees(true);
@@ -1035,7 +1075,7 @@ mod tests {
         let mut s = expanded_alpha();
         assert_eq!(s.preview_requests(PreviewTrigger::Expand("alpha"), 0), ["alpha"]);
         let before = s.badge();
-        assert!(s.preview_arrived("alpha", Some(preview(&[("idle", &[1]), ("t", &[3, 4, 5]), ("logs", &[])]))));
+        assert!(s.preview_arrived("alpha", Some(preview(&[("idle", &[1]), ("t", &[3, 4, 5]), ("logs", &[])])), 0));
         assert_eq!(
             tree(&s),
             [(Some(0), "idle".into(), vec![1]), (Some(1), "t".into(), vec![3, 4, 5]), (Some(2), "logs".into(), vec![])],
@@ -1127,7 +1167,7 @@ mod tests {
             ["alpha"],
             "a lost answer stops blocking at the deadline"
         );
-        s.preview_arrived("alpha", Some(preview(&[("t", &[3, 4])])));
+        s.preview_arrived("alpha", Some(preview(&[("t", &[3, 4])])), 0);
         assert_eq!(s.preview_requests(PreviewTrigger::Expand("alpha"), PREVIEW_IN_FLIGHT_MS + 1), ["alpha"]);
     }
 
@@ -1148,7 +1188,7 @@ mod tests {
         let mut s = expanded_alpha();
         assert!(s.preview_requests(PreviewTrigger::Push, 0).is_empty(), "no preview yet: nothing to contradict");
         s.preview_requests(PreviewTrigger::Expand("alpha"), 0);
-        s.preview_arrived("alpha", Some(preview(&[("t", &[3, 4])])));
+        s.preview_arrived("alpha", Some(preview(&[("t", &[3, 4])])), 0);
         s.update_global(vec![peer_with_tree("two")]);
         assert!(s.preview_requests(PreviewTrigger::Push, 10).is_empty(), "a label edge fits the preview");
 
@@ -1157,7 +1197,7 @@ mod tests {
         s.update_global(vec![renamed.clone()]);
         assert_eq!(s.preview_requests(PreviewTrigger::Push, 20), ["alpha"], "a renamed tab");
         // The answer still misses the rename (it raced the push): settled.
-        s.preview_arrived("alpha", Some(preview(&[("t", &[3, 4])])));
+        s.preview_arrived("alpha", Some(preview(&[("t", &[3, 4])])), 0);
         s.update_global(vec![renamed.clone()]);
         assert!(s.preview_requests(PreviewTrigger::Push, 30).is_empty(), "the same mismatch asks no more");
 
@@ -1170,7 +1210,7 @@ mod tests {
     fn an_answer_a_push_overtook_settles_nothing_and_the_recheck_asks_once() {
         let mut s = expanded_alpha();
         s.preview_requests(PreviewTrigger::Expand("alpha"), 0);
-        s.preview_arrived("alpha", Some(preview(&[("t", &[3, 4])])));
+        s.preview_arrived("alpha", Some(preview(&[("t", &[3, 4])])), 0);
         s.preview_requests(PreviewTrigger::Reveal, 10);
         // A new tab with an agent opens while that request is in flight.
         let mut grown = peer_with_tree("one");
@@ -1182,28 +1222,105 @@ mod tests {
         s.update_global(vec![grown]);
         assert!(s.preview_requests(PreviewTrigger::Push, 20).is_empty(), "in flight");
         // The answer was made before the tab opened.
-        s.preview_arrived("alpha", Some(preview(&[("t", &[3, 4])])));
+        s.preview_arrived("alpha", Some(preview(&[("t", &[3, 4])])), 0);
         assert_eq!(s.preview_requests(PreviewTrigger::Recheck, 30), ["alpha"], "not settled: ask again");
-        s.preview_arrived("alpha", Some(preview(&[("t", &[3, 4])])));
+        s.preview_arrived("alpha", Some(preview(&[("t", &[3, 4])])), 0);
         assert!(s.preview_requests(PreviewTrigger::Recheck, 40).is_empty(), "a fresh answer settles it");
     }
 
     #[test]
-    fn a_failed_answer_keeps_the_item_tree_and_only_a_click_or_reveal_asks_again() {
+    fn a_failed_answer_keeps_the_item_tree_and_a_later_push_asks_again() {
         let mut s = expanded_alpha();
         let items_only = tree(&s);
         s.preview_requests(PreviewTrigger::Expand("alpha"), 0);
-        s.preview_arrived("alpha", Some(preview(&[("idle", &[1]), ("t", &[3, 4])])));
-        s.preview_requests(PreviewTrigger::Reveal, PREVIEW_IN_FLIGHT_MS);
-        assert!(s.preview_arrived("alpha", None), "the error drops the idle tab");
+        s.preview_arrived("alpha", Some(preview(&[("idle", &[1]), ("t", &[3, 4])])), 0);
+        let failed = PREVIEW_IN_FLIGHT_MS;
+        s.preview_requests(PreviewTrigger::Reveal, failed);
+        assert!(s.preview_arrived("alpha", None, failed), "the error drops the idle tab");
         assert_eq!(tree(&s), items_only, "the tree of ICH-648");
-        assert!(!s.preview_arrived("alpha", Some(vec![])), "an empty answer counts as a failure");
+        assert!(!s.preview_arrived("alpha", Some(vec![]), failed), "an empty answer counts as a failure");
+        assert!(!s.preview_arrived("alpha", Some(preview(&[("t", &[])])), failed), "so does a tab with no pane yet");
 
         let mut renamed = peer_with_tree("one");
         renamed.tabs[0].name = "t2".into();
         s.update_global(vec![renamed]);
-        assert!(s.preview_requests(PreviewTrigger::Push, 10).is_empty(), "no retry on a push");
-        assert_eq!(s.preview_requests(PreviewTrigger::Reveal, 20), ["alpha"]);
+        let due = failed + PREVIEW_RETRY_AFTER_MS;
+        assert!(s.preview_requests(PreviewTrigger::Push, due - 1).is_empty(), "too soon after the failure");
+        assert_eq!(s.preview_requests(PreviewTrigger::Push, due), ["alpha"], "a later push asks again");
+    }
+
+    /// ICH-785: a peer still starting answers with no tab, then sends no push
+    /// of its own; pushes from any session retry it, spaced, twice at most.
+    #[test]
+    fn a_failed_answer_gets_two_push_retries_until_a_good_answer_an_expand_or_a_reveal() {
+        let mut s = expanded_alpha();
+        let push = |s: &mut Sessions, at| s.preview_requests(PreviewTrigger::Push, at);
+        s.preview_requests(PreviewTrigger::Expand("alpha"), 0);
+        s.preview_arrived("alpha", Some(vec![]), 0);
+        s.preview_arrived("alpha", None, 0); // a late duplicate spends no retry
+        let mut at = 0;
+        for retry in 1..=PREVIEW_PUSH_RETRIES {
+            at += PREVIEW_RETRY_AFTER_MS;
+            assert_eq!(push(&mut s, at), ["alpha"], "retry {retry}");
+            assert!(push(&mut s, at + 1).is_empty(), "retry {retry} is in flight");
+            s.preview_arrived("alpha", Some(vec![]), at);
+        }
+        at += PREVIEW_RETRY_AFTER_MS;
+        assert!(push(&mut s, at).is_empty(), "the retries are spent");
+
+        for trigger in [PreviewTrigger::Reveal, PreviewTrigger::Expand("alpha")] {
+            assert_eq!(s.preview_requests(trigger, at), ["alpha"], "an expand or a reveal still asks");
+            s.preview_arrived("alpha", None, at);
+            at += PREVIEW_RETRY_AFTER_MS;
+            assert_eq!(push(&mut s, at), ["alpha"], "and gives the retries back");
+            s.preview_arrived("alpha", None, at);
+            at += PREVIEW_RETRY_AFTER_MS;
+            assert_eq!(push(&mut s, at), ["alpha"]);
+            s.preview_arrived("alpha", None, at);
+            at += PREVIEW_RETRY_AFTER_MS;
+            assert!(push(&mut s, at).is_empty());
+        }
+
+        // One retry spent, then a good answer: a later failure gets both back.
+        s.preview_requests(PreviewTrigger::Reveal, at);
+        s.preview_arrived("alpha", None, at);
+        at += PREVIEW_RETRY_AFTER_MS;
+        assert_eq!(push(&mut s, at), ["alpha"]);
+        s.preview_arrived("alpha", Some(preview(&[("t", &[3, 4])])), at);
+        let mut renamed = peer_with_tree("one");
+        renamed.tabs[0].name = "t2".into();
+        s.update_global(vec![renamed]);
+        assert_eq!(push(&mut s, at + 1), ["alpha"], "a mismatch asks, as before ICH-785");
+        s.preview_arrived("alpha", None, at + 1);
+        for retry in 1..=PREVIEW_PUSH_RETRIES {
+            at += PREVIEW_RETRY_AFTER_MS;
+            assert_eq!(push(&mut s, at + 1), ["alpha"], "retry {retry} after the good answer");
+            s.preview_arrived("alpha", None, at + 1);
+        }
+    }
+
+    #[test]
+    fn a_recheck_never_retries_a_failure_of_any_peer() {
+        let mut s = expanded_alpha();
+        let mut beta = peer_with_tree("one");
+        beta.session_name = "beta".into();
+        s.update_global(vec![peer_with_tree("one"), beta]);
+        s.set_expanded("beta", true, 1);
+        assert_eq!(s.preview_requests(PreviewTrigger::Reveal, 0), ["alpha", "beta"]);
+        s.preview_arrived("alpha", None, 0);
+        s.preview_arrived("beta", None, 0);
+        // The answer of the one lands long after the failure of the other.
+        assert!(s.preview_requests(PreviewTrigger::Recheck, PREVIEW_IN_FLIGHT_MS).is_empty(), "only a push retries");
+        assert_eq!(s.preview_requests(PreviewTrigger::Push, PREVIEW_IN_FLIGHT_MS), ["alpha", "beta"]);
+    }
+
+    #[test]
+    fn a_collapsed_peer_is_never_retried() {
+        let mut s = expanded_alpha();
+        s.preview_requests(PreviewTrigger::Expand("alpha"), 0);
+        s.preview_arrived("alpha", None, 0);
+        s.set_expanded("alpha", false, 2);
+        assert!(s.preview_requests(PreviewTrigger::Push, PREVIEW_RETRY_AFTER_MS).is_empty());
     }
 
     #[test]
@@ -1211,10 +1328,10 @@ mod tests {
         let mut s = expanded_alpha();
         s.preview_requests(PreviewTrigger::Expand("alpha"), 0);
         s.update_global(vec![]);
-        assert!(!s.preview_arrived("alpha", Some(preview(&[("idle", &[1])]))), "gone: the answer is dropped");
+        assert!(!s.preview_arrived("alpha", Some(preview(&[("idle", &[1])])), 0), "gone: the answer is dropped");
         s.update_global(vec![peer_with_tree("one")]);
         s.set_expanded("alpha", true, 2);
-        assert!(!s.preview_arrived("alpha", Some(preview(&[("idle", &[1])]))), "never asked since it came back");
+        assert!(!s.preview_arrived("alpha", Some(preview(&[("idle", &[1])])), 0), "never asked since it came back");
         assert_eq!(tree(&s), [(None, "t".to_string(), vec![3, 4])], "the items alone know no tab position");
     }
 
@@ -1222,7 +1339,7 @@ mod tests {
     fn a_collapse_keeps_the_preview_for_the_next_expand() {
         let mut s = expanded_alpha();
         s.preview_requests(PreviewTrigger::Expand("alpha"), 0);
-        s.preview_arrived("alpha", Some(preview(&[("idle", &[1]), ("t", &[3, 4])])));
+        s.preview_arrived("alpha", Some(preview(&[("idle", &[1]), ("t", &[3, 4])])), 0);
         s.set_expanded("alpha", false, 2);
         assert!(s.badge()[0].tabs.is_empty());
         s.set_expanded("alpha", true, 3);

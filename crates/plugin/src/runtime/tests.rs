@@ -1247,6 +1247,25 @@ fn previews_are_asked_only_on_expand_reveal_or_an_unexplained_push() {
     );
 }
 
+/// ICH-785: a peer still starting answers with no tab, and its shells idle
+/// send no push; a push from any session, long enough after, asks again.
+#[test]
+fn a_push_after_a_failed_preview_asks_again_and_the_tabs_show() {
+    let mut rt = tree_rail();
+    rt.render(100, 80);
+    assert_eq!(preview_requests(&rt.mouse_click(5, 0)), ["zeta"]);
+    rt.session_preview("zeta", zeta_preview(&[]));
+    assert!(preview_requests(&rt.global_attention_changed(vec![fresh(ZETA)])).is_empty(), "too soon after it");
+    for _ in 0..3 {
+        assert!(preview_requests(&rt.timer(1.0, crate::clock::now_epoch_s())).is_empty(), "never from the timer");
+    }
+    // The runtime reads the wall clock: back-date the failure instead of waiting.
+    rt.sessions.preview_arrived("zeta", Some(vec![]), 0);
+    assert_eq!(preview_requests(&rt.global_attention_changed(vec![fresh(ZETA)])), ["zeta"], "a later push asks");
+    assert!(rt.session_preview("zeta", zeta_preview(&[("shell-only", &[3]), ("api", &[7])])).render);
+    assert!(rt.render(100, 80).contains("shell-only"), "the peer's tabs show with no reveal");
+}
+
 #[test]
 fn autocompact_false_on_the_config_pipe_expands_the_peers_and_asks_their_previews() {
     let mut rt = tree_rail();
