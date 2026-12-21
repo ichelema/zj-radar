@@ -8,11 +8,10 @@ Todo, una alla volta, con il workflow di [CLAUDE.md](../CLAUDE.md).
 
 | Ordine | Issue | Cosa |
 | --- | --- | --- |
-| 1 | ICH-785 | Bug: un peer appena partito resta senza tab fino al reveal (anteprima `tabs=[]`); nuova richiesta alla push successiva, al massimo 2 tentativi. Allarga la quarta eccezione push-driven: scelta dell'utente nel piano (regola 1) |
-| 2 | ICH-761 | Albero delle sessioni con `session_tree`: riga di tab dei peer senza connettore, tab e pane di tutte le sessioni rientrati in colonna 2 sotto il nome (card locali solo con il titolo disegnato), frecce del fold dei peer in `Role::Accent` (variante «B2», scelte dell'utente del 2026-12-15) |
-| 3 | ICH-786 | Bug: l'header `N!` non conta i peer in attesa che il footer conta; nel piano serve la scelta dell'utente sul conteggio |
-| 4 | ICH-753 | Chiave `min_spinner_fps`: i frame al secondo dello spinner rallentato dopo 10 minuti di lavoro (giro di 10 glifi), mai sopra `spinner_fps`; senza la chiave resta il lampeggio a 2 glifi di oggi (scelte dell'utente del 2026-12-15) |
-| 5 | ICH-664 | Pannello float con l'overview di agenti e sessioni, aperto da keybind; cambia un non-goal di `docs/design.md` §12, serve un ADR (scelta dell'utente del 2026-12-06) |
+| 1 | ICH-761 | Albero delle sessioni con `session_tree`: riga di tab dei peer senza connettore, tab e pane di tutte le sessioni rientrati in colonna 2 sotto il nome (card locali solo con il titolo disegnato), frecce del fold dei peer in `Role::Accent` (variante «B2», scelte dell'utente del 2026-12-15) |
+| 2 | ICH-786 | Bug: l'header `N!` non conta i peer in attesa che il footer conta; nel piano serve la scelta dell'utente sul conteggio |
+| 3 | ICH-753 | Chiave `min_spinner_fps`: i frame al secondo dello spinner rallentato dopo 10 minuti di lavoro (giro di 10 glifi), mai sopra `spinner_fps`; senza la chiave resta il lampeggio a 2 glifi di oggi (scelte dell'utente del 2026-12-15) |
+| 4 | ICH-664 | Pannello float con l'overview di agenti e sessioni, aperto da keybind; cambia un non-goal di `docs/design.md` §12, serve un ADR (scelta dell'utente del 2026-12-06) |
 
 Dopo la coda, cerca con l'utente fra le issue Todo e Backlog del progetto che non sono in Blocked. I seguiti possibili
 non aperti come issue sono in [punti-aperti.md](punti-aperti.md).

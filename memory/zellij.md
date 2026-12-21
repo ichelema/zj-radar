@@ -102,6 +102,14 @@ il plugin e per le prove. Controlla un fatto sul sorgente prima di basarci un fi
   - Chiudere un tab senza item, spostare un tab o aprirne uno (va sempre in fondo) non manda push ai peer: la push
     parte solo se cambia `SessionAttention`.
   - Ogni server rilegge i peer ogni 5 s (`PEER_SCAN_INTERVAL`), ma una push uguale alla precedente non riparte.
+- Peer appena partito (sorgente di `dist`, analisi di ICH-785, non provata dal vivo):
+  - Lo scan lo vede appena nasce il socket, prima che abbia tab: la sua anteprima torna con errore, con `tabs=[]`,
+    o con un tab senza pane (`NewTab` crea il tab prima di `ApplyLayout`; `session_preview` in `screen/popups.rs`
+    elenca i tab anche senza pane).
+  - I pane idle non entrano in `SessionAttention` (`AttentionCounts::add` ignora `Idle`): un peer con sole shell
+    ferme non manda nessuna push dopo essere pronto, e `publish` scarta un global uguale al precedente.
+  - Ogni `get_session_preview` gira in un thread a sé e manda un solo `Event::SessionPreview`
+    (`background_jobs.rs`), con timeout di lettura di 1 s (`session_previews.rs`): niente risposte doppie.
 - Le push verso i peer hanno un debounce di 150 ms (`PEER_PUSH_DEBOUNCE`, `zellij-server/src/attention/peers.rs`). Il
   `since_ms` di un pane di un peer è `record.updated_ms`: si sposta a ogni aggiornamento del record, non è l'inizio
   del lavoro (ICH-691).

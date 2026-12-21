@@ -67,6 +67,11 @@ sono in [zellij.md](zellij.md).
     chiede, e accende `previews_owed`. Il manifest successivo chiede come un reveal. Una richiesta `Reveal` che passa
     i controlli salda il debito in `ask_previews`, da qualunque percorso arrivi: il `||` in `manifest_reveals` da solo
     lasciava il debito acceso (finding #1 della review).
+- Nuovo tentativo di un'anteprima fallita (ICH-785): `PeerPreview` tiene `failed_at_ms` e `push_retries`. Fallisce
+  anche una lista senza pane terminali (`preview_arrived`). Solo il trigger `Push` riprova (`retry_due`: 2 s dopo il
+  fallimento, al massimo 2 volte); `Recheck` mai, altrimenti la risposta di un peer fa richiedere un altro peer
+  fallito. Expand e reveal azzerano i tentativi prima del controllo «in volo»: messo dopo, una richiesta già in volo
+  li saltava (finding #1 della review). I tentativi contano le richieste partite, non le risposte.
 - Nome della sessione corrente (ICH-766, ICH-777): due fonti. `learn_session_name` (da `ModeUpdate`) vince sempre e
   accende `session_name_confirmed` solo con un nome non vuoto; finché il flag è spento,
   `global_attention_with_current` sostituisce il nome con ogni `GlobalAttention.current_session` non vuoto. Nel ramo
@@ -125,6 +130,9 @@ sono in [zellij.md](zellij.md).
 - Timer nei test runtime (ICH-691): la config condivisa fissa `spinner_fps: 1`. Il percorso di default (frame) si
   copre solo con `rt.config.spinner_fps = 4` e `fire(&mut rt, FRAME_S)`. Una rivelazione emette anche
   `RequestSessionPreview`: asserisci l'assenza di `SetTimeout`, non una lista di effetti vuota.
+- Tempo delle anteprime nei test runtime (ICH-785): `session_preview` e `ask_previews` leggono l'orologio reale
+  (`clock::now_ms`). Per provare un'attesa (i 2 s del nuovo tentativo) sposta indietro il fallimento con
+  `rt.sessions.preview_arrived(name, None, 0)` invece di aspettare; i tempi esatti li provano i test di `sessions.rs`.
 - Condizioni di ridisegno nei test runtime (review di ICH-710): asserisci anche `!out.render` sui fire che non devono
   ridisegnare. Con le sole asserzioni sugli effetti, due mutazioni della condizione di `timer` passavano la suite.
 - Densità nei test runtime (ICH-693): la config condivisa è `Compact`, quindi c'è la riga `═` e un peer al lavoro
@@ -334,8 +342,8 @@ sono in [zellij.md](zellij.md).
     limiti dell'albero). Accendono il glifo solo gli stati contati: un tab Done tagliato non lo accende.
   - Senza posizione vera il numero è `?`. Scartati il numero ordinale e «niente righe».
   - Il mini ignora il fold della sessione corrente.
-  - Il numero vecchio dopo una chiusura o uno spostamento di tab nel peer è un limite accettato (seguiti B e C in
-    [punti-aperti.md](punti-aperti.md)).
+  - Il numero vecchio dopo una chiusura o uno spostamento di tab nel peer è un limite accettato (seguito C, sotto
+    «Patch al fork Zellij»; il seguito B è diventato ICH-785).
 - ICH-766 (scelte dell'utente del 2026-12-17): opzione A, lo snapshot di `GlobalAttentionUpdate` dà il nome della
   sessione solo finché nessun `ModeUpdate` lo dà (allentata da ICH-777, sotto) e `ModeUpdate` resta l'autorità.
   Scartata «vince l'ultimo arrivato»: il titolo
@@ -363,6 +371,12 @@ sono in [zellij.md](zellij.md).
   alla rinomina, posizione del tab negli item (`AttentionItem.tab_position`).
 - ICH-701 (scelta dell'utente del 2026-12-19): con molte sessioni e `session_tree`, titoli e linee dei peer possono
   togliere tutte le card locali (in `compact` a 20 righe con 8 peer): resta così, nessuna precedenza alle card locali.
+- ICH-785 (scelte dell'utente del 2026-12-21): quarta eccezione push-driven allargata. Un'anteprima fallita si
+  richiede a una push che arriva almeno 2 s dopo il fallimento, al massimo 2 volte; un'anteprima buona, un expand o
+  un reveal ridanno i tentativi. Un tab senza pane conta come «non pronto». Limite accettato: se tutte le sessioni
+  restano ferme dopo il fallimento non arriva nessuna push, e i tab compaiono al reveal. Scartati: tentativo dal timer
+  (viola «nessun timer»), patch a Zellij, sola documentazione, 2 tentativi alle push successive senza distanza (con
+  push fitte finiscono prima che il peer sia pronto).
 - Merge con `test-macos` senza runner (ICH-691, ICH-752): quando GitHub non assegna il runner macOS («not acquired by
   Runner») e gli altri job sono verdi, l'utente fa il merge lo stesso.
 - Lingua di Linear, PR e commit: regola 2 di [regole.md](regole.md).

@@ -5,6 +5,9 @@ si chiude, rimuovi la sua voce. Una issue nuova parte solo con la conferma dell'
 
 ## Seguiti delle issue
 
+- **ICH-785**: non provato dal vivo il nuovo tentativo con una sessione peer appena avviata (solo test host). Nessun
+  test runtime del nuovo tentativo sul mini (passa dallo stesso `ask_previews`). Un peer che esce e rientra dallo scan
+  (risposta oltre 700 ms) perde stato e tentativi e riparte da zero, come prima di ICH-785.
 - **ICH-788**: il test `run_print_cmd_emits_session_scoped_zellij_invocation` non asserisce che `--config` punti sotto
   `XDG_DATA_HOME`: un `run` che ignorasse `dirs::data_dir()` passerebbe lo stesso. `interrupted_download_leaves_no_partial_wasm`
   non controlla su stderr il motivo del fallimento. Osservazioni della review, preesistenti.
