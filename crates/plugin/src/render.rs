@@ -2104,16 +2104,13 @@ fn render_strip(strip_folded: usize, opts: &RenderOpts, indent: bool) -> Vec<Lin
     }
     let label = format!("+{} idle ▾", strip_folded);
     let accent = opts.hues.sgr(Role::Accent);
-    let text = if indent {
-        prefixed_line(
-            opts.width,
-            2,
-            || format!("  {label}"),
-            |avail| format!("  {}", Seg::new(accent, truncate(&label, avail))),
-        )
-    } else {
-        format!("{}\n", Seg::new(accent, truncate(&label, opts.width)))
-    };
+    let lead = if indent { "  " } else { "" };
+    let text = prefixed_line(
+        opts.width,
+        lead.len(),
+        || format!("{lead}{label}"),
+        |avail| format!("{lead}{}", Seg::new(accent, truncate(&label, avail))),
+    );
     vec![Line::new(text, None, LineBg::Rail)]
 }
 
