@@ -2500,12 +2500,13 @@ fn land(rt: &mut PluginRuntime) -> Outcome {
 fn an_eased_row_spins_at_its_own_rate_alone_or_beside_a_fast_one() {
     const SECONDS: u64 = 5;
     for spinner_fps in 1..=10 {
-        for min_fps in 1..=spinner_fps {
+        for min_fps in 1..=10 {
+            let eased_fps = min_fps.min(spinner_fps);
             for fresh_row in [false, true] {
                 let case = format!("{min_fps} of {spinner_fps}, fresh row: {fresh_row}");
                 let mut rt = eased_runtime(fresh_row);
                 set_rates(&mut rt, spinner_fps, min_fps);
-                let rate = if fresh_row { spinner_fps } else { min_fps };
+                let rate = if fresh_row { spinner_fps } else { eased_fps };
                 let cadence = if rate > 1 { Cadence::Frame(rate) } else { Cadence::Fast };
                 // The fires in flight from before the rates end at a tick.
                 for _ in 0..2 {
@@ -2529,13 +2530,13 @@ fn an_eased_row_spins_at_its_own_rate_alone_or_beside_a_fast_one() {
                     if fresh_row {
                         let next = drawn_frame(&mut rt, "new");
                         (new, new_steps) = (next, new_steps + (next + 10 - new) % 10);
-                        if min_fps == spinner_fps {
+                        if eased_fps == spinner_fps {
                             assert_eq!(old, new, "{case}: at one rate both rows show one glyph");
                         }
                     }
                 }
                 assert_eq!(fires, SECONDS * u64::from(rate), "{case}: a tick is still a second");
-                assert_eq!(old_steps as u64, SECONDS * u64::from(min_fps), "{case}");
+                assert_eq!(old_steps as u64, SECONDS * u64::from(eased_fps), "{case}");
                 if fresh_row {
                     assert_eq!(
                         new_steps as u64,
