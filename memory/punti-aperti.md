@@ -5,6 +5,10 @@ si chiude, rimuovi la sua voce. Una issue nuova parte solo con la conferma dell'
 
 ## Seguiti delle issue
 
+- **ICH-761**: senza rientro (`session_tree` spento o una sola sessione) la riga di tab locale e la riga `+N more`
+  sforano ancora la larghezza a 0–2 colonne (`▌◆ `, `▌└ `): difetto preesistente, lasciato per non cambiare l'output
+  senza titolo. Il rientro non è provato dal vivo (solo test host ed e2e 39/39, che non controlla le colonne). La
+  linea tra i tab e quella tra le sessioni partono da colonna 0 e si distinguono solo per il colore.
 - **ICH-785**: non provato dal vivo il nuovo tentativo con una sessione peer appena avviata (solo test host). Nessun
   test runtime del nuovo tentativo sul mini (passa dallo stesso `ask_previews`). Un peer che esce e rientra dallo scan
   (risposta oltre 700 ms) perde stato e tentativi e riparte da zero, come prima di ICH-785.

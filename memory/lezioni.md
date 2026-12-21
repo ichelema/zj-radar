@@ -72,6 +72,13 @@ sono in [zellij.md](zellij.md).
   fallimento, al massimo 2 volte); `Recheck` mai, altrimenti la risposta di un peer fa richiedere un altro peer
   fallito. Expand e reveal azzerano i tentativi prima del controllo «in volo»: messo dopo, una richiesta già in volo
   li saltava (finding #1 della review). I tentativi contano le richieste partite, non le risposte.
+- Rientro sotto il titolo (ICH-761): `render_body` calcola `indent = tree && !top_badge.is_empty()` (la riga della
+  corrente è disegnata) e lo passa a `render_row_form` (forma piena e compatta) e a `render_strip`. Ogni ramo senza
+  rientro deve dare i byte di prima: `tab_header_line` e `+N more` non passano da `prefixed_line` e senza rientro
+  sforano ancora a 0–2 colonne (lasciato così); con il rientro ripiegano su una riga plain troncata. Una colonna di
+  prefisso in più va contata anche nei minimi degli hotspot e nelle closure `plain`. Nei test una riga di tab di un
+  peer non ha più connettore: la distingue da una riga di pane la colonna 2 (`├`/`└` = pane), non il target, perché
+  `peer_tab_target` punta al primo pane.
 - Nome della sessione corrente (ICH-766, ICH-777): due fonti. `learn_session_name` (da `ModeUpdate`) vince sempre e
   accende `session_name_confirmed` solo con un nome non vuoto; finché il flag è spento,
   `global_attention_with_current` sostituisce il nome con ogni `GlobalAttention.current_session` non vuoto. Nel ramo
@@ -291,7 +298,7 @@ sono in [zellij.md](zellij.md).
 - ICH-691 (scelte dell'utente dell'11 dicembre 2026): lo spinner delle righe dei peer gira a velocità piena
   (`spinner_fps`), non un frame per tick. Una riga pane di un peer ha i colori della riga pane locale: solo il glifo
   nel colore di stato e in grassetto, segno e testo in `dim_strong`, testo nel colore di attenzione per Pending, riga
-  idle in `idle_text`. Un comando shell non servizio gira; servizio e sessione remota mostrano `▸`. Scartati: un tick
+  idle in `idle_text`. Un comando shell non servizio gira; servizio e sessione remota mostrano `■` (da ICH-761). Scartati: un tick
   di verifica a ogni repaint (lascia un fire sprecato con la riga tagliata) e un render nascosto in `project` (doppio
   render per evento).
 - ICH-693 (scelte dell'utente del 12 dicembre 2026): con `session_tree true` il footer è la somma mista (tab locali
@@ -371,6 +378,15 @@ sono in [zellij.md](zellij.md).
   alla rinomina, posizione del tab negli item (`AttentionItem.tab_position`).
 - ICH-701 (scelta dell'utente del 2026-12-19): con molte sessioni e `session_tree`, titoli e linee dei peer possono
   togliere tutte le card locali (in `compact` a 20 righe con 8 peer): resta così, nessuna precedenza alle card locali.
+- ICH-761 (scelte dell'utente del 2026-12-15 e del 2026-12-21): variante «B2». Con il titolo della sessione corrente
+  disegnato, ogni sessione rientra sotto il suo nome: riga di tab di un peer senza connettore e glifo in colonna 2,
+  righe dei pane con il connettore in colonna 2; le card locali spostano il testo di una colonna dopo lo spine e la
+  striscia `+N idle ▾` parte da colonna 2. Sfondo delle card e linee `─` restano a tutta larghezza. Senza la riga
+  della corrente (nome proprio non ancora noto) le card non rientrano. La freccia di un peer è in `Role::Accent`, il
+  nome in `idle_text`. Il glifo fisso di servizio e sessione remota è `■` (scartati `◈`, vicino a `◆`, e `≡`): `▸`
+  si confondeva con la freccia del fold. Il ripiego troncato alla larghezza vale solo con il rientro; senza titolo
+  l'output resta quello di prima, compreso lo sforamento a 0–2 colonne (scartati «clamp sempre» e «pavimento a 4
+  colonne»). Con il rientro il `✓` di conferma non entra a larghezza 6 (tab) e 8 (pane).
 - ICH-785 (scelte dell'utente del 2026-12-21): quarta eccezione push-driven allargata. Un'anteprima fallita si
   richiede a una push che arriva almeno 2 s dopo il fallimento, al massimo 2 volte; un'anteprima buona, un expand o
   un reveal ridanno i tentativi. Un tab senza pane conta come «non pronto». Limite accettato: se tutte le sessioni
