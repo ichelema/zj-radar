@@ -5,6 +5,10 @@ si chiude, rimuovi la sua voce. Una issue nuova parte solo con la conferma dell'
 
 ## Seguiti delle issue
 
+- **ICH-787**: in `demo/record.sh` `"${cargo_flags[@]}"` con l'array vuoto e `set -u` dovrebbe fallire su bash < 4.4
+  (bash 3.2 di macOS) senza `--release`: detto dal deep-reasoner, non provato. Lo script sceglie la build solo con
+  `rustup` o `nix`: sulla VPS (Rust di pacman, senza `rustup`, `nix` e `vhs`) si ferma con «install the wasm32-wasip1
+  target … or nix» anche se `cargo` compila il target.
 - **ICH-777**: nel mini la sessione corrente si distingue dai peer solo per il colore (bassa priorità).
 - **ICH-752**: non provato dal vivo il toggle con un manifest in ritardo (`previews_owed`), coperto solo dai test host.
 - **ICH-749**: test suggeriti dalla review e non scritti: lo stop alla prima sezione che non entra (peer sopra con

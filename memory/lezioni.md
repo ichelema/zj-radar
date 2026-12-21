@@ -210,6 +210,13 @@ sono in [zellij.md](zellij.md).
   lancio esegui `( cd <repo> && gh repo set-default ichelema/zj-radar )`, poi `gh repo set-default --unset`. Un
   secondo lancio con il repo giusto aggiunge un record e non sostituisce quello sbagliato: rimuovi a mano la riga con
   `marktoda/zj-radar` (PR #31).
+- Lo status `trinity/review` è un check richiesto dal ruleset di `main`: senza, `gh pr merge` risponde «the base
+  branch policy prohibits the merge». `review-gate.mjs status` senza `--repo` usa `gh repo view`, cerca la PR
+  sull'upstream e risponde `"published":false`, «nessuna PR per il branch»: passa sempre `--repo ichelema/zj-radar`
+  (PR #50, ICH-787).
+- Lo shellcheck della VPS (0.12.0) è più nuovo di quello del devshell nix della CI: un avviso nuovo fa fallire
+  `just test-bash` solo in locale (SC2337, ICH-787). Con `set -o pipefail` non scrivere `cmd | grep -q`: `grep` esce
+  al primo match, `cmd` può morire di SIGPIPE e la condizione risulta falsa. Usa `grep -qFx <riga> < <(cmd)`.
 - In zsh una variabile con più parole non si divide: `L="python3 …/linear.py"; $L mutation …` dà «command not found»,
   `env $ENV cmd` passa una sola parola, `for id in $ids` non divide per righe (usa `while IFS= read -r`). Scrivi i
   comandi per intero o usa un array.
