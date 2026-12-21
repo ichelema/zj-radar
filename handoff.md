@@ -13,8 +13,8 @@ Aggiornato il 2026-12-21. Questo file dice solo cosa fare nella prossima session
 - Ultima suite: la CI di `main` su `bcd5958` (run `50734160046`) è verde. Sul branch: CI verde su `39f860a`; in
   locale `CARGO_BUILD_JOBS=4 just ci` passa (959 test host, bats 18/18); e2e 39/39 su `f51449f`, i commit dopo
   toccano solo test e doc.
-- Produzione: sulla VPS il plugin e la CLI sono la build release di `main` `4ad9942` (ICH-785 e ICH-761), dal
-  2026-12-21: non contiene ICH-786. Sul PC plugin e CLI restano vecchi finché non esegui lì
+- Produzione: sulla VPS il plugin e la CLI sono la build release di `main` `3088526` (con ICH-786), dal 2026-12-21
+  (dotfiles `bdf1384`). Sul PC plugin e CLI restano vecchi finché non esegui lì
   `chezmoi git -- pull --ff-only` e `chezmoi apply ~/.config/zellij/plugins/zj_radar.wasm ~/.local/bin/zj-radar`.
 
 ## Prossimo passo
@@ -36,4 +36,3 @@ Aggiornato il 2026-12-21. Questo file dice solo cosa fare nella prossima session
 
 - ICH-664: dove scrivere l'ADR (nella issue o in una cartella nuova di `docs/`) e su quale macchina lavorare, se serve
   il clone di zaag (`/Dati/Sviluppo/Progetti/Vendor/zaag` non esiste sulla VPS).
-- Messa in produzione della build con ICH-786 (`main` `bcd5958`): solo su tua richiesta (regola 3).
