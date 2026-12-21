@@ -243,8 +243,8 @@ two) when it sorts after.
   own tabs: the glyph in its status color, the text dimmed, and the text of
   a pane waiting on you in the attention color. A tab row colors only its
   glyph, by its most severe pane; an idle row stays muted. A working pane
-  spins as it does in your own tabs (`spinner_fps`, easing to a slow blink
-  after ten minutes of work), and a service or a remote session holds the
+  spins as it does in your own tabs (`spinner_fps`, easing to a slow blink or
+  to `min_spinner_fps` after ten minutes of work), and a service or a remote session holds the
   steady `■`. The rail ticks for another session only while one of its
   spinning rows, or the header heartbeat its agents drive, is on screen.
   Zellij does not report idle panes it never saw active, so the rail

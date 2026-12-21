@@ -479,6 +479,7 @@ fn build(input: &str) -> (Vec<TabRow>, RenderOpts) {
         height,
         now_tick,
         now_frame: now_tick,
+        eased_frame: None,
         glyphs,
         header: true,
         density,

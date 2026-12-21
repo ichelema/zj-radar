@@ -90,7 +90,7 @@ Presentation is `f(Status, class)`. The executable examples live in
 
 | | `Job` | `Service` | `Remote` |
 |---|---|---|---|
-| **Running** | `⠋` spinner + Zellij's text; non-agent rows add a `· 4m` run tag once ≥ 1 minute (whole minutes, frozen at `1h+`); the spinner eases to a slow blink for long runs | steady `■` + text, **no spinner, no run tag, no fast cadence** | steady `■`, same as `Service`; a right-aligned `⇄` also marks the tab line |
+| **Running** | `⠋` spinner + Zellij's text; non-agent rows add a `· 4m` run tag once ≥ 1 minute (whole minutes, frozen at `1h+`); the spinner eases to a slow blink for long runs, or to `min_spinner_fps` | steady `■` + text, **no spinner, no run tag, no fast cadence** | steady `■`, same as `Service`; a right-aligned `⇄` also marks the tab line |
 | **Pending** | `◆` + Zellij's label (`needs approval: …`); a `· 12m` wait tag once ≥ 1 minute; a `✓` hotspot; the tab flashes on entry | same | same |
 | **Done** | `●` + text; stays until Zellij marks the pane seen, then the row goes Idle | same | same; the `⇄` marker clears |
 | **Error** | `✗`; a command row adds `exit N` when Zellij reports the code; clears like Done | same | same; the `⇄` marker clears |
@@ -153,8 +153,9 @@ keep the 1 Hz timer armed. `Service` and `Remote` rows never pin the fast
 cadence: a dev server or a live ssh session left overnight costs zero ticks.
 The minute-granular wait tags and running task ages run on the Slow
 heartbeat and freeze at `1h+`, so the timer can disarm. The long-run *easing* does not save
-cadence (an eased spinner still repaints every 4th tick), so steady-row relief
-comes only from the steady mark plus the `animating` term.
+cadence (an eased spinner still blinks every 4th tick, or spins at
+`min_spinner_fps`), so steady-row relief comes only from the steady mark plus
+the `animating` term.
 
 Desktop notifications are Zellij's (`attention` → `desktop_notifications`);
 the plugin sends none.

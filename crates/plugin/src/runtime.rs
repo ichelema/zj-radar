@@ -59,11 +59,11 @@ use crate::theme;
 /// that drives animation and debounce/TTL bookkeeping; `Slow` backs off to a
 /// once-a-minute heartbeat when nothing needs per-second resolution but a
 /// `· Nm` tag (a pending row's wait, a running task's age) is still changing. `Frame(fps)` is `Fast` subdivided for the
-/// spinner: armed only while this rail is visible and something spins at
-/// full speed, it fires `fps` times a second, and `timer` still runs the
-/// full tick only once per real second — the in-between fires just advance
-/// the spinner and repaint. `desired_cadence` selects among them (or `None`
-/// to fully disarm).
+/// spinner: armed only while this rail is visible and something spins faster
+/// than the tick (`PluginRuntime::spinner_rate`), it fires `fps` times a
+/// second, and `timer` still runs the full tick only once per real second —
+/// the in-between fires just advance the spinner and repaint.
+/// `desired_cadence` selects among them (or `None` to fully disarm).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Cadence {
     Fast,
@@ -390,7 +390,7 @@ pub(crate) struct PluginRuntime {
     pub(crate) tick: u64,
     /// The spinner's animation clock: +1 on EVERY live timer fire, ticks and
     /// sub-second frame fires alike (`Cadence::Frame`). At 1 Hz it moves in
-    /// step with `tick`; at `spinner_fps` N it moves N× per tick. Render-only
+    /// step with `tick`; at `Frame(N)` it moves N× per tick. Render-only
     /// — nothing but the spinner glyph reads it, so `tick` keeps meaning
     /// "seconds" for every grace/TTL/interval clock.
     frame: u64,
@@ -966,7 +966,7 @@ impl PluginRuntime {
     /// gate by construction — the rows are identical, the frame is not — and
     /// honors the visibility gate (a rail that went hidden mid-frame paints
     /// nothing; its re-arm then falls back to `Fast`). A fire that lands
-    /// after the last full-speed spinner stopped or left the screen has no
+    /// after the last spinner with a frame rate stopped or left the screen has no
     /// frame to draw: it paints nothing either. It skips `project`, so it
     /// keeps that pass's two books itself: the event's clock, and the peer
     /// spinner mark a rail off screen must not carry to its reveal.
@@ -977,7 +977,7 @@ impl PluginRuntime {
         }
         let mut effects = Vec::new();
         self.arm_timer_if_needed(now_epoch_s, &mut effects);
-        Outcome::with_effects(self.paints() && self.full_speed_spinner(), effects)
+        Outcome::with_effects(self.paints() && self.spinner_rate().is_some(), effects)
     }
 
     /// Whether a paint would reach anyone: this rail is on screen (`hidden`)
@@ -1658,6 +1658,7 @@ impl PluginRuntime {
             height,
             now_tick: self.tick,
             now_frame: self.frame,
+            eased_frame: self.eased_frame(),
             glyphs: self.config.glyphs,
             header: self.config.header,
             density: self.config.density,
@@ -1673,6 +1674,24 @@ impl PluginRuntime {
             mini: self.config.mini,
             sidebar_toggle: !self.config.mini && self.sibling.is_some(),
         }
+    }
+
+    /// The spinner frame of an eased row, or `None` for the tick-paced blink.
+    /// Read off the seconds clock (`tick` plus the frame fires' share of the
+    /// second under way), not off `frame`, whose pace is whichever cadence is
+    /// armed: the row makes its `eased_fps` steps a second whether it has the
+    /// timer to itself or a faster row drives it, and also when the one rate
+    /// does not divide the other. The slack keeps a fire that lands a hair
+    /// early on its own step, and the last step below the next tick's first.
+    /// At `spinner_fps` an eased row is no slower than any other, so it
+    /// shares their clock and shows their glyph.
+    fn eased_frame(&self) -> Option<u64> {
+        let fps = self.config.eased_fps()?;
+        Some(if fps == self.config.spinner_fps {
+            self.frame
+        } else {
+            self.tick * u64::from(fps) + ((self.subtick_elapsed_s + SUBTICK_SLACK_S) * f64::from(fps)) as u64
+        })
     }
 
     /// The configured border, or none below [`MIN_BORDERED_COLS`].
@@ -1800,22 +1819,35 @@ impl PluginRuntime {
         }
     }
 
-    /// The fast cadence to arm: `Frame(spinner_fps)` when sub-second spinner
-    /// frames would actually show — a rate above 1, this rail on screen (a
-    /// hidden rail paints nothing, so it stays on the plain 1 Hz tick its
-    /// grace clocks need), granted (the needs-permission face has no
-    /// spinner), and something spinning at full speed — else plain `Fast`.
+    /// The fast cadence to arm: `Frame` at the [`spinner_rate`](Self::spinner_rate)
+    /// when sub-second spinner frames would actually show — a rate above 1,
+    /// this rail on screen (a hidden rail paints nothing, so it stays on the
+    /// plain 1 Hz tick its grace clocks need), and granted (the
+    /// needs-permission face has no spinner) — else plain `Fast`.
     fn fast_cadence(&self) -> Cadence {
-        let fps = self.config.spinner_fps;
-        if fps > 1 && self.paints() && self.permission.granted() && self.full_speed_spinner() {
-            Cadence::Frame(fps)
-        } else {
-            Cadence::Fast
+        match self.spinner_rate() {
+            Some(fps) if fps > 1 && self.paints() && self.permission.granted() => Cadence::Frame(fps),
+            _ => Cadence::Fast,
         }
     }
 
-    /// Something spins at full speed, the one thing a frame between ticks
-    /// moves: a local spinner not yet eased, or a peer's on screen.
+    /// Frames per second of the fastest spinner on this rail: `spinner_fps`
+    /// with one at full speed, `min_spinner_fps` with eased ones alone.
+    /// `None` with nothing that moves between ticks: no spinner, or eased
+    /// ones on the tick-paced blink. A local row counts even when the height
+    /// cut dropped it, as in `timer_should_continue`.
+    fn spinner_rate(&self) -> Option<u32> {
+        if self.full_speed_spinner() {
+            Some(self.config.spinner_fps)
+        } else if self.radar.needs_fast_ticks() || self.peer_spin() == PeerSpin::Eased {
+            self.config.eased_fps()
+        } else {
+            None
+        }
+    }
+
+    /// Something spins at full speed: a local spinner not yet eased, or a
+    /// peer's on screen.
     fn full_speed_spinner(&self) -> bool {
         self.radar.has_full_speed_spinner(self.tick) || self.peer_spin() == PeerSpin::Full
     }

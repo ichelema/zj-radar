@@ -97,7 +97,8 @@ names.
 
 How often the one-shot timer re-fires (`PluginRuntime::desired_cadence`):
 Fast (1 Hz) while there is tick-windowed work, subdivided into spinner frames
-(`spinner_fps`) while a visible rail has full-speed work spinning — frames
+(`spinner_fps`) while a visible rail has full-speed work spinning, or
+(`min_spinner_fps`, when set) only eased work — frames
 repaint, but the tick still runs once a second — Slow (once a minute) while only
 minute-granular ages change, and disarmed
 otherwise. Service rows and remote rows never pin Fast. A peer's spinner
