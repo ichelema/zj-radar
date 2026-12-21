@@ -1823,10 +1823,14 @@ impl PluginRuntime {
     /// when sub-second spinner frames would actually show — a rate above 1,
     /// this rail on screen (a hidden rail paints nothing, so it stays on the
     /// plain 1 Hz tick its grace clocks need), and granted (the
-    /// needs-permission face has no spinner) — else plain `Fast`.
+    /// needs-permission face has no spinner) — else plain `Fast`. The rate is
+    /// asked last: it scans the panes, and every hidden rail runs this per event.
     fn fast_cadence(&self) -> Cadence {
+        if !self.paints() || !self.permission.granted() {
+            return Cadence::Fast;
+        }
         match self.spinner_rate() {
-            Some(fps) if fps > 1 && self.paints() && self.permission.granted() => Cadence::Frame(fps),
+            Some(fps) if fps > 1 => Cadence::Frame(fps),
             _ => Cadence::Fast,
         }
     }
