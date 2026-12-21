@@ -3014,10 +3014,7 @@ fn local_job_and_peers() -> (Vec<TabRow>, Vec<BadgeEntry>) {
 
 /// The footer's tally line, with room for the footer under the content.
 fn tally_line(rows: &[TabRow], opts: RenderOpts) -> String {
-    let opts = RenderOpts { height: tight(rows, opts.clone()).height + 3, ..opts };
-    let s = render(rows, &opts);
-    let lines: Vec<&str> = s.lines().collect();
-    strip_sgr(lines[lines.len() - 2]).trim().to_string()
+    header_and_tally(rows, opts).1
 }
 
 #[test]
@@ -3055,6 +3052,76 @@ fn footer_with_peers_truncates_on_a_narrow_rail() {
     let tally = tally_line(&rows, opts);
     assert!(tally.starts_with("3 working"), "{tally:?}");
     assert!(UnicodeWidthStr::width(tally.as_str()) <= 12, "{tally:?}");
+}
+
+/// One frame's header and footer tally lines, with room for the footer.
+fn header_and_tally(rows: &[TabRow], opts: RenderOpts) -> (String, String) {
+    let opts = RenderOpts { height: tight(rows, opts.clone()).height + 3, ..opts };
+    let s = render(rows, &opts);
+    let lines: Vec<&str> = s.lines().collect();
+    if lines.is_empty() {
+        // No tab and no peer tree: no rail, so neither line exists.
+        return (String::new(), String::new());
+    }
+    (strip_sgr(lines[0]).trim().to_string(), strip_sgr(lines[lines.len() - 2]).trim().to_string())
+}
+
+#[test]
+fn header_badge_adds_the_peers_waiting_count() {
+    let (rows, badge) = local_job_and_peers();
+    let opts = RenderOpts { badge, session_tree: true, ..ro(32, 0) };
+    let (header, tally) = header_and_tally(&rows, opts);
+    assert!(header.ends_with("·1 1!"), "the local census, the footer's need-you total: {header:?}");
+    assert_eq!(tally, "3 working · 1 need you");
+}
+
+#[test]
+fn header_badge_keeps_to_the_local_tabs_without_the_session_tree() {
+    let (rows, badge) = local_job_and_peers();
+    let opts = RenderOpts { badge, session_tree: false, ..ro(32, 0) };
+    let (header, _) = header_and_tally(&rows, opts);
+    assert!(header.ends_with("·1"), "{header:?}");
+    assert!(!header.contains('!'), "{header:?}");
+}
+
+#[test]
+fn header_badge_and_footer_tally_agree() {
+    let need_you = |header: &str, tally: &str| {
+        let n = header.split_whitespace().last().and_then(|t| t.strip_suffix('!')).map_or(0, |n| n.parse().unwrap());
+        let m = tally.split(" · ").nth(1).map_or(0, |t| t.trim_end_matches(" need you").parse().unwrap());
+        (n, m)
+    };
+    let (job_rows, job_badge) = local_job_and_peers();
+    let pending = tab(1, "local", display(Status::Pending, 0, 1, Some(pd("approve?", Status::Pending))));
+    let folded = BadgeEntry { collapsed: true, ..badge_entry("zeta", false, 0, 2, None, false) };
+    let cases: Vec<(&str, Vec<TabRow>, Vec<BadgeEntry>, usize)> = vec![
+        ("an expanded peer waits", job_rows, job_badge, 1),
+        ("a folded peer waits", vec![idle_row(1)], vec![badge_entry("work", true, 0, 0, None, false), folded], 2),
+        (
+            // The current session's own row counts the local tabs again: left out.
+            "the current session waits",
+            vec![pending],
+            vec![badge_entry("work", true, 0, 5, None, false), badge_entry("zeta", false, 0, 1, None, false)],
+            2,
+        ),
+        (
+            "no local tab",
+            vec![],
+            vec![badge_entry("work", true, 0, 0, None, false), badge_entry("zeta", false, 0, 1, None, false)],
+            1,
+        ),
+    ];
+    for (case, rows, badge, want) in cases {
+        for session_tree in [true, false] {
+            let opts = RenderOpts { badge: badge.clone(), session_tree, ..ro(32, 0) };
+            let (header, tally) = header_and_tally(&rows, opts);
+            let (n, m) = need_you(&header, &tally);
+            assert_eq!(n, m, "{case}, session_tree {session_tree}: {header:?} vs {tally:?}");
+            if session_tree {
+                assert_eq!(n, want, "{case}: {header:?}");
+            }
+        }
+    }
 }
 
 /// An idle local tab and the peer `zeta` with one agent at work, folded:

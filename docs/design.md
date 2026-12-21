@@ -789,12 +789,13 @@ grading.
 
 This session's own row is `Sessions::set_own`, fed with counts derived from
 the rail rows (`summary_counts`, by the same rule) whenever the radar
-generation moves. The local rail's rows and header
-badge stay tab-level summaries. With `session_tree` on, the footer tally
-adds each peer's `running` and `attention`, folded or not: one total, local
-tabs by headline plus peer panes by the badge rule (ICH-693). A known
-limit: a local pane that runs `zellij attach <peer>` counts that peer's
-work twice. The nested client forwards the peer's aggregate status to its
+generation moves. The local rail's rows stay tab-level summaries. With
+`session_tree` on, the footer tally adds each peer's `running` and
+`attention`, folded or not: one total, local tabs by headline plus peer panes
+by the badge rule (ICH-693). The header's `{n}!` badge shows the same
+need-you total (`rail_tally`, ICH-786). A known limit: a local pane that runs
+`zellij attach <peer>` counts that peer's work twice, in the tally and the
+header badge. The nested client forwards the peer's aggregate status to its
 pane as OSC 7501 `app=zellij` (a Running `Kind::Remote` tab here), and the
 peer's own row counts it again; the rail cannot tell which session a nested
 client shows. Pure state in `sessions.rs`,

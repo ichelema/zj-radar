@@ -24,11 +24,14 @@ and Zellij tracks shell commands on its own.
 2 working · 1 need you             ← footer tally
 ```
 
-**Header.** ` RADAR` plus `·N` tabs. When a tab needs you, `N!` appears in
-bold. While anything is working, a `◆` marches along the rule once a second
-(compact and comfortable densities only). With
-[`session_tree true`](#cross-session-badge) an agent at work in another session
-counts too; a service, a remote session or a shell command there does not.
+**Header.** ` RADAR` plus `·N` tabs. When something needs you (a tab, or with
+`session_tree true` a pane in another session), `M!` appears in bold, the same
+number as the footer's `M need you`. While anything is working,
+a `◆` marches along the rule once a second (compact and comfortable densities
+only). With [`session_tree true`](#cross-session-badge) an agent at work in
+another session counts too; a service, a remote session or a shell command
+there does not. `M!` then also adds the panes waiting in the other sessions,
+so it can exceed `N`.
 
 **Tab rows.** Column 0 is the spine: `▌` marks the focused tab. The glyph is
 the tab's dominant status, most urgent first: `✗` error, `◆` needs you, `⠋`
@@ -108,8 +111,9 @@ count gains `▲`. A card squeezed further drops its idle pane rows first.
 **Footer.** With two or more spare lines the rail pins a rule and a tally to the
 bottom: `N working`, plus `· M need you` when M is nonzero. With
 `session_tree true` the tally adds the counts on the other sessions' lines,
-folded or not: one total for every session. A pane of yours running
-`zellij attach` to another session counts that session's work twice. With
+folded or not: one total for every session, which the header's `M!` repeats.
+A pane of yours running `zellij attach` to another session counts that
+session's work twice, in the tally and in `M!`. With
 [`show_mode true`](configuration.md#options) the tally line also carries the
 current Zellij mode (`NORMAL`, `LOCKED`, …) flush right.
 

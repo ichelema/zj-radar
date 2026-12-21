@@ -1678,9 +1678,11 @@ fn target_for_row(row: &TabRow) -> RailTarget {
 /// peer tree it reads `·0`, which is honest: the header counts local tabs.
 ///
 /// The right slot appends a needs-you badge (`{n}!`, `Role::Attention`, bold)
-/// whenever any row's `Status::needs_you()`, space-joined after the census —
-/// `·{tabs} {n}!`. Narrow-width priority (`Some(_) if …` guards below, tried
-/// top to bottom): the overflow marker always wins over the badge; the badge
+/// whenever the footer's need-you total is nonzero ([`rail_tally`]: the rows
+/// that `Status::needs_you()`, plus the peers' waiting panes with the session
+/// tree drawn), space-joined after the census — `·{tabs} {n}!`. Narrow-width
+/// priority (`Some(_) if …` guards below, tried top to bottom): the overflow
+/// marker always wins over the badge; the badge
 /// always wins over the plain census. So a tight budget drops the census
 /// first, keeping the badge alone; only once there's no badge (or the
 /// overflow marker itself needs the room) does the lone primary token stand,
@@ -1708,7 +1710,7 @@ fn render_header(rows: &[TabRow], opts: &RenderOpts, overflow: bool, has_content
     // Title in accent; primary muted (accent when overflowing, so the ▲
     // marker stays loud).
     let primary_color = if overflow { accent } else { opts.hues.sgr(Role::Muted) };
-    let need_you = rows.iter().filter(|r| r.display.status.needs_you()).count();
+    let (_, need_you) = rail_tally(rows, opts);
     let badge = (need_you > 0).then(|| format!("{}!", need_you));
     // Budget available to the right slot before the title itself has to give
     // up any columns — the priority decision below is made against this,
@@ -2513,6 +2515,19 @@ fn footer_hint(opts: &RenderOpts) -> Line {
     Line::new(format!("{}\n", Seg::new(&idle, truncate("alt-[n] jump", opts.width))), None, LineBg::Rail)
 }
 
+/// The rail's `(working, need_you)` totals, the one count behind the footer
+/// tally and the header's `{n}!` badge (ICH-786): tabs by headline, plus each
+/// peer session row's `running` and `attention` while the session tree is
+/// drawn, folded peers included. The current session's own row is left out:
+/// its tabs are the local rows.
+fn rail_tally(rows: &[TabRow], opts: &RenderOpts) -> (usize, usize) {
+    let peers = opts.badge.iter().filter(|e| opts.shows_peer_tree() && !e.is_current);
+    let (peer_working, peer_need_you) = peers.fold((0, 0), |(r, a), e| (r + e.running, a + e.attention));
+    let working = rows.iter().filter(|r| r.display.status == Status::Running).count() + peer_working;
+    let need_you = rows.iter().filter(|r| r.display.status.needs_you()).count() + peer_need_you;
+    (working, need_you)
+}
+
 /// The footer's tally line: `{n} working · {m} need you`. `n` counts
 /// `Status::Running` rows; `m` counts `Status::needs_you` rows. With the
 /// session tree drawn (`shows_peer_tree`), each peer's session row adds its
@@ -2534,10 +2549,7 @@ fn footer_hint(opts: &RenderOpts) -> Line {
 fn footer_tally(rows: &[TabRow], opts: &RenderOpts) -> Line {
     let width = opts.width;
     let idle = tc_fg(opts.theme.idle_text);
-    let peers = opts.badge.iter().filter(|e| opts.shows_peer_tree() && !e.is_current);
-    let (peer_working, peer_need_you) = peers.fold((0, 0), |(r, a), e| (r + e.running, a + e.attention));
-    let working = rows.iter().filter(|r| r.display.status == Status::Running).count() + peer_working;
-    let need_you = rows.iter().filter(|r| r.display.status.needs_you()).count() + peer_need_you;
+    let (working, need_you) = rail_tally(rows, opts);
     let (mut text, tally_w) = if need_you == 0 {
         let tally = format!("{working} working");
         let text = truncate(&tally, width);
