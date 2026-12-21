@@ -7,15 +7,15 @@ expression: text
 ▸ alpha 1⠋
 ────────────────────────────────
 ▾ work 1⠋
- ⠋ 1 local
- └ ⠋ ✳ localjob
+  ⠋ 1 local
+  └ ⠋ ✳ localjob
 ────────────────────────────────
 ▾ zeta
-  ├ ○ edit
-    └ ○ ⦿ ~/src
-  └ ⠋ build
-    ├ ● ✴ done: fixed
-    └ ⠋ $ cargo run
+  ○ edit
+  └ ○ ⦿ ~/src
+  ⠋ build
+  ├ ● ✴ done: fixed
+  └ ⠋ $ cargo run
 
 
 

@@ -51,9 +51,9 @@ fn run_tag_is_running_jobs_only_same_minute_band_as_wait_tag() {
 fn running_glyph_holds_steady_for_service_and_remote() {
     // The steady mark, not a spinner, for both members of the Service ∪
     // Remote (`is_steady`) union — an ordinary job still spins.
-    assert_eq!(running_glyph(Kind::Server, 5, 5, 0), '▸');
-    assert_eq!(running_glyph(Kind::Remote, 5, 5, 0), '▸');
-    assert_ne!(running_glyph(Kind::Build, 5, 5, 0), '▸');
+    assert_eq!(running_glyph(Kind::Server, 5, 5, 0), '■');
+    assert_eq!(running_glyph(Kind::Remote, 5, 5, 0), '■');
+    assert_ne!(running_glyph(Kind::Build, 5, 5, 0), '■');
 }
 
 #[test]
@@ -941,25 +941,25 @@ fn child_prefix_is_tree_connector_with_optional_spine() {
     let conn = Role::Muted.ansi(); // stand-in connector color
                                    // Inactive: a leading space (no spine), then the connector, then a
                                    // trailing space before the glyph — col 1 always holds the connector.
-    let tee = child_prefix(false, Status::Running, Branch::Tee, conn, &Hues::default());
+    let tee = child_prefix(false, Status::Running, Branch::Tee, false, conn, &Hues::default());
     assert!(tee.starts_with(' '), "inactive col 0 is a plain space: {tee:?}");
     assert!(!tee.contains('▌'), "inactive has no spine: {tee:?}");
     assert!(tee.contains('├') && tee.ends_with(' '), "tee connector + space: {tee:?}");
-    let elbow = child_prefix(false, Status::Running, Branch::Elbow, conn, &Hues::default());
+    let elbow = child_prefix(false, Status::Running, Branch::Elbow, false, conn, &Hues::default());
     assert!(elbow.contains('└'), "elbow connector: {elbow:?}");
     // Active: an accent spine at col 0, hue tracking the tab status (blue
     // accent normally, peach attention when waiting/error) — the same
     // spine_role coupling as the line-1 bar — then the connector + space.
-    let running = child_prefix(true, Status::Running, Branch::Tee, conn, &Hues::default());
+    let running = child_prefix(true, Status::Running, Branch::Tee, false, conn, &Hues::default());
     assert!(running.starts_with(Role::Accent.ansi()), "accent spine: {running:?}");
     assert!(
         running.contains('▌') && running.contains('├') && running.ends_with(' '),
         "spine + connector + space: {running:?}"
     );
-    assert!(child_prefix(true, Status::Error, Branch::Tee, conn, &Hues::default()).starts_with(Role::Attention.ansi()));
-    assert!(
-        child_prefix(true, Status::Pending, Branch::Elbow, conn, &Hues::default()).starts_with(Role::Attention.ansi())
-    );
+    assert!(child_prefix(true, Status::Error, Branch::Tee, false, conn, &Hues::default())
+        .starts_with(Role::Attention.ansi()));
+    assert!(child_prefix(true, Status::Pending, Branch::Elbow, false, conn, &Hues::default())
+        .starts_with(Role::Attention.ansi()));
 }
 
 #[test]
@@ -2179,7 +2179,7 @@ fn heartbeat_marches_one_column_per_tick_while_working() {
 
 #[test]
 fn heartbeat_stays_off_for_a_service_only_rail() {
-    // A Running *service* holds the steady ▸ and never arms the Fast cadence
+    // A Running *service* holds the steady ■ and never arms the Fast cadence
     // — a sweep here would only teleport once per Slow fire, and motion
     // promises bounded work (docs/activity-model.md §1). The tab detail's
     // kind is the exact gate: the job-over-service tie-break guarantees the
@@ -3954,7 +3954,7 @@ fn peer_session_tree_lists_tabs_and_agents_with_tab_targets() {
     }];
     let lines = render_peer_children(&peer, usize::MAX, false, &ro(36, 18));
     assert_eq!(lines.len(), 2);
-    assert!(lines[0].text.contains("└ ") && lines[0].text.contains("PR 8577"));
+    assert!(!lines[0].text.contains("└ ") && lines[0].text.contains("PR 8577"));
     assert!(lines[1].text.contains("└ ") && lines[1].text.contains("reviewing CI"));
     for line in &lines {
         let target = line.target.as_ref().expect("peer child is clickable");
@@ -4054,18 +4054,18 @@ fn peer_lines_take_the_status_colors_of_local_pane_lines() {
     let mark = Kind::Claude.mark(GlyphSet::Plain);
     let mark_seg = Seg::bold(&dim, mark.to_string());
     let pane = |branch: &str, glyph: String, text_color: &str, label: &str| {
-        format!("    {branch} {glyph} {mark_seg} {}\n", Seg::new(text_color, label.to_string()))
+        format!("  {branch} {glyph} {mark_seg} {}\n", Seg::new(text_color, label.to_string()))
     };
     assert_eq!(
         text,
         vec![
             // The tab's most severe pane (Error) picks and colors the glyph.
-            format!("  └ {} {}\n", glyph(Role::Error, "✗"), Seg::new(&idle, "api")),
+            format!("  {} {}\n", glyph(Role::Error, "✗"), Seg::new(&idle, "api")),
             pane("├", glyph(Role::Working, "⠋"), &dim, "work"),
             pane("├", glyph(Role::Attention, "◆"), hue(Role::Attention), "ask"),
             pane("├", glyph(Role::Success, "●"), &dim, "ok"),
             pane("├", glyph(Role::Error, "✗"), &dim, "boom"),
-            format!("    └ {}\n", Seg::new(&idle, format!("○ {mark} rest"))),
+            format!("  └ {}\n", Seg::new(&idle, format!("○ {mark} rest"))),
         ]
     );
 }
@@ -4079,7 +4079,7 @@ fn colored_peer_lines_keep_the_grid_and_fit_any_width() {
     };
     assert_eq!(
         grid(30),
-        ["  └ ◆ api\n".to_string(), format!("    ├ ⠋ {mark} work on it\n"), format!("    └ ◆ {mark} ask\n")],
+        ["  ◆ api\n".to_string(), format!("  ├ ⠋ {mark} work on it\n"), format!("  └ ◆ {mark} ask\n")],
         "the colors add no cell"
     );
     for width in 0..30 {
@@ -4107,7 +4107,7 @@ fn a_running_peer_pane_spins_unless_steady_and_eases_on_the_wall_clock() {
 
     for kind in ["server", "remote"] {
         for frame in [3, 4] {
-            assert_eq!(peer_face(&pane(kind), &at(frame, START)), (Status::Running, '▸', PeerSpin::Still), "{kind}");
+            assert_eq!(peer_face(&pane(kind), &at(frame, START)), (Status::Running, '■', PeerSpin::Still), "{kind}");
         }
     }
 
@@ -4130,10 +4130,10 @@ fn a_peer_tab_line_spins_with_its_liveliest_running_pane() {
     };
     let (server, agent) = (("server", "running", ""), ("claude", "running", ""));
     let spinner = crate::status::working_spin(2);
-    assert_eq!(tab_line(&[server, agent]), (format!("  └ {spinner} api\n"), PeerSpin::Full));
-    assert_eq!(tab_line(&[server]), ("  └ ▸ api\n".to_string(), PeerSpin::Still));
+    assert_eq!(tab_line(&[server, agent]), (format!("  {spinner} api\n"), PeerSpin::Full));
+    assert_eq!(tab_line(&[server]), ("  ■ api\n".to_string(), PeerSpin::Still));
     // A waiting pane outranks the running one: its glyph does not move.
-    assert_eq!(tab_line(&[agent, ("claude", "pending", "")]), ("  └ ◆ api\n".to_string(), PeerSpin::Still));
+    assert_eq!(tab_line(&[agent, ("claude", "pending", "")]), ("  ◆ api\n".to_string(), PeerSpin::Still));
 }
 
 #[test]
@@ -4192,15 +4192,15 @@ fn only_a_drawn_peer_spinner_reaches_the_rail() {
 #[test]
 fn clipped_peer_tree_ends_on_an_elbow() {
     // 2 tabs × 2 agents = 6 lines; a 4-line budget shows t0, a0.0, a0.1, t1.
-    // The last shown tab and the last shown pane of each tab take `└`, even
-    // though more exist past the cut.
+    // The last shown pane of each tab takes `└`, even though more exist past
+    // the cut; tab lines carry no connector.
     let lines = render_peer_children(&peer_with_tree("p", 2, 2), 4, false, &ro(36, 0));
     let text: Vec<String> = lines.iter().map(|l| super::test_util::grid(&l.text, 36)).collect();
     assert_eq!(text.len(), 4, "{text:?}");
-    assert!(text[0].starts_with("  ├ ") && text[0].contains("t0"), "{text:?}");
-    assert!(text[1].starts_with("    ├ ") && text[1].contains("a0.0"), "{text:?}");
-    assert!(text[2].starts_with("    └ ") && text[2].contains("a0.1"), "{text:?}");
-    assert!(text[3].starts_with("  └ ") && text[3].contains("t1"), "{text:?}");
+    assert!(text[0].starts_with("  ⠋ t0"), "{text:?}");
+    assert!(text[1].starts_with("  ├ ") && text[1].contains("a0.0"), "{text:?}");
+    assert!(text[2].starts_with("  └ ") && text[2].contains("a0.1"), "{text:?}");
+    assert!(text[3].starts_with("  ⠋ t1"), "{text:?}");
     assert!(render_peer_children(&peer_with_tree("p", 2, 2), 0, false, &ro(36, 0)).is_empty());
 }
 
@@ -4222,7 +4222,7 @@ fn a_cut_peer_tree_drops_idle_preview_tabs_before_a_waiting_pane() {
         render_peer_children(&peer, 4, false, &ro(36, 0)).iter().map(|l| super::test_util::grid(&l.text, 36)).collect();
     assert_eq!(text.len(), 4, "{text:?}");
     assert!(text[0].contains("idle0") && text[1].contains("idle1"), "the first idle tabs keep their place: {text:?}");
-    assert!(text[2].starts_with("  └ ") && text[2].contains("t0"), "{text:?}");
+    assert!(text[2].starts_with("  ⠋ t0"), "{text:?}");
     assert!(text[3].contains("a0.0"), "the agent's pane stays on screen: {text:?}");
 }
 
@@ -5622,7 +5622,8 @@ fn tab_lines_give_way_to_every_content_row_at_every_height() {
                     }
                     // All or none, per section: the local cards (tab
                     // positions, session-less targets) and each peer tree
-                    // (its `├`/`└` tab rows).
+                    // (its tab rows: indented under the heading, with no
+                    // `├`/`└` in column 2 — that is a pane row).
                     let text: Vec<String> = b.ansi.split('\n').map(strip_sgr).collect();
                     let local_tabs = (0..b.line_count())
                         .filter(|&i| {
@@ -5638,7 +5639,9 @@ fn tab_lines_give_way_to_every_content_row_at_every_height() {
                             None => local_tabs,
                             Some(_) => (0..b.line_count())
                                 .filter(|&i| {
-                                    in_section(i) && (text[i].starts_with("  ├") || text[i].starts_with("  └"))
+                                    in_section(i)
+                                        && text[i].starts_with("  ")
+                                        && !matches!(text[i].chars().nth(2), Some('├' | '└'))
                                 })
                                 .count(),
                         };
@@ -5716,4 +5719,285 @@ fn the_mini_rail_ignores_tab_lines() {
         let on = RenderOpts { tab_separator: true, ..off.clone() };
         assert_eq!(render(&rows, &off), render(&rows, &on), "height {height}");
     }
+}
+
+// ── ICH-761: the session tree's indent (B2) ─────────────────────────────────
+
+/// The stripped text of every line of `rail` whose target is a local card
+/// (`session: None`), right-trimmed (Cards pads its bands).
+fn local_card_lines(rail: &RenderedRail) -> Vec<String> {
+    rail.ansi
+        .split('\n')
+        .zip(&rail.targets)
+        .filter(|(_, t)| t.as_ref().is_some_and(|t| t.session.is_none()))
+        .map(|(l, _)| strip_sgr(l).trim_end().to_string())
+        .collect()
+}
+
+/// The stripped lines of peer `name`'s tree in `rail`: its heading (the
+/// `ToggleSession` line) left out, right-trimmed.
+fn peer_tree_text(rail: &RenderedRail, name: &str) -> Vec<String> {
+    rail.ansi
+        .split('\n')
+        .zip(rail.targets.iter().zip(&rail.hotspots))
+        .filter(|(_, (t, h))| {
+            t.as_ref().is_some_and(|t| t.session.as_deref() == Some(name))
+                && !matches!(h, Some((_, HotspotAction::ToggleSession { .. })))
+        })
+        .map(|(l, _)| strip_sgr(l).trim_end().to_string())
+        .collect()
+}
+
+/// An active tab whose roster has every indented line kind: an agent with
+/// background tasks (`├`, the `│` continuation, a `┊ +N more`), a pane
+/// waiting on a program (the `✓` hotspot), idle panes, and `+2 more` past
+/// `MAX_PANE_LINES`; then an idle tab.
+fn indent_rows() -> Vec<TabRow> {
+    let mut panes = vec![task_agent(1, Kind::Claude), pe(2, Kind::Codex, Status::Pending, "approve?")];
+    panes.extend((3..=8).map(|id| pe(id, Kind::Other, Status::Idle, "sh")));
+    vec![
+        TabRow { active: true, ..tab(1, "team", display_multi(panes)) },
+        tab(2, "notes", display(Status::Idle, 0, 0, None)),
+    ]
+}
+
+/// The current session `work` between an expanded peer above it and one
+/// below it, as the session tree draws them.
+fn indent_badge() -> Vec<BadgeEntry> {
+    let mut alpha = peer_with_tree("alpha", 2, 2);
+    alpha.tabs[1].panes[0].status = Status::Pending.as_wire().into();
+    vec![alpha, badge_entry("work", true, 0, 0, None, false), peer_with_every_status()]
+}
+
+/// Criteria 1–2: a peer's tab line draws its glyph at column 2 with no
+/// connector, a pane line its connector at column 2 and its glyph at column
+/// 4, in every density with the tab line on and off.
+#[test]
+fn b2_peer_tree_columns_in_every_density() {
+    use crate::config::Density;
+    let badge = vec![badge_entry("work", true, 0, 0, None, false), peer_with_tree("zeta", 2, 2)];
+    let expected = ["  ⠋ t0", "  ├ ⠋ ✳ a0.0", "  └ ⠋ ✳ a0.1", "  ⠋ t1", "  ├ ⠋ ✳ a1.0", "  └ ⠋ ✳ a1.1"];
+    for density in [Density::Compact, Density::Comfortable, Density::Cards] {
+        for tab_separator in [false, true] {
+            let opts = RenderOpts {
+                badge: badge.clone(),
+                session_tree: true,
+                tab_separator,
+                ..ro_full(32, 60, density, GlyphSet::Plain)
+            };
+            let rail = render_rail(&idle_tabs(1), &opts);
+            let case = format!("{density:?} tab_separator {tab_separator}:\n{}", grid(&rail.ansi, 32));
+            assert_eq!(peer_tree_text(&rail, "zeta"), expected, "{case}");
+            let text: Vec<String> = rail.ansi.split('\n').map(|l| strip_sgr(l).trim_end().to_string()).collect();
+            let t1 = text.iter().position(|l| l == "  ⠋ t1").expect("t1 drawn");
+            let rule = "─".repeat(32);
+            assert_eq!(text[t1 - 1] == rule, tab_separator, "{case}");
+        }
+    }
+}
+
+/// Criterion 2: a cut keeps `└` on the last pane line it shows of a tab.
+#[test]
+fn b2_a_cut_peer_tab_ends_its_panes_on_an_elbow() {
+    let lines = render_peer_children(&peer_with_tree("p", 1, 3), 3, false, &ro(36, 0));
+    let text: Vec<String> = lines.iter().map(|l| strip_sgr(&l.text).trim_end().to_string()).collect();
+    assert_eq!(text, ["  ⠋ t0", "  ├ ⠋ ✳ a0.0", "  └ ⠋ ✳ a0.1"]);
+}
+
+/// Criterion 3: with the session tree a peer's `▸`/`▾` is accent, folded or
+/// not, selected or not; its name keeps `idle_text` (bold accent while
+/// selected); the current line keeps the active tab's spine color.
+#[test]
+fn b2_peer_fold_arrows_are_accent_and_the_current_one_wears_the_spine() {
+    let hues = Rc::new(truecolor_palette().hues());
+    let (accent, attention) = (hues.sgr(Role::Accent).to_string(), hues.sgr(Role::Attention).to_string());
+    let mut alpha = badge_entry("alpha", false, 0, 0, None, false);
+    alpha.collapsed = true;
+    let mut beta = badge_entry("beta", false, 0, 0, None, true);
+    beta.collapsed = true;
+    let zeta = badge_entry("zeta", false, 0, 0, None, false);
+    let zoe = badge_entry("zoe", false, 0, 0, None, true);
+    let badge = vec![alpha, beta, badge_entry("work", true, 0, 0, None, false), zeta, zoe];
+    let rows = vec![TabRow {
+        active: true,
+        ..tab(1, "local", display(Status::Pending, 0, 0, Some(pd("ask", Status::Pending))))
+    }];
+    let opts = RenderOpts { height: 40, session_tree: true, badge, hues, ..ro(32, 0) };
+    let idle = tc_fg(opts.theme.idle_text);
+    for (name, arrow, label) in [
+        ("alpha", "▸", Seg::new(&idle, "alpha")),
+        ("beta", "▸", Seg::bold(&accent, "beta")),
+        ("zeta", "▾", Seg::new(&idle, "zeta")),
+        ("zoe", "▾", Seg::bold(&accent, "zoe")),
+    ] {
+        let line = ansi_line_with(&rows, &opts, &format!("{name}\x1b"));
+        assert!(line.starts_with(&format!("{} {label}", Seg::new(&accent, arrow))), "{name}: {line:?}");
+    }
+    let current = ansi_line_with(&rows, &opts, "work");
+    assert!(
+        current.starts_with(&format!("{} {}", Seg::new(&attention, "▾"), Seg::new(&attention, "work"))),
+        "{current:?}"
+    );
+}
+
+/// The tree off keeps a peer's alignment space in `idle_text`: the one piece
+/// of `render_session_badge` the badge without the tree shares, byte for byte.
+#[test]
+fn b2_a_peer_line_without_the_tree_keeps_its_bytes() {
+    let opts = ro(24, 0);
+    let idle = tc_fg(opts.theme.idle_text);
+    let entries = vec![
+        badge_entry("work", true, 0, 0, None, false),
+        badge_entry("alpha", false, 0, 0, None, false),
+        badge_entry("beta", false, 0, 0, None, true),
+    ];
+    let lines = render_session_badge(&entries, &opts, Role::Accent);
+    assert_eq!(lines[1].text, format!("{} {}\n", Seg::new(&idle, " "), Seg::new(&idle, "alpha")));
+    assert_eq!(lines[2].text, format!("{} {}\n", Seg::new(&idle, " "), Seg::bold(Role::Accent.ansi(), "beta")));
+}
+
+/// Criterion 4: under the current heading every card line moves its text one
+/// column right of the spine — the tab line's glyph to column 2, a pane's
+/// connector to column 2 and glyph to column 4, `+N more` and the task
+/// lines' `│ ┊` with them — in every density.
+#[test]
+fn b2_local_cards_indent_under_the_current_heading() {
+    use crate::config::Density;
+    for density in [Density::Compact, Density::Comfortable, Density::Cards] {
+        let opts =
+            RenderOpts { badge: indent_badge(), session_tree: true, ..ro_full(40, 80, density, GlyphSet::Plain) };
+        let rail = render_rail(&indent_rows(), &opts);
+        let lines = local_card_lines(&rail);
+        let case = format!("{density:?}:\n{}", grid(&rail.ansi, 40));
+        let expected_starts = [
+            "▌ ◆ 1 team",
+            "▌ ├ ⠋ ✳ fix the flaky e2e retries",
+            "▌ │ ┊ ⠋ Run the full",
+            "▌ │ ┊ ✗ lint",
+            "▌ │ ┊ +2 more",
+            "▌ ├ ◆ ❉ approve?",
+            "▌ ├ ○ ⦿ sh",
+            "▌ ├ ○ ⦿ sh",
+            "▌ ├ ○ ⦿ sh",
+            "▌ ├ ○ ⦿ sh",
+            "▌ └ +2 more",
+            "  ○ 2 notes",
+        ];
+        assert_eq!(lines.len(), expected_starts.len(), "{case}");
+        for (line, start) in lines.iter().zip(expected_starts) {
+            assert!(line.starts_with(start), "{line:?} should start with {start:?}\n{case}");
+        }
+        assert!(lines[0].ends_with('✓'), "the tab line keeps its hotspot\n{case}");
+    }
+    // The idle strip under them starts at column 2.
+    let opts =
+        RenderOpts { badge: indent_badge(), session_tree: true, ..ro_full(32, 10, Density::Compact, GlyphSet::Plain) };
+    let text = grid(&render(&idle_tabs(12), &opts), 32);
+    assert!(text.lines().any(|l| l.starts_with("  +") && l.contains("idle ▾")), "{text}");
+}
+
+/// Criterion 5: until the own session is known no heading tops the cards, so
+/// they draw exactly as with the tree off (glyph at column 1).
+#[test]
+fn b2_cards_do_not_indent_without_the_own_heading() {
+    let mut zeta = peer_with_every_status();
+    zeta.collapsed = true;
+    let badge = vec![peer_with_tree("alpha", 1, 1), zeta];
+    let off = RenderOpts { badge, ..ro(40, 80) };
+    let on = RenderOpts { session_tree: true, ..off.clone() };
+    let rows = indent_rows();
+    let lines = local_card_lines(&render_rail(&rows, &on));
+    assert!(lines[0].starts_with("▌◆ 1 team") && lines.last().unwrap().starts_with(" ○ 2 notes"), "{lines:?}");
+    let raw = |rail: RenderedRail| -> Vec<String> {
+        rail.ansi
+            .split('\n')
+            .zip(&rail.targets)
+            .filter(|(_, t)| t.as_ref().is_some_and(|t| t.session.is_none()))
+            .map(|(l, _)| l.to_string())
+            .collect()
+    };
+    assert_eq!(raw(render_rail(&rows, &on)), raw(render_rail(&rows, &off)));
+}
+
+/// Criteria 6–7 with the title drawn: no line past the width at any width,
+/// lockstep, every fold button at column 0, and no debug_assert along the
+/// way, in every density with the tab line on and off.
+#[test]
+fn b2_an_indented_rail_fits_every_width() {
+    use crate::config::Density;
+    let mut rows = indent_rows();
+    rows.extend((3..=14).map(idle_row));
+    let mut seen = std::collections::BTreeSet::new();
+    for density in [Density::Compact, Density::Comfortable, Density::Cards] {
+        for tab_separator in [false, true] {
+            for height in [10, 24, 90] {
+                for width in 0..=40 {
+                    let opts = RenderOpts {
+                        badge: indent_badge(),
+                        session_tree: true,
+                        tab_separator,
+                        ..ro_full(width, height, density, GlyphSet::Plain)
+                    };
+                    let rail = render_rail(&rows, &opts);
+                    let case = format!("{density:?} sep {tab_separator} height {height} width {width}");
+                    assert_eq!(rail.line_count(), rail.targets.len(), "{case}: lockstep");
+                    assert_eq!(rail.line_count(), rail.hotspots.len(), "{case}: lockstep");
+                    for line in rail.ansi.split('\n') {
+                        assert!(visible_width(line) <= width, "{case}: {line:?} overflows");
+                        let text = strip_sgr(line);
+                        for (needle, tag) in [("idle ▾", "strip"), ("┊", "task"), ("└ +", "more")] {
+                            if text.contains(needle) {
+                                seen.insert(tag);
+                            }
+                        }
+                    }
+                    for (col, action) in rail.hotspots.iter().flatten() {
+                        match action {
+                            HotspotAction::ToggleSession { .. } => {
+                                seen.insert("fold");
+                                assert_eq!(*col, 0, "{case}: fold button off column 0")
+                            }
+                            HotspotAction::Acknowledge { .. } => {
+                                seen.insert("ack");
+                            }
+                            HotspotAction::ToggleSidebar => {}
+                        }
+                    }
+                }
+            }
+        }
+    }
+    assert_eq!(
+        seen.into_iter().collect::<Vec<_>>(),
+        ["ack", "fold", "more", "strip", "task"],
+        "the sweep is not vacuous"
+    );
+}
+
+/// Criterion 10: a Running service or remote session holds `■` — on a local
+/// card, in a peer's tree and on the mini rail.
+#[test]
+fn a_steady_row_holds_the_filled_square_everywhere() {
+    let server = PrimaryDetail { kind: Kind::Server, ..pd("npm run dev", Status::Running) };
+    let rows = vec![tab(1, "dev", display(Status::Running, 0, 1, Some(server)))];
+    let text = grid(&render(&rows, &ro(30, 0)), 30);
+    assert!(text.contains(" ■ 1 dev") && text.contains("└ ■ "), "{text}");
+
+    let peer = peer_with_panes(&[("remote", "running", "ssh prod")]);
+    let lines: Vec<String> =
+        render_peer_children(&peer, usize::MAX, false, &ro(30, 0)).iter().map(|l| strip_sgr(&l.text)).collect();
+    assert_eq!(lines[0], "  ■ api\n");
+    assert!(lines[1].starts_with("  └ ■ "), "{lines:?}");
+
+    let mini = strip_sgr(&render(&rows, &mini_opts(10)));
+    assert!(mini.contains(" 1 ■"), "the mini's local tab: {mini:?}");
+    let mut alpha = mini_peer_entry("alpha", &[(Some(1), "running")]);
+    alpha.tabs[0].panes[0].kind = "server".into();
+    let opts = RenderOpts {
+        width: 3,
+        badge: vec![alpha, badge_entry("work", true, 0, 0, None, false)],
+        session_tree: true,
+        ..mini_opts(20)
+    };
+    assert!(strip_sgr(&render(&rows, &opts)).contains(" 2■"), "the mini's peer tab");
 }

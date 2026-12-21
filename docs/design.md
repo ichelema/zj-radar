@@ -822,6 +822,22 @@ peer tree drops its idle lines first, from the last: idle pane lines, then
 the lines of all-idle tabs, so a pane waiting on the user stays
 (`render_peer_children`).
 
+A session's rows indent under its heading (ICH-761). A peer's tab row has no
+connector: its glyph sits at column 2, under the heading's name. A peer's
+pane row draws `├`/`└` at column 2 and its glyph at column 4; `└` closes the
+last pane row shown under a tab, also when a cut hides the rest. The local
+cards indent only while the current heading is drawn (`render_body`'s
+`indent`): every card line keeps the spine or its space at column 0 and moves
+its text one column right, so the tab glyph sits at column 2, a pane's
+connector at column 2, and `+N more` and the task lines follow. The idle
+strip under them starts at column 2. The card background still spans the
+full width, and the rules start at column 0. Every width budget counts the
+extra column; below its minimum width an indented tab row or `+N more` falls
+back to one plain line clamped to the width, as `prefixed_line` does, so no
+line of an indented rail passes the width. Without a drawn current heading
+(`session_tree` off, a single session, or the own name not known yet) the
+cards render as before.
+
 **Tab lines (`tab_separator`, on by default).** A `tab_rule` line, a
 full-width `─` in `Hues::tab_rule` (the theme's text base blended toward its
 background by 0.90, past `Role::Muted`'s 0.45; `Role::Muted` itself without
@@ -846,7 +862,7 @@ like a local pane line (`emit_pane_line`): the glyph in the status hue and
 bold, the mark and the label in `dim_strong`, a Pending label in the
 attention hue. A tab row colors its glyph alone, by its most severe pane. An
 Idle row stays `idle_text`. A Running pane takes the local faces
-(`peer_face`): a steady kind holds `▸`, any other spins on the frame clock
+(`peer_face`): a steady kind holds `■`, any other spins on the frame clock
 and eases to the tick-paced blink after `EASE_AFTER_TICKS` seconds of work.
 The ease reads the wall clock against `SummaryPane::since_s`, the start
 Zellij reports. Zellij moves that start on every record update, so
@@ -897,7 +913,8 @@ same limit (`fast_cadence` reads the same `paints()`).
 
 **Folds (`session_tree` on).** Every heading starts with a one-cell
 `HotspotAction::ToggleSession` button in the marker column: `▸` collapsed,
-`▾` expanded. `Sessions` keeps a name → expanded map; an unset name means a
+`▾` expanded. A peer's button is `Role::Accent`, selected or not; the
+current session's takes `spine_role`, like the rest of its line. `Sessions` keeps a name → expanded map; an unset name means a
 peer collapsed and the current session expanded, and `update_global` forgets
 the names of sessions that left. With `autocompact false`
 (`Sessions::set_autocompact`) an unset name means expanded for every
@@ -1055,7 +1072,9 @@ to the current one in the tap's direction (after it for `session-next`, before
 it for `session-prev`), wrapping. Each line shows the name plus running and attention counts
 when nonzero. The current line carries a `•` (the fold button with `session_tree` on) and no click target. Marker and
 label take the active-tab spine's color (`spine_role`: accent, attention while that tab is Pending or Error), so the
-current line reads as one color. A pending cycle selection renders bold.
+current line reads as one color. A peer's marker is a space in `idle_text`, or
+its fold button in `Role::Accent` with `session_tree` on. A pending cycle
+selection renders bold.
 
 **Switching.** A click on a peer line, or a cycle commit, emits
 `Effect::SwitchSession`. Peer tab positions from items are ordinals, not

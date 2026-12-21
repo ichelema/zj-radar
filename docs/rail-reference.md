@@ -39,7 +39,7 @@
 ## Vocabulary
 
 **Status glyphs (plain):** `○` idle · `⠋` working *(spins ⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏; a running
-**server** or a connected **remote** session holds a steady `▸` instead —
+**server** or a connected **remote** session holds a steady `■` instead —
 neither spins)* · `◆` needs-you · `●` done · `✗` error.
 **Kind marks:** `✳` claude · `❉` codex · `✺` opencode · `✴` pi · `✷` omp · `✦` gemini · `$` command · `⚙` build ·
 `⚗` test · `⇡` deploy · `❯` server · `⇄` remote · `⦿` other.
@@ -73,7 +73,7 @@ marker itself is never dropped for the badge's sake.
 
 **Header heartbeat sweep.** In Compact and Comfortable density (the densities
 with a `═` rule), while any row is Running *animating* work (a job, not a
-steady-`▸` service), the rule swaps one `═` for a bold accent `◆` at column
+steady-`■` service), the rule swaps one `═` for a bold accent `◆` at column
 `now_tick % width`. It is a pure function of `now_tick`: it marches one column
 per render tick and disappears as soon as no row is Running. With
 `session_tree true`, another session's agent at work beats the rule too
@@ -792,7 +792,7 @@ tab 1 "web"
 ◆═══════════════════════════════
  ⠋ 1 web                      ⇄
  ├ ⠋ ✳ editing api.ts
- └ ▸ ⇄ ssh prod-db
+ └ ■ ⇄ ssh prod-db
 ```
 
 ## AG. Disconnected — the marker clears, the row does not

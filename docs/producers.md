@@ -136,7 +136,7 @@ How each `state` renders on the rail (the full matrix is in
 
 | `state` | Rail |
 |---|---|
-| `working` | Spinner. `app=server` and `app=remote` hold a steady `▸` instead. |
+| `working` | Spinner. `app=server` and `app=remote` hold a steady `■` instead. |
 | `blocked` | `◆`, needs you. A `· 12m` wait tag after a minute, and a `✓` to mark it seen. |
 | `done` | `●`. Once you see the pane, the row goes idle. |
 | `error` | `✗`. Same as `done` for seeing. |
@@ -229,7 +229,7 @@ session's status, with no setup on either side:
 
 - The row carries the remote mark `⇄` and Zellij's text, which names the
   remote tab and pane (`Tab #1 › Pane #1: …`).
-- A working remote session holds the steady `▸`, and the tab line shows `⇄`.
+- A working remote session holds the steady `■`, and the tab line shows `⇄`.
 - Needs you, done, and error render as for a local agent.
 - When the remote client detaches or quits, it sends `state=clear` and the row
   goes away.

@@ -90,7 +90,7 @@ Presentation is `f(Status, class)`. The executable examples live in
 
 | | `Job` | `Service` | `Remote` |
 |---|---|---|---|
-| **Running** | `⠋` spinner + Zellij's text; non-agent rows add a `· 4m` run tag once ≥ 1 minute (whole minutes, frozen at `1h+`); the spinner eases to a slow blink for long runs | steady `▸` + text, **no spinner, no run tag, no fast cadence** | steady `▸`, same as `Service`; a right-aligned `⇄` also marks the tab line |
+| **Running** | `⠋` spinner + Zellij's text; non-agent rows add a `· 4m` run tag once ≥ 1 minute (whole minutes, frozen at `1h+`); the spinner eases to a slow blink for long runs | steady `■` + text, **no spinner, no run tag, no fast cadence** | steady `■`, same as `Service`; a right-aligned `⇄` also marks the tab line |
 | **Pending** | `◆` + Zellij's label (`needs approval: …`); a `· 12m` wait tag once ≥ 1 minute; a `✓` hotspot; the tab flashes on entry | same | same |
 | **Done** | `●` + text; stays until Zellij marks the pane seen, then the row goes Idle | same | same; the `⇄` marker clears |
 | **Error** | `✗`; a command row adds `exit N` when Zellij reports the code; clears like Done | same | same; the `⇄` marker clears |
@@ -104,7 +104,7 @@ Claude Code) shows the pane title instead, as a peer's tree does. Command
 rows never take the title.
 
 A pane row in an expanded peer's tree draws the glyph column of this matrix
-in the same colors: a spinner for a Running `Job`, the steady `▸` for a
+in the same colors: a spinner for a Running `Job`, the steady `■` for a
 `Service` or a `Remote`, the status glyph otherwise. Its text is Zellij's
 alone: no run tag, no wait tag, no `exit N`, no `✓` hotspot. Its spinner
 eases after ten minutes of work, and keeps the fast cadence only while the
