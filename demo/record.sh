@@ -26,7 +26,7 @@ for bin in vhs zellij; do
 done
 
 echo "==> building $profile wasm"
-if rustup target list --installed 2>/dev/null | grep -q wasm32-wasip1; then
+if grep -q wasm32-wasip1 < <(rustup target list --installed 2>/dev/null); then
     cargo build "${cargo_flags[@]}" --target wasm32-wasip1 -p zj-radar-plugin
 elif command -v nix >/dev/null 2>&1; then
     echo "    (wasm32-wasip1 target missing; building via nix)"
