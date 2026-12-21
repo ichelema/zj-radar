@@ -492,14 +492,16 @@ impl Sessions {
             .into_iter()
             .filter(|name| {
                 let preview = self.previews.entry(name.clone()).or_default();
+                // Even when the request in flight answers for it.
+                if matches!(trigger, PreviewTrigger::Expand(_) | PreviewTrigger::Reveal) {
+                    preview.push_retries = 0;
+                }
                 if preview.asked_at_ms.is_some_and(|at| now_ms.saturating_sub(at) < PREVIEW_IN_FLIGHT_MS) {
                     return false;
                 }
                 preview.asked_at_ms = Some(now_ms);
-                match trigger {
-                    PreviewTrigger::Expand(_) | PreviewTrigger::Reveal => preview.push_retries = 0,
-                    PreviewTrigger::Push if preview.failed_at_ms.is_some() => preview.push_retries += 1,
-                    PreviewTrigger::Push | PreviewTrigger::Recheck => {}
+                if matches!(trigger, PreviewTrigger::Push) && preview.failed_at_ms.is_some() {
+                    preview.push_retries += 1;
                 }
                 true
             })
@@ -1294,6 +1296,25 @@ mod tests {
             at += PREVIEW_RETRY_AFTER_MS;
             assert_eq!(push(&mut s, at + 1), ["alpha"], "retry {retry} after the good answer");
             s.preview_arrived("alpha", None, at + 1);
+        }
+        assert!(push(&mut s, at + 1 + PREVIEW_RETRY_AFTER_MS).is_empty(), "and no more");
+    }
+
+    #[test]
+    fn an_expand_or_a_reveal_gives_the_retries_back_even_while_a_request_is_in_flight() {
+        for trigger in [PreviewTrigger::Reveal, PreviewTrigger::Expand("alpha")] {
+            let mut s = expanded_alpha();
+            s.preview_requests(PreviewTrigger::Expand("alpha"), 0);
+            s.preview_arrived("alpha", None, 0);
+            let mut at = PREVIEW_RETRY_AFTER_MS;
+            assert_eq!(s.preview_requests(PreviewTrigger::Push, at), ["alpha"], "retry 1");
+            assert!(s.preview_requests(trigger, at + 1).is_empty(), "retry 1 is in flight");
+            s.preview_arrived("alpha", None, at);
+            for retry in 1..=PREVIEW_PUSH_RETRIES {
+                at += PREVIEW_RETRY_AFTER_MS;
+                assert_eq!(s.preview_requests(PreviewTrigger::Push, at), ["alpha"], "retry {retry} after it");
+                s.preview_arrived("alpha", None, at);
+            }
         }
     }
 
