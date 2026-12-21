@@ -64,9 +64,11 @@ neither spins)* · `◆` needs-you · `●` done · `✗` error.
 ```
 
 **Needs-you badge.** The header's right slot appends `{n}!` — bold,
-loud (`Attention` role) — space-joined after the census whenever `n =
-rows.iter().filter(|r| r.display.status.needs_you()).count()` is nonzero (i.e.
-any tab is `Pending` or `Error`). At narrow widths, priority to keep is
+loud (`Attention` role) — space-joined after the census whenever `n` is
+nonzero. `n` is the footer tally's need-you total (`rail_tally`): the tabs
+that are `Pending` or `Error`, plus, with `session_tree true` and the peer
+tree drawn, each other session's waiting panes, folded or not (ICH-786). So
+`n` can exceed the census `N`, which counts local tabs only. At narrow widths, priority to keep is
 overflow marker > badge > plain census: a tight budget drops the census
 first and shows the bare badge (`n!` with no leading `·N`); the overflow
 marker itself is never dropped for the badge's sake.
