@@ -5723,15 +5723,19 @@ fn the_mini_rail_ignores_tab_lines() {
 
 // ── ICH-761: the session tree's indent (B2) ─────────────────────────────────
 
-/// The stripped text of every line of `rail` whose target is a local card
-/// (`session: None`), right-trimmed (Cards pads its bands).
-fn local_card_lines(rail: &RenderedRail) -> Vec<String> {
+/// Every raw line of `rail` whose target is a local card (`session: None`).
+fn local_card_raw(rail: &RenderedRail) -> Vec<&str> {
     rail.ansi
         .split('\n')
         .zip(&rail.targets)
         .filter(|(_, t)| t.as_ref().is_some_and(|t| t.session.is_none()))
-        .map(|(l, _)| strip_sgr(l).trim_end().to_string())
+        .map(|(l, _)| l)
         .collect()
+}
+
+/// [`local_card_raw`] stripped and right-trimmed (Cards pads its bands).
+fn local_card_lines(rail: &RenderedRail) -> Vec<String> {
+    local_card_raw(rail).into_iter().map(|l| strip_sgr(l).trim_end().to_string()).collect()
 }
 
 /// The stripped lines of peer `name`'s tree in `rail`: its heading (the
@@ -5908,15 +5912,8 @@ fn b2_cards_do_not_indent_without_the_own_heading() {
     let rows = indent_rows();
     let lines = local_card_lines(&render_rail(&rows, &on));
     assert!(lines[0].starts_with("▌◆ 1 team") && lines.last().unwrap().starts_with(" ○ 2 notes"), "{lines:?}");
-    let raw = |rail: RenderedRail| -> Vec<String> {
-        rail.ansi
-            .split('\n')
-            .zip(&rail.targets)
-            .filter(|(_, t)| t.as_ref().is_some_and(|t| t.session.is_none()))
-            .map(|(l, _)| l.to_string())
-            .collect()
-    };
-    assert_eq!(raw(render_rail(&rows, &on)), raw(render_rail(&rows, &off)));
+    let (on, off) = (render_rail(&rows, &on), render_rail(&rows, &off));
+    assert_eq!(local_card_raw(&on), local_card_raw(&off));
 }
 
 /// Criteria 6–7 with the title drawn: no line past the width at any width,
