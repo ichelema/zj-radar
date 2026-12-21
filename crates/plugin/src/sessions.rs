@@ -498,9 +498,7 @@ impl Sessions {
                 preview.asked_at_ms = Some(now_ms);
                 match trigger {
                     PreviewTrigger::Expand(_) | PreviewTrigger::Reveal => preview.push_retries = 0,
-                    PreviewTrigger::Push if preview.tabs.is_none() && preview.failed_at_ms.is_some() => {
-                        preview.push_retries += 1;
-                    }
+                    PreviewTrigger::Push if preview.failed_at_ms.is_some() => preview.push_retries += 1,
                     PreviewTrigger::Push | PreviewTrigger::Recheck => {}
                 }
                 true
