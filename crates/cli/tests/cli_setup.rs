@@ -63,6 +63,7 @@ fn interrupted_download_leaves_no_partial_wasm() {
     let fakebin = TempDir::new().unwrap();
     let config_dir = TempDir::new().unwrap();
     let tmp = TempDir::new().unwrap();
+    let home = TempDir::new().unwrap();
 
     // A fake `curl` that mimics an interrupted transfer: writes partial bytes
     // to the `-o` target, then fails.
@@ -84,6 +85,8 @@ fn interrupted_download_leaves_no_partial_wasm() {
         .env("ZELLIJ_CONFIG_DIR", config_dir.path())
         .env("PATH", fakebin.path()) // only the fake curl is resolvable
         .env("TMPDIR", tmp.path()) // std::env::temp_dir() lands here
+        .env("HOME", home.path()) // keeps the real permissions.kdl out of reach
+        .env("XDG_CACHE_HOME", home.path().join(".cache"))
         .assert()
         .failure();
 
@@ -121,6 +124,7 @@ fn checksum_mismatch_refuses_to_install_the_wasm() {
     let fakebin = TempDir::new().unwrap();
     let config_dir = TempDir::new().unwrap();
     let tmp = TempDir::new().unwrap();
+    let home = TempDir::new().unwrap();
 
     // A fake `curl` that serves BOTH fetches this flow makes: real-looking wasm
     // bytes for the `.wasm` URL, and a digest that cannot match those bytes
@@ -141,40 +145,52 @@ fn checksum_mismatch_refuses_to_install_the_wasm() {
          exit 0\n",
     )
     .unwrap();
+    // A fake `sha256sum`: without a hash tool the code degrades to a TLS-only
+    // warning and the mismatch would never be caught (a different path). It
+    // hashes only the staged `.part` holding the fake curl's bytes, to a digest
+    // that is not the published one; any other input fails like the real tool
+    // on a wrong path, so a regression in what gets hashed still turns red.
+    // Builtins only: nothing else is on PATH.
+    let sha256sum = fakebin.path().join("sha256sum");
+    fs::write(
+        &sha256sum,
+        r##"#!/bin/sh
+case "$1" in *.wasm.part) ;; *) exit 1;; esac
+IFS= read -r body < "$1"
+[ "$body" = not-the-real-wasm ] || exit 1
+printf '%s  %s\n' ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff "$1"
+"##,
+    )
+    .unwrap();
     #[cfg(unix)]
     {
         use std::os::unix::fs::PermissionsExt;
-        fs::set_permissions(&curl, fs::Permissions::from_mode(0o755)).unwrap();
+        for fake in [&curl, &sha256sum] {
+            fs::set_permissions(fake, fs::Permissions::from_mode(0o755)).unwrap();
+        }
     }
 
-    // Prepend the fake curl but keep the inherited PATH, so `sha256sum`/`shasum`
-    // still resolve — without a hash tool the code degrades to a TLS-only
-    // warning and the mismatch would never be caught (a different path).
-    let path = format!("{}:{}", fakebin.path().display(), std::env::var("PATH").unwrap_or_default());
-
-    Command::cargo_bin("zj-radar")
+    let out = Command::cargo_bin("zj-radar")
         .unwrap()
         .args(["setup", "zellij", "--download", "--yes"])
         .env("ZELLIJ_CONFIG_DIR", config_dir.path())
-        .env("PATH", path)
+        .env("PATH", fakebin.path()) // only the fakes: the host's zellij is unreachable
         .env("TMPDIR", tmp.path())
+        .env("HOME", home.path()) // keeps the real permissions.kdl out of reach
+        .env("XDG_CACHE_HOME", home.path().join(".cache"))
         .assert()
         .failure();
+    let stderr = String::from_utf8_lossy(&out.get_output().stderr);
+    assert!(stderr.contains("checksum mismatch"), "the refusal must come from the digest check; stderr:\n{stderr}");
 
     // Nothing installed at the destination, and no staged bytes left behind.
     assert!(
         !config_dir.path().join("plugins").join("zj_radar.wasm").exists(),
         "a checksum mismatch must not leave an installed wasm"
     );
-    // Keep only download artifacts: `zellij --version` (real zellij is on PATH
-    // here) writes its own log under TMPDIR, which is not our concern.
-    let mut swept = Vec::new();
-    sweep_files(tmp.path(), &mut swept);
-    let staged: Vec<_> = swept
-        .into_iter()
-        .filter(|p| p.contains("zj_radar") || p.ends_with(".part") || p.ends_with(".sha256"))
-        .collect();
-    assert!(staged.is_empty(), "a rejected download must leave no wasm/.part/.sha256 behind, found {staged:?}");
+    let mut leftovers = Vec::new();
+    sweep_files(tmp.path(), &mut leftovers);
+    assert!(leftovers.is_empty(), "a rejected download must leave no wasm/.part/.sha256 behind, found {leftovers:?}");
 }
 
 // ── Test: setup/check operate on the layout Zellij actually loads ────────────

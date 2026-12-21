@@ -1,27 +1,27 @@
 //! CI-safe end-to-end runs of `zj-radar run` under an isolated HOME/XDG, so
-//! they never touch the developer's real config. The `--print-cmd` smoke test
-//! never execs Zellij; the others put a fake `zellij` alone on PATH, so the
-//! host's real Zellij is unreachable. The precise attach-vs-create shape is
-//! covered by `plan_run` unit tests.
+//! they never touch the developer's real config. Every run puts a fake
+//! `zellij` alone on PATH, so the host's real Zellij is unreachable. The
+//! precise attach-vs-create shape is covered by `plan_run` unit tests.
 use assert_cmd::Command;
 use tempfile::tempdir;
 
+#[cfg(unix)]
 #[test]
 fn run_print_cmd_emits_session_scoped_zellij_invocation() {
     let home = tempdir().unwrap();
     let data = tempdir().unwrap();
-    let mut cmd = Command::cargo_bin("zj-radar").unwrap();
-    cmd.env("HOME", home.path())
-        .env("XDG_DATA_HOME", data.path()) // dirs::data_dir() on Linux
-        .arg("run")
-        .arg("proj")
-        .arg("--print-cmd");
-    let out = cmd.assert().success();
+    // No live sessions, and the platform data dir instead of
+    // ZJ_RADAR_DATA_DIR: the one run that resolves it through `dirs::data_dir()`.
+    let out = sandboxed(home.path(), "")
+        .env_remove("ZJ_RADAR_DATA_DIR")
+        .env("XDG_DATA_HOME", data.path()) // dirs::data_dir() on Linux; macOS uses HOME
+        .args(["run", "proj", "--print-cmd"])
+        .assert()
+        .success();
     let stdout = String::from_utf8(out.get_output().stdout.clone()).unwrap();
-    // Robust across attach vs create branches (depends on host sessions): both
-    // print a `zellij` command referencing the resolved session name.
-    assert!(stdout.contains("zellij "), "stdout:\n{stdout}");
-    assert!(stdout.contains("proj"), "stdout:\n{stdout}");
+    assert!(stdout.starts_with("zellij "), "stdout:\n{stdout}");
+    // The flag, not a bare `proj`: that substring can sit in any temp path.
+    assert!(stdout.contains("--session proj"), "stdout:\n{stdout}");
 }
 
 /// Where `run` pre-seeds the grant under the sandbox HOME (Linux, macOS).
