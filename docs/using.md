@@ -24,8 +24,9 @@ and Zellij tracks shell commands on its own.
 2 working · 1 need you             ← footer tally
 ```
 
-**Header.** ` RADAR` plus `·N` tabs. When a tab needs you, `M!` appears in
-bold, the same number as the footer's `M need you`. While anything is working,
+**Header.** ` RADAR` plus `·N` tabs. When something needs you (a tab, or with
+`session_tree true` a pane in another session), `M!` appears in bold, the same
+number as the footer's `M need you`. While anything is working,
 a `◆` marches along the rule once a second (compact and comfortable densities
 only). With [`session_tree true`](#cross-session-badge) an agent at work in
 another session counts too; a service, a remote session or a shell command
