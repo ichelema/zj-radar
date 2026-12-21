@@ -1837,19 +1837,14 @@ impl PluginRuntime {
     /// ones on the tick-paced blink. A local row counts even when the height
     /// cut dropped it, as in `timer_should_continue`.
     fn spinner_rate(&self) -> Option<u32> {
-        if self.full_speed_spinner() {
+        let peer = self.peer_spin();
+        if peer == PeerSpin::Full || self.radar.has_full_speed_spinner(self.tick) {
             Some(self.config.spinner_fps)
-        } else if self.radar.needs_fast_ticks() || self.peer_spin() == PeerSpin::Eased {
+        } else if peer == PeerSpin::Eased || self.radar.needs_fast_ticks() {
             self.config.eased_fps()
         } else {
             None
         }
-    }
-
-    /// Something spins at full speed: a local spinner not yet eased, or a
-    /// peer's on screen.
-    fn full_speed_spinner(&self) -> bool {
-        self.radar.has_full_speed_spinner(self.tick) || self.peer_spin() == PeerSpin::Full
     }
 
     /// How the lines on screen animate for peers (tree lines, and the header
