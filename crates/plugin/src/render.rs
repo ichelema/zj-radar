@@ -1680,8 +1680,9 @@ fn target_for_row(row: &TabRow) -> RailTarget {
 /// The right slot appends a needs-you badge (`{n}!`, `Role::Attention`, bold)
 /// whenever the footer's need-you total is nonzero ([`rail_tally`]: the rows
 /// that `Status::needs_you()`, plus the peers' waiting panes with the session
-/// tree drawn), space-joined after the census — `·{tabs} {n}!`. Narrow-width priority (`Some(_) if …` guards below, tried
-/// top to bottom): the overflow marker always wins over the badge; the badge
+/// tree drawn), space-joined after the census — `·{tabs} {n}!`. Narrow-width
+/// priority (`Some(_) if …` guards below, tried top to bottom): the overflow
+/// marker always wins over the badge; the badge
 /// always wins over the plain census. So a tight budget drops the census
 /// first, keeping the badge alone; only once there's no badge (or the
 /// overflow marker itself needs the room) does the lone primary token stand,
