@@ -3014,10 +3014,7 @@ fn local_job_and_peers() -> (Vec<TabRow>, Vec<BadgeEntry>) {
 
 /// The footer's tally line, with room for the footer under the content.
 fn tally_line(rows: &[TabRow], opts: RenderOpts) -> String {
-    let opts = RenderOpts { height: tight(rows, opts.clone()).height + 3, ..opts };
-    let s = render(rows, &opts);
-    let lines: Vec<&str> = s.lines().collect();
-    strip_sgr(lines[lines.len() - 2]).trim().to_string()
+    header_and_tally(rows, opts).1
 }
 
 #[test]
@@ -3094,15 +3091,16 @@ fn header_badge_and_footer_tally_agree() {
         let m = tally.split(" · ").nth(1).map_or(0, |t| t.trim_end_matches(" need you").parse().unwrap());
         (n, m)
     };
-    let pending = || tab(1, "local", display(Status::Pending, 0, 1, Some(pd("approve?", Status::Pending))));
+    let (job_rows, job_badge) = local_job_and_peers();
+    let pending = tab(1, "local", display(Status::Pending, 0, 1, Some(pd("approve?", Status::Pending))));
     let folded = BadgeEntry { collapsed: true, ..badge_entry("zeta", false, 0, 2, None, false) };
     let cases: Vec<(&str, Vec<TabRow>, Vec<BadgeEntry>, usize)> = vec![
-        ("an expanded peer waits", local_job_and_peers().0, local_job_and_peers().1, 1),
+        ("an expanded peer waits", job_rows, job_badge, 1),
         ("a folded peer waits", vec![idle_row(1)], vec![badge_entry("work", true, 0, 0, None, false), folded], 2),
         (
             // The current session's own row counts the local tabs again: left out.
             "the current session waits",
-            vec![pending()],
+            vec![pending],
             vec![badge_entry("work", true, 0, 5, None, false), badge_entry("zeta", false, 0, 1, None, false)],
             2,
         ),
