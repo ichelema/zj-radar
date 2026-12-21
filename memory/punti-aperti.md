@@ -5,6 +5,9 @@ si chiude, rimuovi la sua voce. Una issue nuova parte solo con la conferma dell'
 
 ## Seguiti delle issue
 
+- **ICH-788**: il test `run_print_cmd_emits_session_scoped_zellij_invocation` non asserisce che `--config` punti sotto
+  `XDG_DATA_HOME`: un `run` che ignorasse `dirs::data_dir()` passerebbe lo stesso. `interrupted_download_leaves_no_partial_wasm`
+  non controlla su stderr il motivo del fallimento. Osservazioni della review, preesistenti.
 - **ICH-787**: in `demo/record.sh` `"${cargo_flags[@]}"` con l'array vuoto e `set -u` dovrebbe fallire su bash < 4.4
   (bash 3.2 di macOS) senza `--release`: detto dal deep-reasoner, non provato. Lo script sceglie la build solo con
   `rustup` o `nix`: sulla VPS (Rust di pacman, senza `rustup`, `nix` e `vhs`) si ferma con «install the wasm32-wasip1
@@ -85,6 +88,9 @@ si chiude, rimuovi la sua voce. Una issue nuova parte solo con la conferma dell'
 - Con `session_tree true` le card locali scendono quando crescono gli alberi dei peer che ordinano prima (punto di
   prodotto).
 - `BgTasks.waiting` è sempre false in produzione: solo i test di render lo mettono a true.
+- `compute_sha256` (`crates/cli/src/setup/download.rs`) tratta un tool di hash che esce con errore come «nessun tool»:
+  `verify_checksum` avverte e l'install prosegue senza controllo del digest. Provato a ICH-788 con un `sha256sum` che
+  fa `exit 1`: `setup zellij --download` installa il wasm.
 
 ## Fuori dal repository
 

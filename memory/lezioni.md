@@ -182,6 +182,14 @@ sono in [zellij.md](zellij.md).
   sessione deve passare da un'altra strada (il test di `session-next` usa `switch_session_with_focus`).
 - Test di `run` con uno `zellij` finto (`crates/cli/tests/cli_run.rs::sandboxed`): PATH = solo la cartella del finto;
   `ZJ_RADAR_WASM` punta a un wasm finto; `assert_cmd` mette stdin in pipe, quindi il prompt di consenso non si apre.
+  Senza `ZJ_RADAR_WASM` e senza wasm incorporato, `run` scarica il wasm dalla rete anche con `--print-cmd`.
+- Test di `setup zellij --download` (ICH-788): PATH solo sui finti, `HOME` e `XDG_CACHE_HOME` temporanei (`analyze`
+  legge `permissions.kdl` dalla cache). Un `zellij` reale sul PATH scrive `zellij-<uid>/zellij-log/zellij.log` sotto
+  `TMPDIR`. Il `sha256sum` finto usa solo builtin di `sh` e controlla di ricevere il `.wasm.part` con i byte del
+  `curl` finto: un finto che stampa sempre lo stesso digest non vede una regressione su cosa viene hashato. Non
+  filtrare i file residui per sottostringa del path: il path di `TMPDIR` può contenere `zj_radar` o `proj`.
+- Per tracciare un test d'integrazione della CLI con `strace` lancia il binario di test a mano con
+  `env "CARGO_BIN_EXE_zj-radar=<target>/debug/zj-radar"`: senza, `assert_cmd` va in panic.
 - Test con shell vere: ambiente e cronologia isolati (ICH-471). `false` seguito da `exit` fa uscire la shell con 1: usa
   `exit 0`. Una shell interattiva che legge da una pipe esegue PS0, PROMPT_COMMAND, preexec e precmd: basta per
   provare gli hook senza Zellij. portable-pty 0.8.1 mette sempre in `SHELL` la shell di passwd.
