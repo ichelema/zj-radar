@@ -109,8 +109,10 @@ calls on any per-event path. There are four exceptions: for tab naming, one
 cwd lookup when a pane is created and one background
 `git remote get-url origin` per directory; for a command verb, one lookup of
 the client's active tab per press; for a peer session you expand in the
-session tree, one background request for its tab list when you expand it or
-it comes back on screen. Polling is what melted the predecessor plugin: see
+session tree, one background request for its tab list when you expand it,
+when it comes back on screen, or when an update from Zellij shows a pane or
+a tab name the list lacks (a failed request is tried again on a later update, twice at
+most). Polling is what melted the predecessor plugin: see
 [`docs/smart-tabs-postmortem.md`](https://github.com/marktoda/zj-radar/blob/main/docs/smart-tabs-postmortem.md).
 
 ## Configuration

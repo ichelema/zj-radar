@@ -120,8 +120,10 @@ crystallizes *why* — these are constraints to preserve, not just happy acciden
     it in a background job and answers with a `SessionPreview` event (a peer that does not
     answer becomes an error after 1 s). It is asked only on an expand, on the rail's reveal,
     or on a `GlobalAttentionUpdate` the cached list cannot explain (an unknown pane id or a
-    renamed tab, each mismatch once); never from the timer, never by a hidden rail, and at
-    most one request in flight per peer. The mini rail asks like the full rail, and only the
+    renamed tab, each mismatch once). After a failed answer (a peer still starting has no
+    tab yet), a `GlobalAttentionUpdate` at least 2 s later asks again, twice at most until a
+    good answer, an expand or a reveal (ICH-785). Never from the timer, never by a hidden
+    rail, and at most one request in flight per peer. The mini rail asks like the full rail, and only the
     one on screen does (ICH-752). The call count is bounded by clicks, tab switches
     and peer structure changes, not by output or ticks. The decision is the pure
     `Sessions::preview_requests`; the call is isolated to `lib.rs`
