@@ -210,6 +210,9 @@ sono in [zellij.md](zellij.md).
   provare gli hook senza Zellij. portable-pty 0.8.1 mette sempre in `SHELL` la shell di passwd.
 - Un test basato su `0o555` fallisce da root: per far fallire `backup_then_write` occupa il path `.bak` con una
   directory.
+- Render senza tab locali e senza albero dei peer (`session_tree` spento o un solo badge): `render` restituisce una
+  stringa vuota, niente header né footer. Un helper che indicizza le righe (`header_and_tally` in
+  `render/tests.rs`) deve trattare il frame vuoto (ICH-786).
 
 ## Review
 
@@ -393,6 +396,12 @@ sono in [zellij.md](zellij.md).
   restano ferme dopo il fallimento non arriva nessuna push, e i tab compaiono al reveal. Scartati: tentativo dal timer
   (viola «nessun timer»), patch a Zellij, sola documentazione, 2 tentativi alle push successive senza distanza (con
   push fitte finiscono prima che il peer sia pronto).
+- ICH-786 (scelta dell'utente del 2026-12-21): con `session_tree true` il badge `N!` dell'header è lo stesso totale
+  di `M need you` del footer (somma mista di ICH-693, sessione corrente esclusa); `·N` resta il numero dei tab
+  locali, quindi il badge può superarlo (`·1 3!`). Un solo conteggio in `render.rs::rail_tally`: un nuovo numero di
+  attesa della rail va lì. Il doppio conteggio di un `zellij attach <peer>` annidato vale anche per l'header ed è
+  scritto in `docs/using.md` e `docs/design.md`. Scartata «header locale e differenza spiegata nei doc»: un agente di
+  un peer in attesa non accenderebbe mai il segnale in cima.
 - Merge con `test-macos` senza runner (ICH-691, ICH-752): quando GitHub non assegna il runner macOS («not acquired by
   Runner») e gli altri job sono verdi, l'utente fa il merge lo stesso.
 - Lingua di Linear, PR e commit: regola 2 di [regole.md](regole.md).
