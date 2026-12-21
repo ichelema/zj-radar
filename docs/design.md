@@ -623,10 +623,10 @@ speeds or not at all (`PluginRuntime::desired_cadence`):
   4 Hz) while something spins at full speed (animating and not yet eased,
   `RadarState::has_full_speed_spinner`, or a peer's full-speed spinner on
   screen), and `min_spinner_fps`, when set, while every spinner is eased.
-  Each fire advances the render-only
-  `frame` clock and repaints (a fire that lands after the last such
-  spinner stopped paints nothing); the full tick runs only once the fires'
-  reported elapsed adds up to a second, so `tick` keeps meaning seconds.
+  Each fire advances the render-only `frame` clock and repaints (a fire that
+  lands after the last such spinner stopped paints nothing); the full tick
+  runs only once the fires' reported elapsed adds up to a second, so `tick`
+  keeps meaning seconds.
   Only a Slow arm is ever topped up (to Fast or Frame): two sub-second fires
   in flight could not be told apart by elapsed, so a Fast↔Frame switch waits
   for the in-flight fire. Hidden rails, long-runners eased to the blink, and
@@ -888,16 +888,15 @@ the second run keeps the start of the first.
 A peer's work is no state of this session, so the timer ticks for it only
 while one of its spinning rows is on screen, and only the paint knows that:
 the height cut depends on the cards' heights. Each peer `Line` carries a
-`PeerSpin` (`Still`, `Beat`, `Eased`, `Full`), and `RenderedRail::peer_spin` is the
-liveliest one among the lines that survived every cut; a line too narrow to
-show its glyph counts as `Still`.
+`PeerSpin` (`Still`, `Beat`, `Eased`, `Full`), and `RenderedRail::peer_spin`
+is the liveliest one among the lines that survived every cut; a line too
+narrow to show its glyph counts as `Still`.
 `PluginRuntime::peer_spin` reads it from the last paint, and reads `Still`
 for a rail that does not paint or that no manifest placed on a screen
 (`placed`). A `project` pass or a frame fire on a rail that does not paint
 clears it, so a reveal never arms for a spinner that left while the rail
 was dark. It keeps Fast armed, and Frame while it is `Full`, or `Eased` with
-`min_spinner_fps` above 1 (§6). The
-paint comes after the event's `project` pass, so the wasm glue's `render`
+`min_spinner_fps` above 1 (§6). The paint comes after the event's `project` pass, so the wasm glue's `render`
 calls `arm_after_render` and runs its `SetTimeout` before it prints the
 frame: a host command and the frame share stdout, and Zellij reads
 everything written so far as the command. A spinner that leaves the screen
@@ -921,8 +920,8 @@ tab lines arm like tree lines.
 "On screen" is Zellij's word, and `Visible` is per pane, not per client. A
 tab one client left while another still views it stays visible to the first
 client's instance: with a peer's spinner on it, that instance keeps ticking
-at its spinner's rate for a rail its client does not see. A local spinner has the
-same limit (`fast_cadence` reads the same `paints()`).
+at its spinner's rate for a rail its client does not see. A local spinner has
+the same limit (`fast_cadence` reads the same `paints()`).
 
 **Folds (`session_tree` on).** Every heading starts with a one-cell
 `HotspotAction::ToggleSession` button in the marker column: `▸` collapsed,

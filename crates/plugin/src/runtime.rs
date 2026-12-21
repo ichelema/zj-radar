@@ -966,9 +966,9 @@ impl PluginRuntime {
     /// gate by construction — the rows are identical, the frame is not — and
     /// honors the visibility gate (a rail that went hidden mid-frame paints
     /// nothing; its re-arm then falls back to `Fast`). A fire that lands
-    /// after the last spinner with a frame rate stopped or left the screen has no
-    /// frame to draw: it paints nothing either. It skips `project`, so it
-    /// keeps that pass's two books itself: the event's clock, and the peer
+    /// after the last spinner with a frame rate stopped or left the screen
+    /// has no frame to draw: it paints nothing either. It skips `project`, so
+    /// it keeps that pass's two books itself: the event's clock, and the peer
     /// spinner mark a rail off screen must not carry to its reveal.
     fn frame_fire(&mut self, now_epoch_s: u64) -> Outcome {
         self.last_now_epoch_s = now_epoch_s;

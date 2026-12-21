@@ -3899,8 +3899,8 @@ fn full_speed_spinner_follows_the_frame_clock_and_the_eased_blink_does_not() {
     assert_eq!(spin_at(t, 4 * t, 0), spin_at(t, 4 * t + 1, 0), "the calm blink ignores frames");
 }
 
-/// ICH-753: with `min_spinner_fps` set, every local row that eases (tab, pane,
-/// task) draws the full spinner on its own clock, and a younger row does not.
+/// ICH-753: with `min_spinner_fps` set, the glyph every local row takes (tab,
+/// pane, task) reads the eased clock once the row eases, and not before.
 #[test]
 fn an_eased_row_draws_its_own_frame_once_it_has_a_rate() {
     use crate::status::working_spin;

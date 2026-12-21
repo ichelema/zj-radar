@@ -36,8 +36,9 @@ const BOLD: &str = "\x1b[1m";
 
 /// Ticks a Running pane/tab must sit at the SAME `since_tick` before its
 /// spinner eases from full speed to a slow two-frame blink, or to
-/// `min_spinner_fps` when that is set (see `spin_glyph`). 600 ticks — the tick-driven render clock isn't wall-clock
-/// 1:1, but at typical UI tick rates this reads as "on the order of minutes".
+/// `min_spinner_fps` when that is set (see `spin_glyph`). 600 ticks — the
+/// tick-driven render clock isn't wall-clock 1:1, but at typical UI tick rates
+/// this reads as "on the order of minutes".
 /// Honest only because `since_tick` is honest: `NativePane::observation`
 /// preserves `last_change_tick` across a same-status manifest — so a
 /// long-runner's `since_tick` reflects when the work truly started, not the
