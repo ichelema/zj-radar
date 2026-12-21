@@ -85,12 +85,13 @@ Progetto, macchine, produzione, Zellij installato, GitHub, CI, Linear e Hindsigh
   da chezmoi (repository pubblico `ichelema/dotfiles`): cambia la sorgente (`chezmoi source-path <target>`), poi
   `chezmoi apply <target>` dei soli target, poi commit e push dei dotfiles. Non copiare solo sulla destinazione.
 - Il grant in `~/.cache/zellij/permissions.kdl` è legato al path del wasm.
-- Build in produzione al 2026-12-19: release di `main` `638ba11` (ICH-776 e ICH-777: un client che si stacca prima
-  del settle non lascia tab senza rail; un mini con la grant subito dopo una rinomina prende il nome nuovo; wasm
-  `d8a2c031…`, CLI `18725b4b…` che incorpora quel wasm), compilata e applicata sulla VPS (dotfiles `f147d0f`). Il
-  wasm release si chiama `target/wasm32-wasip1/release/zj_radar.wasm`. L'altra macchina la riceve con
+- Build in produzione al 2026-12-21: release di `main` `4ad9942` (ICH-785: anteprima fallita di un peer richiesta di
+  nuovo a una push; ICH-761: righe delle sessioni rientrate sotto il titolo, frecce dei peer in accent, glifo `■` del
+  servizio; wasm `ffc50b79…`, CLI `c4686fb0…` che incorpora quel wasm), compilata e applicata sulla VPS (dotfiles
+  `2797cfe`). Il wasm release si chiama `target/wasm32-wasip1/release/zj_radar.wasm`. L'altra macchina la riceve con
   `chezmoi git -- pull --ff-only` e `chezmoi apply` dei due target (wasm, CLI). Backup delle build precedenti sulla
-  VPS: `d1bdd02` in `~/.claude/tmp/zj-radar-bak-20261219-d1bdd02/`, `3c47344` in
+  VPS: `638ba11` in `~/.claude/tmp/zj-radar-bak-20261221-638ba11/`, `d1bdd02` in
+  `~/.claude/tmp/zj-radar-bak-20261219-d1bdd02/`, `3c47344` in
   `~/.claude/tmp/zj-radar-bak-20261217-3c47344/`, `4508978` in
   `~/.claude/tmp/zj-radar-bak-20261215-2712e28/`, `2712e28` in
   `~/.claude/tmp/zj-radar-bak-20261215-2712e28-blend085/`, `8c2ea89` in `~/.claude/tmp/zj-radar-bak-20261215-8c2ea89/`.
