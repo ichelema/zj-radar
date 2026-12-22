@@ -19,15 +19,16 @@ sono in [zellij.md](zellij.md).
   priorità stretta la monotonia vale solo a parità di contenuto: una riga in più che fa uscire i tab idle dalla
   striscia va a loro (finding #1 della review).
 - Spinner dei peer (ICH-691): solo il disegno sa se una riga animata di un peer resta a schermo, perché il taglio
-  dipende dalle altezze delle card. La riga porta `PeerSpin` (`Still`, `Eased`, `Full`), il frame lo riassume in
+  dipende dalle altezze delle card. La riga porta `PeerSpin` (`Still`, `Beat`, `Eased`, `Full`), il frame lo riassume in
   `RenderedRail::peer_spin`, e `PluginRuntime::peer_spin` lo legge solo con `paints()` e `placed`.
   `arm_after_render` arma il timer dopo il disegno: `render` in `lib.rs` lo chiama prima di `print!`, perché comando
   host e frame escono dallo stesso stdout e Zellij legge tutto lo stdout scritto fin lì come comando.
 - Battito dei peer (ICH-693): un peer compresso arriva al render senza albero, quindi `PeerSession::summary` calcola
   `SessionSummary::animating` su tutti gli item, anche oltre i limiti dell'albero. `render_header` marca la riga `═`
-  con `PeerSpin::Eased` e il percorso di ICH-691 arma Fast senza logica runtime nuova: un segnale animato nuovo di un
-  peer basta marcarlo sulla `Line`. Il render filtra con `shows_peer_tree()`; il gate `show_trees` di
-  `BadgeEntry::animating` serve solo a non ridisegnare un rail senza alberi, e un test lo fissa.
+  con `PeerSpin::Beat` (`Eased` fino a ICH-753) e il percorso di ICH-691 arma Fast senza logica runtime nuova: un
+  segnale animato nuovo di un peer basta marcarlo sulla `Line`, con un segno proprio se il suo passo è diverso. Il
+  render filtra con `shows_peer_tree()`; il gate `show_trees` di `BadgeEntry::animating` serve solo a non ridisegnare
+  un rail senza alberi, e un test lo fissa.
 - Kind di un agente idle di un peer (ICH-692): `PeerSession::summary` riempie `SessionSummary::pane_kinds` su tutti
   gli item (`Some(kind)` per un `app` noto, `None` per un comando della shell o un `app` fuori da `kinds!`, niente per
   un item senza `app`). `Sessions::update_global` lo travasa in `known_kinds` e lo svuota prima di salvare i peer;
@@ -37,7 +38,13 @@ sono in [zellij.md](zellij.md).
   proteggono lo unit di `sessions.rs` e l'e2e.
 - `frame_fire` salta `project`: ogni cosa che `project` tiene aggiornata va fatta anche lì (ora dell'evento in
   `last_now_epoch_s`, azzeramento del segno dello spinner su un rail che non disegna). `frame_fire` ridisegna solo se
-  qualcosa gira a velocità piena (`fast_cadence`): vale anche per le righe locali.
+  `spinner_rate()` è `Some`: uno spinner a velocità piena, oppure righe rallentate con `min_spinner_fps`.
+- Due orologi per lo spinner (ICH-753): `frame` avanza a ogni fire, quindi il suo passo è la cadenza armata in quel
+  momento e non si può scalare. La riga rallentata legge `PluginRuntime::eased_frame`, ricavato da `tick` più
+  `subtick_elapsed_s`: fa N passi al secondo da sola, accanto a una riga veloce e quando N non divide `spinner_fps`.
+  Con i due valori uguali legge `frame`, così le due righe mostrano lo stesso glifo. Un'animazione nuova con un passo
+  proprio va ricavata allo stesso modo, senza stato nuovo. `fast_cadence` controlla `paints()` e il permesso prima di
+  `spinner_rate()`, che scandisce i pane: ogni istanza nascosta passa di lì a ogni evento (finding della review).
 - Il fire pieno di `timer` ridisegna solo per permesso in attesa, `timer_should_continue()`, fire Slow o una selezione
   del ciclo tolta senza commit (ICH-710). Uno stato visibile nuovo che cambia dentro il fire (come `Sessions::tick`)
   deve aggiungere la sua condizione a `render`: senza animazioni a schermo resta il frame vecchio fino al prossimo
@@ -185,6 +192,12 @@ sono in [zellij.md](zellij.md).
   aperta non arriva entro il timeout. Sospetto: `emit_program_status` dorme 500 ms fissi senza aspettare la shell.
 - Nel test del tab aperto in modalità mini, il tab mai visitato segue il toggle con 1–2 s di ritardo: non
   cronometrarlo.
+- «`zellij action pipe …` still running after 5s» in 4 test dei mini (ICH-753): prima di pensare a una regressione
+  controlla lo stdin. `ZellijSession::action_within` lascia al comando lo stdin della shell, e `zellij action pipe`
+  aspetta la fine di uno stdin che resta aperto. Con `< /dev/null` passano, con una pipe aperta cadono, con qualunque
+  wasm. Lancia l'e2e con lo stdin chiuso ([comandi.md](comandi.md), «Verifiche»).
+- Prova di `min_spinner_fps` dal vivo senza aspettare 10 minuti (ICH-753): compila una copia dei sorgenti con
+  `EASE_AFTER_TICKS` a 20 e conta i cambi di glifo con `tmux capture-pane` ogni 25 ms.
 - Config KDL dell'e2e: `bind "…" { MessagePlugin {…} }` su una riga non si legge, scrivila su più righe.
 - Prova a due client: `ZellijSession::attach_client` più `append_config`; wasm vecchio con `ZJR_E2E_PLUGIN_WASM`.
 - Lampo di un fotogramma (ICH-670): `pty_text()` tiene tutto l'output del PTY, quindi un testo disegnato una volta
@@ -402,6 +415,12 @@ sono in [zellij.md](zellij.md).
   attesa della rail va lì. Il doppio conteggio di un `zellij attach <peer>` annidato vale anche per l'header ed è
   scritto in `docs/using.md` e `docs/design.md`. Scartata «header locale e differenza spiegata nei doc»: un agente di
   un peer in attesa non accenderebbe mai il segnale in cima.
-- Merge con `test-macos` senza runner (ICH-691, ICH-752): quando GitHub non assegna il runner macOS («not acquired by
-  Runner») e gli altri job sono verdi, l'utente fa il merge lo stesso.
+- ICH-753 (scelte dell'utente del 15 e del 21 dicembre 2026): `min_spinner_fps` da 1 a 10, mai sopra `spinner_fps`
+  (limite calcolato a ogni lettura, il valore salvato non cambia); senza la chiave resta il lampeggio a 2 glifi. `off`
+  (o `false`) torna al lampeggio dal pipe; `0` vale 1 e un numero sopra 10 vale 10. Limite accettato: una riga locale
+  rallentata fuori dallo schermo tiene il timer a `min_spinner_fps`, come già le righe veloci (scartato: segnare ogni
+  riga locale disegnata). Scartati i default 1 fps e uguale a `spinner_fps`.
+- Merge con `test-macos` senza runner (ICH-691, ICH-752, ICH-753): quando GitHub non assegna il runner macOS («not
+  acquired by Runner») e gli altri job sono verdi, l'utente fa il merge lo stesso. Il ruleset di `main` richiede
+  `test-macos`: serve `gh pr merge <n> -R ichelema/zj-radar --merge --admin`, che esegue l'utente.
 - Lingua di Linear, PR e commit: regola 2 di [regole.md](regole.md).

@@ -13,7 +13,7 @@ cargo fmt --all --check
 cargo test --workspace
 cargo clippy --workspace --all-targets --all-features -- -D warnings
 cargo build --release --target wasm32-wasip1 -p zj-radar-plugin
-env -u HISTFILE just test-e2e  # dal vivo, circa 60 s; base: 36/36 dopo ICH-701
+env -u HISTFILE just test-e2e < /dev/null  # dal vivo, circa 190 s; base: 39/39 dopo ICH-753
 ```
 
 - `just ci` raccoglie fmt, test, clippy, build wasm e `test-bash`. Con i job di default può morire per la memoria

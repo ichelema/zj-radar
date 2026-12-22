@@ -5,6 +5,10 @@ si chiude, rimuovi la sua voce. Una issue nuova parte solo con la conferma dell'
 
 ## Seguiti delle issue
 
+- **ICH-753**: `docs/configuration.md` e `docs/design.md` §6 spiegano la riga locale non a schermo solo con l'altezza
+  del rail. Vale anche sul mini: un tab con un pane al lavoro e uno in attesa disegna `◆`, e il timer resta a
+  `min_spinner_fps` con un frame identico (provato dalla review, stesso limite accettato). Nessun test di una riga
+  locale rallentata sul mini (solo la prova dal vivo) né del passaggio a rallentata nello stesso runtime.
 - **ICH-761**: senza rientro (`session_tree` spento o una sola sessione) la riga di tab locale e la riga `+N more`
   sforano ancora la larghezza a 0–2 colonne (`▌◆ `, `▌└ `): difetto preesistente, lasciato per non cambiare l'output
   senza titolo. Il rientro non è provato dal vivo (solo test host ed e2e 39/39, che non controlla le colonne). La
@@ -89,6 +93,9 @@ si chiude, rimuovi la sua voce. Una issue nuova parte solo con la conferma dell'
 
 ## Difetti sospetti
 
+- Harness e2e: `ZellijSession::action_within` (`crates/plugin/tests/e2e/harness.rs`) non chiude lo stdin del comando
+  (`Stdio::null()`): con uno stdin aperto 4 test dei mini cadono con qualunque wasm. Trovato a ICH-753, proposto
+  all'utente come issue, senza risposta. Per ora si lancia con `< /dev/null`.
 - In una sessione senza grant con più tab, il full rail di un tab non visitato trattiene ogni pipe CLI finché non si
   risponde anche lì (controllato dal vivo, preesistente, vale anche con un solo rail).
 - Con `session_tree true` le card locali scendono quando crescono gli alberi dei peer che ordinano prima (punto di
