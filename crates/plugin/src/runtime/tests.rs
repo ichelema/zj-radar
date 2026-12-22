@@ -2459,6 +2459,171 @@ fn a_peer_spinner_tops_up_a_slow_armed_timer() {
     assert_eq!(paint(&mut rt, 100), vec![Effect::SetTimeout(Cadence::Fast)]);
 }
 
+// ── eased spinner rate (`min_spinner_fps`, ICH-753) ──────────────────────────
+
+/// Set both spinner rates the way a user does live.
+fn set_rates(rt: &mut PluginRuntime, spinner_fps: u32, min_spinner_fps: u32) {
+    rt.config_pipe(&format!(r#"{{"spinner_fps":{spinner_fps},"min_spinner_fps":{min_spinner_fps}}}"#));
+}
+
+/// A visible rail whose tab "old" has been Running past the ease, and with
+/// `fresh_row` a tab "new" that just started.
+fn eased_runtime(fresh_row: bool) -> PluginRuntime {
+    let mut rt = granted_runtime();
+    rt.tabs_changed(vec![tab(0, "old", true), tab(1, "new", false)]);
+    rt.radar.set_tab_panes_for_position(0, vec![pane(5)]);
+    rt.radar.set_tab_panes_for_position(1, vec![pane(6)]);
+    rt.push(5, Status::Running);
+    rt.tick += crate::render::EASE_AFTER_TICKS + 1;
+    if fresh_row {
+        rt.push(6, Status::Running);
+    }
+    rt
+}
+
+/// The spinner frame (0–9) of the first spinning line that names `row`.
+fn drawn_frame(rt: &mut PluginRuntime, row: &str) -> usize {
+    let ansi = rt.render(100, 80);
+    ansi.lines()
+        .filter(|l| l.contains(row))
+        .find_map(|l| (0..10).find(|&f| l.contains(crate::status::working_spin(f))))
+        .unwrap_or_else(|| panic!("no spinning {row:?} line: {ansi}"))
+}
+
+/// Land the fire in flight, as long as the armed cadence.
+fn land(rt: &mut PluginRuntime) -> Outcome {
+    let armed = rt.timer_chain.armed().expect("a live chain");
+    fire(rt, armed.seconds())
+}
+
+#[test]
+fn an_eased_row_spins_at_its_own_rate_alone_or_beside_a_fast_one() {
+    const SECONDS: u64 = 5;
+    for spinner_fps in 1..=10 {
+        for min_fps in 1..=10 {
+            let eased_fps = min_fps.min(spinner_fps);
+            for fresh_row in [false, true] {
+                let case = format!("{min_fps} of {spinner_fps}, fresh row: {fresh_row}");
+                let mut rt = eased_runtime(fresh_row);
+                set_rates(&mut rt, spinner_fps, min_fps);
+                let rate = if fresh_row { spinner_fps } else { eased_fps };
+                let cadence = if rate > 1 { Cadence::Frame(rate) } else { Cadence::Fast };
+                // The fires in flight from before the rates end at a tick.
+                for _ in 0..2 {
+                    let tick = rt.tick;
+                    while rt.tick == tick {
+                        land(&mut rt);
+                    }
+                }
+                assert_eq!(rt.timer_chain.armed(), Some(cadence), "{case}");
+
+                let (tick0, mut fires, mut old_steps, mut new_steps) = (rt.tick, 0, 0, 0);
+                let mut old = drawn_frame(&mut rt, "old");
+                let mut new = if fresh_row { drawn_frame(&mut rt, "new") } else { 0 };
+                while rt.tick < tick0 + SECONDS {
+                    assert!(land(&mut rt).render, "{case}: every fire repaints");
+                    fires += 1;
+                    let next = drawn_frame(&mut rt, "old");
+                    let step = (next + 10 - old) % 10;
+                    assert!(step <= 1, "{case}: no frame of the loop is skipped or replayed");
+                    (old, old_steps) = (next, old_steps + step);
+                    if fresh_row {
+                        let next = drawn_frame(&mut rt, "new");
+                        (new, new_steps) = (next, new_steps + (next + 10 - new) % 10);
+                        if eased_fps == spinner_fps {
+                            assert_eq!(old, new, "{case}: at one rate both rows show one glyph");
+                        }
+                    }
+                }
+                assert_eq!(fires, SECONDS * u64::from(rate), "{case}: a tick is still a second");
+                assert_eq!(old_steps as u64, SECONDS * u64::from(eased_fps), "{case}");
+                if fresh_row {
+                    assert_eq!(
+                        new_steps as u64,
+                        SECONDS * u64::from(spinner_fps),
+                        "{case}: the fresh row keeps its pace"
+                    );
+                }
+            }
+        }
+    }
+}
+
+#[test]
+fn an_eased_rate_above_spinner_fps_is_spinner_fps_in_either_key_order() {
+    let orders =
+        [[r#"{"min_spinner_fps":9}"#, r#"{"spinner_fps":3}"#], [r#"{"spinner_fps":3}"#, r#"{"min_spinner_fps":9}"#]];
+    for order in orders {
+        let mut rt = eased_runtime(true);
+        for raw in order {
+            rt.config_pipe(raw);
+        }
+        for _ in 0..12 {
+            land(&mut rt);
+            assert_eq!(drawn_frame(&mut rt, "old"), drawn_frame(&mut rt, "new"), "{order:?}");
+        }
+        assert_eq!(rt.timer_chain.armed(), Some(Cadence::Frame(3)), "{order:?}");
+    }
+}
+
+#[test]
+fn without_an_eased_rate_a_long_run_blinks_on_the_plain_tick() {
+    // Never set, and set then taken back on the pipe.
+    for off in [None, Some(r#"{"min_spinner_fps":"off"}"#)] {
+        let mut rt = eased_runtime(false);
+        rt.config_pipe(r#"{"spinner_fps":4}"#);
+        if let Some(off) = off {
+            set_rates(&mut rt, 4, 2);
+            rt.config_pipe(off);
+        }
+        land(&mut rt);
+        for _ in 0..12 {
+            assert_eq!(rt.timer_chain.armed(), Some(Cadence::Fast), "{off:?}");
+            assert_eq!(drawn_frame(&mut rt, "old") as u64, (rt.tick / 4) % 2, "{off:?}");
+            land(&mut rt);
+        }
+        // A frame fire still in flight has nothing to move: no repaint.
+        assert!(!fire(&mut rt, FRAME_S).render, "{off:?}");
+    }
+}
+
+#[test]
+fn a_hidden_rail_takes_no_frames_for_an_eased_row() {
+    let mut rt = eased_runtime(false);
+    set_rates(&mut rt, 4, 2);
+    land(&mut rt);
+    assert_eq!(rt.timer_chain.armed(), Some(Cadence::Frame(2)));
+    rt.visibility_changed(false);
+    let out = land(&mut rt);
+    assert!(!out.render, "a hidden rail paints no frame");
+    assert_eq!(out.effects, vec![Effect::SetTimeout(Cadence::Fast)]);
+}
+
+#[test]
+fn an_eased_peer_row_takes_the_eased_rate_on_either_rail() {
+    let since = crate::clock::now_epoch_s() - crate::render::EASE_AFTER_TICKS - 1;
+    for mini in [false, true] {
+        let mut rt = rail_with_working_peer("claude", since);
+        rt.config.mini = mini;
+        set_rates(&mut rt, 4, 2);
+        assert_eq!(paint(&mut rt, 100), vec![Effect::SetTimeout(Cadence::Frame(2))], "mini: {mini}");
+        let row = if mini { " 1" } else { "build it" };
+        let before = drawn_frame(&mut rt, row);
+        assert!(land(&mut rt).render, "mini: {mini}");
+        assert_eq!(drawn_frame(&mut rt, row), (before + 1) % 10, "mini: {mini}");
+    }
+}
+
+#[test]
+fn the_header_heartbeat_alone_never_takes_the_eased_rate() {
+    let since = crate::clock::now_epoch_s() - crate::render::EASE_AFTER_TICKS - 1;
+    let mut rt = rail_with_working_peer("claude", since);
+    rt.sessions.set_expanded("zeta", false, 2);
+    set_rates(&mut rt, 4, 4);
+    assert_eq!(paint(&mut rt, 100), vec![Effect::SetTimeout(Cadence::Fast)]);
+    assert_eq!(land(&mut rt).effects, vec![Effect::SetTimeout(Cadence::Fast)]);
+}
+
 // ── peer heartbeat (ICH-693) ─────────────────────────────────────────────────
 
 /// "zeta" at work: an agent animates, a service does not.

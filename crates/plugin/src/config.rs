@@ -158,6 +158,11 @@ pub struct Config {
     /// spinning (`runtime::Cadence::Frame`). `1` is the plain 1 Hz tick;
     /// clamped to `1..=MAX_SPINNER_FPS`.
     pub spinner_fps: u32,
+    /// Spinner frames per second of a row past `render::EASE_AFTER_TICKS` of
+    /// work. `None` (no key, or `off`) keeps the slow two-frame blink. Kept
+    /// as configured: read it through [`Config::eased_fps`], which caps it at
+    /// `spinner_fps`.
+    pub min_spinner_fps: Option<u32>,
     /// Which rail edge draws the `│` separator.
     pub border: Border,
     /// This instance is the 5-column mini rail (`mini true` on the layout
@@ -186,9 +191,19 @@ impl Default for Config {
             tab_separator: true,
             show_mode: false,
             spinner_fps: DEFAULT_SPINNER_FPS,
+            min_spinner_fps: None,
             border: Border::default(),
             mini: false,
         }
+    }
+}
+
+impl Config {
+    /// Frames per second of an eased spinner, never above `spinner_fps`;
+    /// `None` for the tick-paced blink. Capped on every read, not when set,
+    /// so the two keys can arrive in any order.
+    pub(crate) fn eased_fps(&self) -> Option<u32> {
+        self.min_spinner_fps.map(|fps| fps.min(self.spinner_fps))
     }
 }
 
@@ -196,6 +211,15 @@ impl Default for Config {
 /// means "slowest", not "never tick"). Non-numbers are rejected.
 fn parse_fps(v: &str) -> Option<u32> {
     v.trim().parse::<u32>().ok().map(|n| n.clamp(1, MAX_SPINNER_FPS))
+}
+
+/// [`parse_fps`], or `off` for the blink: the way back on the config pipe,
+/// where a key can be set but not removed.
+fn parse_min_fps(v: &str) -> Option<Option<u32>> {
+    match v.trim().to_ascii_lowercase().as_str() {
+        "off" | "false" => Some(None),
+        n => parse_fps(n).map(Some),
+    }
 }
 
 fn parse_bool(v: &str) -> Option<bool> {
@@ -269,6 +293,7 @@ config_fields! {
     tab_separator:       "tab_separator"       => parse_bool,
     show_mode:           "show_mode"           => parse_bool,
     spinner_fps:         "spinner_fps"         => parse_fps,
+    min_spinner_fps:     "min_spinner_fps"     => parse_min_fps,
 }
 
 /// Flatten a JSON object of config overrides into the flat `BTreeMap<String,
@@ -530,6 +555,7 @@ mod tests {
             ("density", "compact"),
             ("glyphs", "nerd"),
             ("header", "false"),
+            ("min_spinner_fps", "2"),
             ("unknown_key", "ignored"),
         ]);
         let via_from_map = Config::from_map(&inputs);
@@ -611,5 +637,40 @@ mod tests {
         assert_eq!(fps("0"), 1, "0 clamps up, never 'no ticks'");
         assert_eq!(fps("999"), MAX_SPINNER_FPS);
         assert_eq!(fps("fast"), DEFAULT_SPINNER_FPS, "garbage keeps the default");
+    }
+
+    #[test]
+    fn min_spinner_fps_is_unset_by_default_and_off_unsets_it() {
+        assert_eq!(Config::default().min_spinner_fps, None);
+        let fps = |v| Config::from_map(&map(&[("min_spinner_fps", v)])).min_spinner_fps;
+        assert_eq!(fps("1"), Some(1));
+        assert_eq!(fps("10"), Some(10));
+        assert_eq!(fps("0"), Some(1), "clamped like `spinner_fps`: 0 is the slowest spin, not off");
+        assert_eq!(fps("999"), Some(MAX_SPINNER_FPS));
+        assert_eq!(fps("slow"), None, "garbage keeps the default");
+
+        let mut c = Config::default();
+        let mut set = |raw| {
+            c.apply_overrides(&overrides_from_json(raw).unwrap());
+            c.min_spinner_fps
+        };
+        assert_eq!(set(r#"{"min_spinner_fps":2}"#), Some(2));
+        assert_eq!(set(r#"{"min_spinner_fps":"slow"}"#), Some(2), "garbage keeps the live value");
+        assert_eq!(set(r#"{"min_spinner_fps":2.5}"#), Some(2), "so does a fraction");
+        assert_eq!(set(r#"{"min_spinner_fps":"off"}"#), None);
+        assert_eq!(set(r#"{"min_spinner_fps":"3"}"#), Some(3));
+        assert_eq!(set(r#"{"min_spinner_fps":false}"#), None);
+    }
+
+    #[test]
+    fn the_eased_rate_never_passes_spinner_fps_whatever_the_key_order() {
+        let mut c = Config::default();
+        assert_eq!(c.eased_fps(), None);
+        c.apply_overrides(&map(&[("min_spinner_fps", "8")]));
+        assert_eq!(c.eased_fps(), Some(DEFAULT_SPINNER_FPS));
+        c.apply_overrides(&map(&[("spinner_fps", "10")]));
+        assert_eq!(c.eased_fps(), Some(8), "the configured value was kept, not the capped one");
+        c.apply_overrides(&map(&[("spinner_fps", "1")]));
+        assert_eq!(c.eased_fps(), Some(1));
     }
 }

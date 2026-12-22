@@ -483,11 +483,10 @@ impl RadarState {
     }
 
     /// Some observation spins at full speed right now: animating
-    /// ([`TrackedObservation::animating`]) and not yet eased to the slow blink
-    /// (`render::EASE_AFTER_TICKS`). The one reason to paint sub-second
-    /// spinner frames (`spinner_fps`): an eased blink or a steady row moves
-    /// at most once per tick, so frames between ticks would redraw an
-    /// identical rail.
+    /// ([`TrackedObservation::animating`]) and not yet eased
+    /// (`render::EASE_AFTER_TICKS`). The reason to paint `spinner_fps` frames
+    /// a second: an eased row moves at `min_spinner_fps` or with the tick, a
+    /// steady one never.
     pub(crate) fn has_full_speed_spinner(&self, now_tick: u64) -> bool {
         self.native
             .values()

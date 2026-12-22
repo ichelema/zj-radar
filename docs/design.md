@@ -617,18 +617,28 @@ speeds or not at all (`PluginRuntime::desired_cadence`):
   a pending cross-session cycle selection awaiting its
   idle-commit; and the two ticks a rail waits after a toggle before it looks
   for its pair (§5, *The rail pair*).
-- **Frame (`spinner_fps`, default 4 Hz)** is Fast subdivided for the
-  spinner, used instead of Fast only while this rail is visible, granted, and
-  something spins at full speed (animating and not yet eased,
+- **Frame** is Fast subdivided for the spinner, used instead of Fast only
+  while this rail is visible, granted, and something spins faster than the
+  tick (`PluginRuntime::spinner_rate`). The rate is `spinner_fps` (default
+  4 Hz) while something spins at full speed (animating and not yet eased,
   `RadarState::has_full_speed_spinner`, or a peer's full-speed spinner on
-  screen). Each fire advances the render-only
-  `frame` clock and repaints (a fire that lands after the last full-speed
-  spinner stopped paints nothing); the full tick runs only once the fires'
-  reported elapsed adds up to a second, so `tick` keeps meaning seconds.
+  screen), and `min_spinner_fps`, when set, while every spinner is eased.
+  Each fire advances the render-only `frame` clock and repaints (a fire that
+  lands after the last such spinner stopped paints nothing); the full tick
+  runs only once the fires' reported elapsed adds up to a second, so `tick`
+  keeps meaning seconds.
   Only a Slow arm is ever topped up (to Fast or Frame): two sub-second fires
   in flight could not be told apart by elapsed, so a Fast↔Frame switch waits
-  for the in-flight fire. Hidden rails, eased long-runners, and
-  `spinner_fps 1` stay on plain Fast.
+  for the in-flight fire. Hidden rails, long-runners eased to the blink, and
+  a rate of 1 stay on plain Fast. An eased spinner with a rate of its own
+  cannot read `frame`, whose pace is whichever cadence is armed: its frame
+  comes from `tick` and the share of the second the fires have added up
+  (`PluginRuntime::eased_frame`), so it keeps its rate beside a faster row
+  and when it does not divide `spinner_fps`. With both rates equal it reads
+  `frame`, and the two rows show one glyph. The cadence counts a local
+  spinner even when the height cut dropped its row: a long run keeps Frame
+  armed at `min_spinner_fps` for a row the rail does not show, the limit a
+  full-speed local spinner already has.
 - **Slow (once a minute)** once none of that holds but a minute-granular age
   is still changing (an unsaturated pending wait tag, or a running
   background task's age under `task_lines lines`).
@@ -864,7 +874,8 @@ bold, the mark and the label in `dim_strong`, a Pending label in the
 attention hue. A tab row colors its glyph alone, by its most severe pane. An
 Idle row stays `idle_text`. A Running pane takes the local faces
 (`peer_face`): a steady kind holds `■`, any other spins on the frame clock
-and eases to the tick-paced blink after `EASE_AFTER_TICKS` seconds of work.
+and eases, to the tick-paced blink or to `min_spinner_fps`, after
+`EASE_AFTER_TICKS` seconds of work.
 The ease reads the wall clock against `SummaryPane::since_s`, the start
 Zellij reports. Zellij moves that start on every record update, so
 `Sessions::update_global` keeps the first one while the pane stays Running.
@@ -877,15 +888,15 @@ the second run keeps the start of the first.
 A peer's work is no state of this session, so the timer ticks for it only
 while one of its spinning rows is on screen, and only the paint knows that:
 the height cut depends on the cards' heights. Each peer `Line` carries a
-`PeerSpin` (`Still`, `Eased`, `Full`), and `RenderedRail::peer_spin` is the
-liveliest one among the lines that survived every cut; a line too narrow to
-show its glyph counts as `Still`.
+`PeerSpin` (`Still`, `Beat`, `Eased`, `Full`), and `RenderedRail::peer_spin`
+is the liveliest one among the lines that survived every cut; a line too
+narrow to show its glyph counts as `Still`.
 `PluginRuntime::peer_spin` reads it from the last paint, and reads `Still`
 for a rail that does not paint or that no manifest placed on a screen
 (`placed`). A `project` pass or a frame fire on a rail that does not paint
 clears it, so a reveal never arms for a spinner that left while the rail
-was dark. It keeps Fast armed, and Frame while it is `Full` (§6). The
-paint comes after the event's `project` pass, so the wasm glue's `render`
+was dark. It keeps Fast armed, and Frame while it is `Full`, or `Eased` with
+`min_spinner_fps` above 1 (§6). The paint comes after the event's `project` pass, so the wasm glue's `render`
 calls `arm_after_render` and runs its `SetTimeout` before it prints the
 frame: a host command and the frame share stdout, and Zellij reads
 everything written so far as the command. A spinner that leaves the screen
@@ -900,7 +911,7 @@ cut off below. `PeerSession::summary` sets `SessionSummary::animating` from
 every item when the push arrives, by the local glyph rule: a counted Running
 pane (so not a shell command) of a kind that is not steady. A collapsed peer
 reaches the render without its tree, so the render cannot derive it. The
-rule's `Line` then carries `PeerSpin::Eased`, and the timer path above keeps
+rule's `Line` then carries `PeerSpin::Beat`, and the timer path above keeps
 Fast armed while a paint shows it: never Frame, since the beat moves one
 column per tick. Cards density has no rule, so there is no beat: only a
 peer's tree lines on screen arm the timer. A mini draws no header; its peer
@@ -909,8 +920,8 @@ tab lines arm like tree lines.
 "On screen" is Zellij's word, and `Visible` is per pane, not per client. A
 tab one client left while another still views it stays visible to the first
 client's instance: with a peer's spinner on it, that instance keeps ticking
-at `spinner_fps` for a rail its client does not see. A local spinner has the
-same limit (`fast_cadence` reads the same `paints()`).
+at its spinner's rate for a rail its client does not see. A local spinner has
+the same limit (`fast_cadence` reads the same `paints()`).
 
 **Folds (`session_tree` on).** Every heading starts with a one-cell
 `HotspotAction::ToggleSession` button in the marker column: `▸` collapsed,
