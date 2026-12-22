@@ -14,8 +14,8 @@ Aggiornato il 2026-12-22. Questo file dice solo cosa fare nella prossima session
   senza runner ([memory/ambiente.md](memory/ambiente.md), «CI»). Sul branch, `5baa01d`: `checks`, `hermetic` e `msrv`
   verdi, `test-macos` annullato per mancanza di runner (verde su `c2c0fe6`); in locale `CARGO_BUILD_JOBS=4 just ci`
   passa (968 test host, bats 18/18) ed e2e 39/39.
-- Produzione: sulla VPS il plugin e la CLI sono la build release di `main` `3088526`, senza ICH-753, dal 2026-12-21
-  (dotfiles `bdf1384`). Sul PC plugin e CLI restano vecchi finché non esegui lì
+- Produzione: sulla VPS il plugin e la CLI sono la build release di `main` `edd9aea`, con ICH-753, dal 2026-12-22
+  (dotfiles `a1bf7dd`). Sul PC plugin e CLI restano vecchi finché non esegui lì
   `chezmoi git -- pull --ff-only` e `chezmoi apply ~/.config/zellij/plugins/zj_radar.wasm ~/.local/bin/zj-radar`.
 
 ## Prossimo passo
@@ -40,4 +40,3 @@ Aggiornato il 2026-12-22. Questo file dice solo cosa fare nella prossima session
   il clone di zaag (`/Dati/Sviluppo/Progetti/Vendor/zaag` non esiste sulla VPS).
 - Harness e2e: aprire una issue per lo stdin non chiuso di `ZellijSession::action_within`? La voce è in
   [memory/punti-aperti.md](memory/punti-aperti.md), «Difetti sospetti».
-- Produzione: mettere in produzione `main` con ICH-753? Parte solo su richiesta (regola 3).
