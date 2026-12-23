@@ -195,7 +195,7 @@ che non stanno nel repository. Per il formato completo carica la skill `trinity:
   `2_work-issue` (regola «Memoria nel piano»):
 
   ```json
-  {"query": "<issue, file e componenti>", "budget": "high", "tags": ["claude-code", "repo:zj-radar"], "tags_match": "any"}
+  {"query": "<issue, file e componenti>", "budget": "high", "max_tokens": 2500, "tags": ["claude-code", "repo:zj-radar"], "tags_match": "any"}
   ```
 
   Fai un recall anche davanti a un fallimento inatteso, con una query sul sintomo, e prima di una domanda all'utente
