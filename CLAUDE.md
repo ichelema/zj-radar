@@ -53,7 +53,8 @@ Quando l'utente chiede di riprendere o di continuare (per esempio: riprendi, con
 ## Workflow di una issue
 
 Si lavora una issue alla volta, in un worktree, un branch e una PR. Le issue sono nel progetto Linear «Zj-radar» (team
-`ICH`): per leggerle e cambiarle usa la skill `trinity:linear` o il client `linear.py`
+`ICH`). Per leggere una issue usa `python ~/.claude/skills/trinity/skills/linear/scripts/linear.py issue ICH-123`;
+per cercarle o cambiarle usa la skill `trinity:linear`, che avvia un agente separato, o il client `linear.py`
 ([memory/ambiente.md](memory/ambiente.md), «Linear»). La coda è in [memory/piano.md](memory/piano.md). Le regole
 vincolanti sono in [memory/regole.md](memory/regole.md): leggile per intero prima di `2_work-issue`. Valgono come regole
 di questo file, anche per le review. I comandi di verifica e di prova sono in [memory/comandi.md](memory/comandi.md).
